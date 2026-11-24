@@ -89,3 +89,211 @@ export const formatNavHeaderDate = (date: Date = new Date()): string => {
     day: "numeric",
   }).format(date);
 };
+
+// ---------------------------------------------------------------------------
+// Task Sorting Utilities
+// ---------------------------------------------------------------------------
+
+const WEEKDAY_ORDER: Record<string, number> = {
+  mon: 0,
+  monday: 0,
+  tue: 1,
+  tues: 1,
+  tuesday: 1,
+  wed: 2,
+  wednesday: 2,
+  thu: 3,
+  thur: 3,
+  thurs: 3,
+  thursday: 3,
+  fri: 4,
+  friday: 4,
+  sat: 5,
+  saturday: 5,
+  sun: 6,
+  sunday: 6,
+};
+
+export const parseTimeToMinutes = (timeStr?: string): number => {
+  if (!timeStr) return -1;
+  const match = timeStr.trim().match(/(\d{1,2}):(\d{2})(?:\s*([APap][Mm]))?/);
+  if (!match) return -1;
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10) || 0;
+  const ampm = match[3]?.toUpperCase();
+
+  if (ampm === "PM" && hours < 12) hours += 12;
+  else if (ampm === "AM" && hours === 12) hours = 0;
+  else if (!ampm && hours > 23) hours = 23;
+
+  return hours * 60 + minutes;
+};
+
+export const getTaskWeekdayIndex = (dueDisplay?: string): number => {
+  if (!dueDisplay) return -1;
+  const lower = dueDisplay.toLowerCase().trim();
+
+  const dayMatch = lower.match(
+    /\b(mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/
+  );
+  if (dayMatch && dayMatch[1] in WEEKDAY_ORDER) {
+    return WEEKDAY_ORDER[dayMatch[1]];
+  } else if (lower.includes("tomorrow")) {
+    const now = new Date();
+    const todayIndex = (now.getDay() + 6) % 7;
+    return (todayIndex + 1) % 7;
+  }
+
+  return -1;
+};
+
+export const getThisWeekSortKey = (dueDisplay?: string): number => {
+  if (!dueDisplay) return 70000;
+  const dayIndex = getTaskWeekdayIndex(dueDisplay);
+  const safeDayIndex = dayIndex >= 0 ? dayIndex : 7;
+
+  const minutes = parseTimeToMinutes(dueDisplay);
+  const minuteOffset = minutes >= 0 ? minutes : -1;
+
+  return safeDayIndex * 2000 + minuteOffset;
+};
+
+export const getTodaySortKey = (dueDisplay?: string): number => {
+  if (!dueDisplay) return -1;
+  return parseTimeToMinutes(dueDisplay);
+};
+
+export const getLaterSortKey = (dueDisplay?: string): number => {
+  if (!dueDisplay || dueDisplay.toLowerCase().includes("no date")) {
+    return Infinity;
+  }
+
+  const match = dueDisplay
+    .trim()
+    .match(
+      /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:,?\s*(\d{4}))?/i
+    );
+  if (!match) {
+    return Infinity;
+  }
+
+  const monthStr = match[1].toLowerCase();
+  const monthIndex = MONTH_MAP[monthStr];
+  if (monthIndex === undefined) return Infinity;
+
+  const day = parseInt(match[2], 10);
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  let year = match[3] ? parseInt(match[3], 10) : currentYear;
+
+  // If no year specified and date in current year is before today, it refers to next year
+  if (!match[3]) {
+    const candidate = new Date(currentYear, monthIndex, day);
+    const startOfToday = new Date(currentYear, now.getMonth(), now.getDate());
+    if (candidate < startOfToday) {
+      year = currentYear + 1;
+    }
+  }
+
+  const totalMinutes = parseTimeToMinutes(dueDisplay);
+  const hours = totalMinutes >= 0 ? Math.floor(totalMinutes / 60) : 0;
+  const minutes = totalMinutes >= 0 ? totalMinutes % 60 : 0;
+
+  return new Date(year, monthIndex, day, hours, minutes).getTime();
+};
+
+export const getOverdueSortKey = (dueDisplay?: string): number => {
+  if (!dueDisplay) return 0;
+  const match = dueDisplay
+    .trim()
+    .match(
+      /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:,?\s*(\d{4}))?/i
+    );
+  if (match) {
+    const monthIndex = MONTH_MAP[match[1].toLowerCase()];
+    if (monthIndex !== undefined) {
+      const day = parseInt(match[2], 10);
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      let year = match[3] ? parseInt(match[3], 10) : currentYear;
+      if (!match[3]) {
+        const candidate = new Date(currentYear, monthIndex, day);
+        const startOfToday = new Date(currentYear, now.getMonth(), now.getDate());
+        if (candidate > startOfToday) {
+          year = currentYear - 1;
+        }
+      }
+      const totalMinutes = parseTimeToMinutes(dueDisplay);
+      const hours = totalMinutes >= 0 ? Math.floor(totalMinutes / 60) : 0;
+      const minutes = totalMinutes >= 0 ? totalMinutes % 60 : 0;
+      return new Date(year, monthIndex, day, hours, minutes).getTime();
+    }
+  }
+  return 0;
+};
+
+export function sortThisWeekTasks<T extends { dueDisplay: string }>(a: T, b: T): number {
+  return getThisWeekSortKey(a.dueDisplay) - getThisWeekSortKey(b.dueDisplay);
+}
+
+export function sortTodayTasks<T extends { dueDisplay: string }>(a: T, b: T): number {
+  return getTodaySortKey(a.dueDisplay) - getTodaySortKey(b.dueDisplay);
+}
+
+export function sortLaterTasks<T extends { dueDisplay: string }>(a: T, b: T): number {
+  return getLaterSortKey(a.dueDisplay) - getLaterSortKey(b.dueDisplay);
+}
+
+export function sortOverdueTasks<T extends { dueDisplay: string }>(a: T, b: T): number {
+  return getOverdueSortKey(a.dueDisplay) - getOverdueSortKey(b.dueDisplay);
+}
+
+export const isTaskOverdue = (
+  task: { completed: boolean; section: string; dueDisplay: string },
+  referenceDate: Date = new Date()
+): boolean => {
+  if (task.completed) return false;
+
+  // 1. Explicitly overdue section
+  if (task.section === "overdue") return true;
+
+  // 2. Today's task with time that has passed
+  if (task.section === "today") {
+    const taskMinutes = parseTimeToMinutes(task.dueDisplay);
+    if (taskMinutes >= 0) {
+      const currentMinutes = referenceDate.getHours() * 60 + referenceDate.getMinutes();
+      return taskMinutes < currentMinutes;
+    }
+    return false;
+  }
+
+  // 3. This week task: past weekday or past time on current weekday
+  if (task.section === "this_week") {
+    const todayIndex = (referenceDate.getDay() + 6) % 7; // Monday = 0
+    const taskDayIndex = getTaskWeekdayIndex(task.dueDisplay);
+    if (taskDayIndex >= 0) {
+      if (taskDayIndex < todayIndex) return true;
+      if (taskDayIndex === todayIndex) {
+        const taskMinutes = parseTimeToMinutes(task.dueDisplay);
+        if (taskMinutes >= 0) {
+          const currentMinutes = referenceDate.getHours() * 60 + referenceDate.getMinutes();
+          return taskMinutes < currentMinutes;
+        }
+      }
+    }
+    return false;
+  }
+
+  // 4. Later task with past calendar date
+  if (task.section === "later") {
+    const timestamp = getLaterSortKey(task.dueDisplay);
+    if (timestamp !== Infinity) {
+      return timestamp < referenceDate.getTime();
+    }
+    return false;
+  }
+
+  return false;
+};
+
+
