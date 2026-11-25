@@ -196,6 +196,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
               {noteImages.length > 0 && !imageError ? (
                 /* Actual Photo Banner */
                 <div className="relative w-full overflow-hidden bg-black/5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={noteImages[0]}
                     alt={title || "Photo note"}

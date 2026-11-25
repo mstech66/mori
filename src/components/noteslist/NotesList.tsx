@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { Add } from "@mui/icons-material";
-import { Fab, Zoom } from "@mui/material";
+import { Zoom } from "@mui/material";
 import { modalActions } from "@/store/Modal";
 import { noteActions, noteHasTag } from "@/store/Note";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
+import { useMounted } from "@/lib/useMounted";
 import NoteModal from "../modal/NoteModal";
 import Note from "../note/Note";
 import TagChips from "../tags/TagChips";
@@ -14,11 +15,7 @@ const NotesList: React.FC = () => {
   const dispatch = useAppDispatch();
   const notes = useAppSelector((state) => state.notes.notes);
   const selectedTag = useAppSelector((state) => state.notes.selectedTag) || "All";
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useMounted();
 
   const addNoteHandler = () => {
     const defaultTag =
@@ -103,19 +100,6 @@ const NotesList: React.FC = () => {
               />
             </Zoom>
           ))}
-      </div>
-
-      {/* Floating Action Button for quick access on mobile screens */}
-      <div className="sm:hidden fixed bottom-6 right-6 z-40">
-        <Fab
-          color="default"
-          size="medium"
-          aria-label="Add note"
-          onClick={addNoteHandler}
-          className="!bg-stone-900 !text-white shadow-xl hover:!bg-stone-800"
-        >
-          <Add />
-        </Fab>
       </div>
 
       <NoteModal />

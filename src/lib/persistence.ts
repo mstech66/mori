@@ -25,6 +25,12 @@ export interface PersistedState {
   tasks?: TaskState;
 }
 
+// Track last persisted references so unchanged slices/notes are not rewritten
+let lastSavedNotes: NoteItem[] | null = null;
+let lastSavedSelectedTag: string | undefined;
+let lastSavedTheme: ThemeState | undefined;
+let lastSavedTasks: TaskState | undefined;
+
 // ---------------------------------------------------------------------------
 // Load — called once at store creation to rehydrate Redux
 // ---------------------------------------------------------------------------
@@ -44,14 +50,19 @@ export async function loadPersistedState(): Promise<PersistedState | undefined> 
       appState.get<TaskState>("tasks"),
     ]);
 
-    // Normalize legacy notes (imageUrl → images array)
-    const normalizedNotes: NoteItem[] = (storedNotes ?? []).map((n) => {
-      const updated = { ...n };
-      if (!updated.images && updated.imageUrl) {
-        updated.images = [updated.imageUrl];
-      }
-      return updated;
-    });
+    // Normalize legacy notes (imageUrl → images array) and sort newest-first
+    const normalizedNotes: NoteItem[] = (storedNotes ?? [])
+      .map((n) => {
+        const updated = { ...n };
+        if (!updated.images && updated.imageUrl) {
+          updated.images = [updated.imageUrl];
+        }
+        return updated;
+      })
+      .sort(
+        (a, b) =>
+          (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0)
+      );
 
     let themeMode: ThemeMode = "system";
     if (storedTheme && storedTheme.mode) {
@@ -69,15 +80,23 @@ export async function loadPersistedState(): Promise<PersistedState | undefined> 
 
     const isDarkMode = themeMode === "system" ? getSystemTheme() : themeMode === "dark";
 
+    const hydratedNotes: NotesState = {
+      notes: normalizedNotes,
+      selectedTag: storedSelectedTag ?? "All",
+    };
+    const hydratedTheme: ThemeState = {
+      mode: themeMode,
+      isDarkMode,
+    };
+
+    lastSavedNotes = normalizedNotes;
+    lastSavedSelectedTag = hydratedNotes.selectedTag;
+    lastSavedTheme = hydratedTheme;
+    lastSavedTasks = storedTasks;
+
     return {
-      notes: {
-        notes: normalizedNotes,
-        selectedTag: storedSelectedTag ?? "All",
-      },
-      theme: {
-        mode: themeMode,
-        isDarkMode,
-      },
+      notes: hydratedNotes,
+      theme: hydratedTheme,
       tasks: storedTasks,
     };
   } catch (error) {
@@ -91,8 +110,10 @@ export async function loadPersistedState(): Promise<PersistedState | undefined> 
 // ---------------------------------------------------------------------------
 
 /**
- * Persists current Redux state to IndexedDB.
- * Notes go to `guest_notes`; theme/tag go to `app_state`.
+ * Persists changed Redux slices to IndexedDB.
+ * Notes are diffed against the last saved snapshot so only added/modified/deleted
+ * notes are written to `guest_notes`; theme, selectedTag, and tasks are only
+ * written when their references change.
  */
 export async function savePersistedState(state: PersistedState): Promise<void> {
   if (typeof window === "undefined") return;
@@ -100,40 +121,69 @@ export async function savePersistedState(state: PersistedState): Promise<void> {
   try {
     const promises: Promise<void>[] = [];
 
-    // Persist theme
-    if (state.theme) {
+    // Persist theme if changed
+    if (state.theme && state.theme !== lastSavedTheme) {
+      lastSavedTheme = state.theme;
       promises.push(appState.set("theme", state.theme));
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem("mori-theme-mode", state.theme.mode);
-        } catch {}
-      }
+      try {
+        localStorage.setItem("mori-theme-mode", state.theme.mode);
+      } catch {}
     }
 
-    // Persist selected tag
-    if (state.notes?.selectedTag) {
+    // Persist selected tag if changed
+    if (
+      state.notes?.selectedTag !== undefined &&
+      state.notes.selectedTag !== lastSavedSelectedTag
+    ) {
+      lastSavedSelectedTag = state.notes.selectedTag;
       promises.push(appState.set("selectedTag", state.notes.selectedTag));
     }
 
-    // Persist guest notes — full replace strategy:
-    // Clear existing guest notes and write the full current list.
-    // This keeps IndexedDB consistent with Redux as the source of truth.
-    if (state.notes?.notes) {
-      promises.push(
-        (async () => {
-          await guestNotes.clear();
-          await guestNotes.putAll(state.notes!.notes);
-        })()
-      );
+    // Persist guest notes incrementally using reference equality
+    if (state.notes?.notes && state.notes.notes !== lastSavedNotes) {
+      const currentNotes = state.notes.notes;
+      const prevNotes = lastSavedNotes;
+      lastSavedNotes = currentNotes;
+
+      if (prevNotes === null) {
+        promises.push(
+          (async () => {
+            await guestNotes.clear();
+            await guestNotes.putAll(currentNotes);
+          })()
+        );
+      } else {
+        const prevMap = new Map(prevNotes.map((n) => [n.id, n]));
+        const currentIds = new Set(currentNotes.map((n) => n.id));
+
+        const removedIds = prevNotes
+          .filter((n) => !currentIds.has(n.id))
+          .map((n) => n.id);
+        const changedNotes = currentNotes.filter((n) => prevMap.get(n.id) !== n);
+
+        if (removedIds.length > 0) {
+          promises.push(guestNotes.deleteMany(removedIds));
+        }
+        if (changedNotes.length > 0) {
+          promises.push(guestNotes.putAll(changedNotes));
+        }
+      }
     }
 
-    // Persist tasks
-    if (state.tasks) {
+    // Persist tasks if changed
+    if (state.tasks && state.tasks !== lastSavedTasks) {
+      lastSavedTasks = state.tasks;
       promises.push(appState.set("tasks", state.tasks));
     }
 
-    await Promise.all(promises);
+    if (promises.length > 0) {
+      await Promise.all(promises);
+    }
   } catch (error) {
+    lastSavedNotes = null;
+    lastSavedSelectedTag = undefined;
+    lastSavedTheme = undefined;
+    lastSavedTasks = undefined;
     console.warn("[Mori] Failed to save state to IndexedDB:", error);
   }
 }

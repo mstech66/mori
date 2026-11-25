@@ -1,18 +1,15 @@
 "use client";
 
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo } from "react";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { noteActions, DEFAULT_TAGS, normalizeTag } from "@/store/Note";
+import { useMounted } from "@/lib/useMounted";
 
 const TagChips: React.FC = () => {
   const dispatch = useAppDispatch();
   const notes = useAppSelector((state) => state.notes.notes);
   const selectedTag = useAppSelector((state) => state.notes.selectedTag) || "All";
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useMounted();
 
   // Arrange tags by frequency of use:
   // "All" is always first.

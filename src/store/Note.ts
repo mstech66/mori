@@ -108,6 +108,15 @@ const noteSlice = createSlice({
       state.notes = [];
       state.selectedTag = "All";
     },
+    /** Hydrate notes and selectedTag from IndexedDB on app load. */
+    hydrate(state, action: PayloadAction<Partial<NotesState>>) {
+      if (Array.isArray(action.payload.notes)) {
+        state.notes = action.payload.notes;
+      }
+      if (typeof action.payload.selectedTag === "string") {
+        state.selectedTag = action.payload.selectedTag;
+      }
+    },
   },
 });
 

@@ -11,6 +11,7 @@
  */
 
 import { syncQueue, type SyncQueueEntry } from "./db";
+import { generateUuid } from "./id";
 import type { NoteItem } from "@/store/Note";
 
 // ---------------------------------------------------------------------------
@@ -18,15 +19,10 @@ import type { NoteItem } from "@/store/Note";
 // ---------------------------------------------------------------------------
 
 /**
- * Generates a unique mutation ID.
- * Uses crypto.randomUUID() where available, with a Date.now()-based fallback.
+ * Generates a unique mutation ID (UUIDv4).
  */
 export function generateMutationId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  // Fallback for environments without crypto.randomUUID
-  return `mut_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
+  return generateUuid();
 }
 
 // ---------------------------------------------------------------------------

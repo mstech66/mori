@@ -22,24 +22,26 @@ interface FullscreenImageViewerProps {
   readOnly?: boolean;
 }
 
-const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
+interface FullscreenImageViewerContentProps {
+  images: string[];
+  initialIndex: number;
+  onClose: () => void;
+  onDeleteImage?: (index: number) => void;
+  readOnly: boolean;
+}
+
+const FullscreenImageViewerContent: React.FC<FullscreenImageViewerContentProps> = ({
   images,
-  initialIndex = 0,
-  open,
+  initialIndex,
   onClose,
   onDeleteImage,
-  readOnly = false,
+  readOnly,
 }) => {
-  const [currentIndex, setCurrentIndex] = useState<number>(initialIndex);
+  const [currentIndex, setCurrentIndex] = useState<number>(() =>
+    Math.min(Math.max(0, initialIndex), Math.max(0, images.length - 1))
+  );
   const [isZoomed, setIsZoomed] = useState<boolean>(false);
   const touchStartXRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setCurrentIndex(Math.min(Math.max(0, initialIndex), Math.max(0, images.length - 1)));
-      setIsZoomed(false);
-    }
-  }, [open, initialIndex, images.length]);
 
   const handleNext = useCallback(() => {
     if (images.length <= 1) return;
@@ -55,8 +57,6 @@ const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
 
   // Handle keyboard navigation
   useEffect(() => {
-    if (!open) return;
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -73,7 +73,7 @@ const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose, handleNext, handlePrev]);
+  }, [onClose, handleNext, handlePrev]);
 
   // Handle touch swipes
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -117,9 +117,8 @@ const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
     }
   };
 
-  if (!open || images.length === 0) return null;
-
-  const currentImage = images[currentIndex] || images[0];
+  const safeIndex = Math.min(currentIndex, images.length - 1);
+  const currentImage = images[safeIndex] || images[0];
 
   return (
     <div
@@ -224,10 +223,11 @@ const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
           className="relative max-w-full max-h-full flex items-center justify-center transition-all duration-200"
           onClick={(e) => e.stopPropagation()}
         >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             key={currentImage}
             src={currentImage}
-            alt={`Photo ${currentIndex + 1} of ${images.length}`}
+            alt={`Photo ${safeIndex + 1} of ${images.length}`}
             className={`transition-all duration-200 select-none object-contain rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.8)] ${
               isZoomed
                 ? "max-h-none max-w-none cursor-zoom-out scale-125"
@@ -276,6 +276,7 @@ const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
                 }`}
                 aria-label={`Jump to photo ${idx + 1}`}
               >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={img}
                   alt={`Thumbnail ${idx + 1}`}
@@ -287,6 +288,28 @@ const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
         </div>
       )}
     </div>
+  );
+};
+
+const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
+  images,
+  initialIndex = 0,
+  open,
+  onClose,
+  onDeleteImage,
+  readOnly = false,
+}) => {
+  if (!open || images.length === 0) return null;
+
+  return (
+    <FullscreenImageViewerContent
+      key={initialIndex}
+      images={images}
+      initialIndex={initialIndex}
+      onClose={onClose}
+      onDeleteImage={onDeleteImage}
+      readOnly={readOnly}
+    />
   );
 };
 

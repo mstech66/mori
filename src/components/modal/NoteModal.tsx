@@ -36,6 +36,9 @@ import {
   formatDateString,
   formatTimeString,
 } from "@/lib/dateTime";
+import { generateUuid } from "@/lib/id";
+import { compressImageToWebP } from "@/lib/imageCompression";
+import { useMounted } from "@/lib/useMounted";
 
 // Unified palette available for both text and photo notes
 export const NOTE_COLORS = [
@@ -94,11 +97,13 @@ const DEFAULT_NOTE_TIMES: Record<string, string> = {
 const NoteModal: React.FC = () => {
   const dispatch = useAppDispatch();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useMounted();
 
   const open = useAppSelector((state) => state.modal.open);
   const data = useAppSelector((state) => state.modal.data);
 
+  const [prevOpen, setPrevOpen] = useState(false);
+  const [prevData, setPrevData] = useState(data);
   const [title, setTitle] = useState<string>("");
   const [content, setContent] = useState<string>("");
   const [color, setColor] = useState<string>(NOTE_COLORS[0]);
@@ -116,9 +121,37 @@ const NoteModal: React.FC = () => {
   const [fullscreenIndex, setFullscreenIndex] = useState(0);
   const [imageWarning, setImageWarning] = useState<string>("");
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  if (open && (!prevOpen || data !== prevData)) {
+    setPrevOpen(true);
+    setPrevData(data);
+    setTitle(data.title || "");
+    setContent(data.content || "");
+    const loadedImages = getNoteImages(data);
+    const isPhoto = data.type === "photo" || loadedImages.length > 0;
+    setType(isPhoto ? "photo" : "text");
+    setColor(data.color || NOTE_COLORS[0]);
+    setImages(loadedImages);
+    setTag(data.tag || "");
+    setIsDragging(false);
+    setShowUrlInput(false);
+    setUrlInputValue("");
+    setConfirmDelete(false);
+    setIsColorExpanded(false);
+    setFullscreenOpen(false);
+    setFullscreenIndex(0);
+    setImageWarning("");
+
+    const rawDate = data.date || formatUserDate();
+    const rawTime =
+      data.time ||
+      (data.id && DEFAULT_NOTE_TIMES[String(data.id)]) ||
+      (data.createdAt ? formatUserTime(data.createdAt) : formatUserTime());
+
+    setNoteDate(formatDateString(rawDate));
+    setNoteTime(formatTimeString(rawTime));
+  } else if (!open && prevOpen) {
+    setPrevOpen(false);
+  }
 
   useEffect(() => {
     if (imageWarning) {
@@ -126,36 +159,6 @@ const NoteModal: React.FC = () => {
       return () => clearTimeout(timer);
     }
   }, [imageWarning]);
-
-  useEffect(() => {
-    if (open) {
-      setTitle(data.title || "");
-      setContent(data.content || "");
-      const loadedImages = getNoteImages(data);
-      const isPhoto = data.type === "photo" || loadedImages.length > 0;
-      setType(isPhoto ? "photo" : "text");
-      setColor(data.color || NOTE_COLORS[0]);
-      setImages(loadedImages);
-      setTag(data.tag || "");
-      setIsDragging(false);
-      setShowUrlInput(false);
-      setUrlInputValue("");
-      setConfirmDelete(false);
-      setIsColorExpanded(false);
-      setFullscreenOpen(false);
-      setFullscreenIndex(0);
-      setImageWarning("");
-
-      const rawDate = data.date || formatUserDate();
-      const rawTime =
-        data.time ||
-        (data.id && DEFAULT_NOTE_TIMES[String(data.id)]) ||
-        (data.createdAt ? formatUserTime(data.createdAt) : formatUserTime());
-
-      setNoteDate(formatDateString(rawDate));
-      setNoteTime(formatTimeString(rawTime));
-    }
-  }, [open, data]);
 
   // Auto-reset delete confirmation after 3.5 seconds of inactivity
   useEffect(() => {
@@ -203,17 +206,10 @@ const NoteModal: React.FC = () => {
     const filesToRead = fileArray.slice(0, remainingSlots);
 
     Promise.all(
-      filesToRead.map(
-        (file) =>
-          new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = (event) => {
-              const result = event.target?.result as string;
-              resolve(result || "");
-            };
-            reader.onerror = () => resolve("");
-            reader.readAsDataURL(file);
-          })
+      filesToRead.map((file) =>
+        compressImageToWebP(file)
+          .then((result) => result.dataUrl)
+          .catch(() => "")
       )
     ).then((dataUrls) => {
       const validUrls = dataUrls.filter(Boolean);
@@ -339,7 +335,7 @@ const NoteModal: React.FC = () => {
     }
 
     if (!isUpdating) {
-      const newId = `note_${Date.now()}`;
+      const newId = generateUuid();
       dispatch(
         noteActions.addNote({
           id: newId,
@@ -731,6 +727,7 @@ const NoteModal: React.FC = () => {
                       className="relative w-full rounded-2xl overflow-hidden border border-black/10 shadow-sm group cursor-pointer"
                     >
                       <div className="max-h-[240px] w-full overflow-hidden flex items-center justify-center bg-black/10">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={images[0]}
                           alt="Note photo preview"
@@ -784,6 +781,7 @@ const NoteModal: React.FC = () => {
                           onClick={() => openFullscreenAt(idx)}
                           className="relative h-24 sm:h-28 rounded-xl overflow-hidden group cursor-pointer border border-black/10 dark:border-white/10 shadow-xs hover:shadow-md transition-all bg-black/10"
                         >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={img}
                             alt={`Photo ${idx + 1}`}

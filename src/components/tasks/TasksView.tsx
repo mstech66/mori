@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import {
   Check,
   Add,
@@ -289,6 +289,7 @@ interface ModernTimePickerProps {
   placeholder?: string;
   allowClear?: boolean;
   isToday?: boolean;
+  fullWidthOnMobile?: boolean;
 }
 
 export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
@@ -297,8 +298,10 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
   placeholder = "Time",
   allowClear = false,
   isToday = false,
+  fullWidthOnMobile = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [popoverShift, setPopoverShift] = useState(0);
   const popoverRef = useRef<HTMLDivElement>(null);
   const hourInputRef = useRef<HTMLInputElement>(null);
   const minuteInputRef = useRef<HTMLInputElement>(null);
@@ -358,6 +361,12 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
 
   const handleToggleOpen = () => {
     const nextOpen = !isOpen;
+    if (nextOpen && popoverRef.current && typeof window !== "undefined") {
+      const rect = popoverRef.current.getBoundingClientRect();
+      const popoverWidth = 248;
+      const overflowRight = rect.left + popoverWidth - (window.innerWidth - 12);
+      setPopoverShift(overflowRight > 0 ? Math.min(overflowRight, Math.max(0, rect.left - 12)) : 0);
+    }
     if (nextOpen && isToday) {
       const nowMin = getNowMinutes();
       if (toMinutes(hour, minute, period, is24h) <= nowMin) {
@@ -664,11 +673,16 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
   };
 
   return (
-    <div className="relative inline-block" ref={popoverRef}>
+    <div
+      className={`relative ${fullWidthOnMobile ? "flex-1 sm:flex-none sm:inline-block" : "inline-block"}`}
+      ref={popoverRef}
+    >
       <button
         type="button"
         onClick={handleToggleOpen}
         className={`h-9 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all shadow-xs cursor-pointer select-none ${
+          fullWidthOnMobile ? "w-full sm:w-auto justify-center" : ""
+        } ${
           isOpen
             ? "bg-white dark:bg-stone-800 border-stone-400 dark:border-stone-500 ring-2 ring-stone-400/20 text-stone-900 dark:text-stone-100"
             : "bg-white dark:bg-stone-800 border-stone-300 dark:border-stone-700 hover:border-stone-400 dark:hover:border-stone-600 text-stone-800 dark:text-stone-200"
@@ -688,7 +702,10 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 top-full mt-1.5 z-50 w-[248px] rounded-2xl bg-white dark:bg-[#1e231f] border border-stone-200 dark:border-[#333c34] shadow-xl dark:shadow-2xl dark:shadow-black/70 p-3.5 select-none animate-fadeIn backdrop-blur-md">
+        <div
+          style={{ left: -popoverShift }}
+          className="absolute top-full mt-1.5 z-50 w-[248px] rounded-2xl bg-white dark:bg-[#1e231f] border border-stone-200 dark:border-[#333c34] shadow-xl dark:shadow-2xl dark:shadow-black/70 p-3.5 select-none animate-fadeIn backdrop-blur-md"
+        >
           <style>{`
             @keyframes smoothNumUpIn {
               from { transform: translateY(75%); opacity: 0; }
@@ -709,7 +726,10 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
           `}</style>
 
           {/* Top Arrow Pointer (matching screenshot) */}
-          <div className="absolute -top-1.5 left-4 w-3 h-3 rotate-45 bg-white dark:bg-[#1e231f] border-t border-l border-stone-200 dark:border-[#333c34] rounded-tl-[2px]" />
+          <div
+            style={{ left: Math.min(220, 16 + popoverShift) }}
+            className="absolute -top-1.5 w-3 h-3 rotate-45 bg-white dark:bg-[#1e231f] border-t border-l border-stone-200 dark:border-[#333c34] rounded-tl-[2px]"
+          />
 
           {/* Header */}
           <div className="text-[10px] font-semibold tracking-widest text-stone-400 dark:text-[#88988a] uppercase text-center mb-2.5">
@@ -970,12 +990,14 @@ interface ModernDayPickerProps {
   value: string;
   onChange: (day: string) => void;
   options: { day: string; dateStr: string }[];
+  fullWidthOnMobile?: boolean;
 }
 
 const ModernDayPicker: React.FC<ModernDayPickerProps> = ({
   value,
   onChange,
   options,
+  fullWidthOnMobile = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -1011,11 +1033,16 @@ const ModernDayPicker: React.FC<ModernDayPickerProps> = ({
   const displayLabel = selectedItem ? selectedItem.dateStr : value;
 
   return (
-    <div className="relative inline-block" ref={popoverRef}>
+    <div
+      className={`relative ${fullWidthOnMobile ? "flex-1 sm:flex-none sm:inline-block" : "inline-block"}`}
+      ref={popoverRef}
+    >
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className={`h-9 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all shadow-xs cursor-pointer select-none ${
+          fullWidthOnMobile ? "w-full sm:w-auto justify-center" : ""
+        } ${
           isOpen
             ? "bg-white dark:bg-stone-800 border-stone-400 dark:border-stone-500 ring-2 ring-stone-400/20 text-stone-900 dark:text-stone-100"
             : "bg-white dark:bg-stone-800 border-stone-300 dark:border-stone-700 hover:border-stone-400 dark:hover:border-stone-600 text-stone-800 dark:text-stone-200"
@@ -1077,6 +1104,7 @@ interface ModernDatePickerProps {
   onChange: (dateDisplay: string) => void;
   disabled?: boolean;
   minDate?: Date;
+  fullWidthOnMobile?: boolean;
 }
 
 const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
@@ -1084,6 +1112,7 @@ const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
   onChange,
   disabled = false,
   minDate,
+  fullWidthOnMobile = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [viewDate, setViewDate] = useState(() => new Date());
@@ -1167,12 +1196,17 @@ const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
   };
 
   return (
-    <div className="relative inline-block" ref={popoverRef}>
+    <div
+      className={`relative ${fullWidthOnMobile ? "flex-1 sm:flex-none sm:inline-block" : "inline-block"}`}
+      ref={popoverRef}
+    >
       <button
         type="button"
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
         className={`h-9 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all shadow-xs cursor-pointer select-none ${
+          fullWidthOnMobile ? "w-full sm:w-auto justify-center" : ""
+        } ${
           disabled
             ? "opacity-30 cursor-not-allowed bg-stone-100 dark:bg-stone-800/40 border-stone-200 dark:border-stone-800 text-stone-400"
             : isOpen
@@ -1292,6 +1326,342 @@ const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
 };
 
 // ---------------------------------------------------------------------------
+// SectionSwitch & SectionInputSlot Helpers
+// ---------------------------------------------------------------------------
+const SECTION_OPTIONS: { id: TaskSection; label: string }[] = [
+  { id: "today", label: "Today" },
+  { id: "this_week", label: "This Week" },
+  { id: "later", label: "Later" },
+];
+
+const SectionSwitch: React.FC<{
+  value: TaskSection;
+  onChange: (section: TaskSection) => void;
+  variant?: "inline" | "modal";
+  fullWidthOnMobile?: boolean;
+}> = ({ value, onChange, variant = "inline", fullWidthOnMobile = false }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const btnRefs = useRef<Partial<Record<TaskSection, HTMLButtonElement | null>>>({});
+  const [pill, setPill] = useState<{ left: number; width: number }>({ left: 0, width: 0 });
+  const [canAnimate, setCanAnimate] = useState(false);
+
+  const updatePill = useCallback(() => {
+    const activeBtn = btnRefs.current[value];
+    if (!activeBtn) return;
+    setPill({ left: activeBtn.offsetLeft, width: activeBtn.offsetWidth });
+  }, [value]);
+
+  useLayoutEffect(() => {
+    updatePill();
+  }, [updatePill]);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setCanAnimate(true));
+    const container = containerRef.current;
+    let observer: ResizeObserver | undefined;
+    if (container && typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(updatePill);
+      observer.observe(container);
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      observer?.disconnect();
+    };
+  }, [updatePill]);
+
+  return (
+    <div
+      ref={containerRef}
+      className={`relative inline-flex items-center rounded-xl p-1 border ${
+        fullWidthOnMobile ? "w-full sm:w-fit" : "w-fit"
+      } ${
+        variant === "modal"
+          ? "bg-stone-100 dark:bg-stone-800 border-stone-200 dark:border-stone-700/50"
+          : "bg-stone-200/60 dark:bg-stone-800/80 border-stone-300/40 dark:border-stone-700/50"
+      }`}
+    >
+      <div
+        aria-hidden="true"
+        className={`absolute top-1 bottom-1 left-0 rounded-lg bg-white dark:bg-stone-700 shadow-xs pointer-events-none ${
+          canAnimate
+            ? "transition-[transform,width] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+            : ""
+        }`}
+        style={{
+          width: pill.width,
+          transform: `translateX(${pill.left}px)`,
+          opacity: pill.width > 0 ? 1 : 0,
+        }}
+      />
+      {SECTION_OPTIONS.map((sec) => {
+        const isSelected = value === sec.id;
+        return (
+          <button
+            key={sec.id}
+            ref={(el) => {
+              btnRefs.current[sec.id] = el;
+            }}
+            type="button"
+            onClick={() => onChange(sec.id)}
+            className={`relative z-10 px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition-colors duration-200 cursor-pointer ${
+              fullWidthOnMobile ? "flex-1 sm:flex-none text-center" : ""
+            } ${
+              isSelected
+                ? "text-stone-900 dark:text-stone-100 font-semibold"
+                : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200 font-medium"
+            }`}
+          >
+            {sec.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+const SECTION_ORDER: Partial<Record<TaskSection, number>> = {
+  today: 0,
+  this_week: 1,
+  later: 2,
+};
+
+const EASE_OUT_EXPO = "cubic-bezier(0.22, 1, 0.36, 1)";
+const TRANSITION_MS = 250;
+
+const SectionInputsTransition: React.FC<{
+  section: TaskSection;
+  panels: Partial<Record<TaskSection, React.ReactNode>>;
+  fullWidthOnMobile?: boolean;
+}> = ({ section, panels, fullWidthOnMobile = false }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const panelRefs = useRef<Partial<Record<TaskSection, HTMLDivElement | null>>>({});
+  const prevSectionRef = useRef<TaskSection>(section);
+  const isFirstMountRef = useRef(true);
+  const timerRef = useRef<number | null>(null);
+  const [exitingSection, setExitingSection] = useState<TaskSection | null>(null);
+
+  const expandFullWidthOnMobile =
+    fullWidthOnMobile && (section === "this_week" || section === "later");
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    const activePanel = panelRefs.current[section];
+    if (!container || !activePanel) return;
+
+    if (isFirstMountRef.current) {
+      isFirstMountRef.current = false;
+      prevSectionRef.current = section;
+      return;
+    }
+
+    const prevSection = prevSectionRef.current;
+    if (prevSection === section) return;
+    prevSectionRef.current = section;
+
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+
+    const dir = (SECTION_ORDER[section] ?? 0) >= (SECTION_ORDER[prevSection] ?? 0) ? 1 : -1;
+    const exitingPanel = panelRefs.current[prevSection] ?? null;
+    setExitingSection(prevSection);
+
+    // Snapshot current visual dimensions before measuring target
+    const startRect = container.getBoundingClientRect();
+
+    // Measure target dimensions at natural layout
+    container.style.transition = "none";
+    container.style.width = "auto";
+    container.style.height = "auto";
+    activePanel.style.minWidth = "";
+    const targetRect = container.getBoundingClientRect();
+
+    // Lock starting dimensions and clip during transition
+    container.style.width = `${startRect.width}px`;
+    container.style.height = `${startRect.height}px`;
+    container.style.overflow = "hidden";
+
+    // Prevent inner flex-wrap items from re-wrapping mid-width transition
+    activePanel.style.minWidth = `${targetRect.width}px`;
+    activePanel.style.transition = "none";
+    activePanel.style.opacity = "0";
+    activePanel.style.transform = `translateX(${dir * 10}px)`;
+
+    if (exitingPanel) {
+      exitingPanel.style.transition = "none";
+      exitingPanel.style.opacity = "1";
+      exitingPanel.style.transform = "translateX(0px)";
+    }
+
+    // Force reflow so starting styles are committed
+    void container.offsetWidth;
+
+    const containerTransition = `width ${TRANSITION_MS}ms ${EASE_OUT_EXPO}, height ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`;
+    const panelTransition = `opacity ${TRANSITION_MS}ms ${EASE_OUT_EXPO}, transform ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`;
+
+    container.style.transition = containerTransition;
+    container.style.width = `${targetRect.width}px`;
+    container.style.height = `${targetRect.height}px`;
+
+    activePanel.style.transition = panelTransition;
+    activePanel.style.opacity = "1";
+    activePanel.style.transform = "translateX(0px)";
+
+    if (exitingPanel) {
+      exitingPanel.style.transition = `opacity 180ms ${EASE_OUT_EXPO}, transform ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`;
+      exitingPanel.style.opacity = "0";
+      exitingPanel.style.transform = `translateX(${-dir * 10}px)`;
+    }
+
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setExitingSection(null);
+      if (containerRef.current) {
+        containerRef.current.style.transition = "";
+        containerRef.current.style.width = "";
+        containerRef.current.style.height = "";
+        containerRef.current.style.overflow = "";
+      }
+      if (activePanel) {
+        activePanel.style.minWidth = "";
+        activePanel.style.transition = "";
+        activePanel.style.opacity = "";
+        activePanel.style.transform = "";
+      }
+      if (exitingPanel) {
+        exitingPanel.style.transition = "";
+        exitingPanel.style.opacity = "";
+        exitingPanel.style.transform = "";
+      }
+    }, TRANSITION_MS + 20);
+  }, [section]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  return (
+    <div
+      ref={containerRef}
+      className={`relative z-30 ${expandFullWidthOnMobile ? "w-full sm:w-auto" : "w-auto"}`}
+    >
+      {SECTION_OPTIONS.map(({ id }) => {
+        const isActive = id === section;
+        const isExiting = id === exitingSection;
+        return (
+          <div
+            key={id}
+            ref={(el) => {
+              panelRefs.current[id] = el;
+            }}
+            aria-hidden={!isActive}
+            className={
+              isActive
+                ? "relative z-20"
+                : isExiting
+                  ? "absolute top-0 left-0 z-10 pointer-events-none"
+                  : "absolute top-0 left-0 z-0 opacity-0 pointer-events-none invisible"
+            }
+          >
+            {panels[id]}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const SectionInputSlot: React.FC<{
+  active: boolean;
+  collapseMarginClass?: string;
+  activeClassName?: string;
+  children: React.ReactNode;
+}> = ({ active, collapseMarginClass = "-ml-2", activeClassName = "", children }) => {
+  const slotRef = useRef<HTMLDivElement>(null);
+  const isFirstMountRef = useRef(true);
+  const timerRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const el = slotRef.current;
+    if (!el) return;
+
+    if (isFirstMountRef.current) {
+      isFirstMountRef.current = false;
+      if (!active) {
+        el.style.width = "0px";
+        el.style.overflow = "hidden";
+        el.style.opacity = "0";
+        el.style.transform = "scale(0.95)";
+      }
+      return;
+    }
+
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+
+    const startWidth = el.getBoundingClientRect().width;
+    let targetWidth = 0;
+
+    if (active) {
+      el.style.transition = "none";
+      el.style.width = "auto";
+      targetWidth = el.getBoundingClientRect().width;
+    }
+
+    el.style.transition = "none";
+    el.style.width = `${startWidth}px`;
+    el.style.overflow = "hidden";
+    void el.offsetWidth;
+
+    el.style.transition = `width ${TRANSITION_MS}ms ${EASE_OUT_EXPO}, opacity ${TRANSITION_MS}ms ${EASE_OUT_EXPO}, transform ${TRANSITION_MS}ms ${EASE_OUT_EXPO}, margin ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`;
+    el.style.width = `${targetWidth}px`;
+    el.style.opacity = active ? "1" : "0";
+    el.style.transform = active ? "scale(1)" : "scale(0.95)";
+
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      if (!slotRef.current) return;
+      if (active) {
+        slotRef.current.style.transition = "";
+        slotRef.current.style.width = "";
+        slotRef.current.style.overflow = "";
+        slotRef.current.style.opacity = "";
+        slotRef.current.style.transform = "";
+      }
+    }, TRANSITION_MS + 20);
+  }, [active]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  return (
+    <div
+      ref={slotRef}
+      aria-hidden={!active}
+      className={`relative origin-left ${
+        active
+          ? `z-30 ${activeClassName}`
+          : `z-0 h-9 pointer-events-none ${collapseMarginClass}`
+      }`}
+    >
+      {children}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // TasksView Component
 // ---------------------------------------------------------------------------
 const TasksView: React.FC = () => {
@@ -1391,10 +1761,10 @@ const TasksView: React.FC = () => {
   const [isAdding, setIsAdding] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newSection, setNewSection] = useState<TaskSection>("today");
-  const [newTag, setNewTag] = useState("#work");
+  const [newTag, setNewTag] = useState("");
 
   // Today: modern time picker
-  const [todayTime, setTodayTime] = useState(() => getDefaultTimeForToday());
+  const [todayTime, setTodayTime] = useState("");
 
   // This week: day picker & modern time picker
   const [weekDay, setWeekDay] = useState(
@@ -1452,7 +1822,7 @@ const TasksView: React.FC = () => {
 
     if (task.section === "today") {
       const timeMatch = task.dueDisplay.match(/(\d{1,2}:\d{2}(?:\s*[APap][Mm])?)/);
-      setEditTodayTime(timeMatch ? timeMatch[1] : getDefaultTimeForToday());
+      setEditTodayTime(timeMatch ? timeMatch[1] : "");
     } else if (task.section === "this_week") {
       const dayMatch = task.dueDisplay.match(/(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i);
       const matchedDay = dayMatch
@@ -1487,7 +1857,7 @@ const TasksView: React.FC = () => {
 
     let dueDisplay = "Today";
     if (editSection === "today") {
-      dueDisplay = editTodayTime.trim() || "5:00 PM";
+      dueDisplay = editTodayTime.trim() || "Today";
     } else if (editSection === "this_week") {
       dueDisplay = editWeekTime.trim() ? `${editWeekDay} ${editWeekTime.trim()}` : editWeekDay;
     } else if (editSection === "later") {
@@ -1573,7 +1943,7 @@ const TasksView: React.FC = () => {
     let dueDisplay = "Today";
 
     if (newSection === "today") {
-      dueDisplay = todayTime.trim() || "5:00 PM";
+      dueDisplay = todayTime.trim() || "Today";
     } else if (newSection === "this_week") {
       dueDisplay = weekTime.trim() ? `${weekDay} ${weekTime.trim()}` : weekDay;
     } else if (newSection === "later") {
@@ -1594,6 +1964,7 @@ const TasksView: React.FC = () => {
     );
 
     setNewTitle("");
+    setNewTag("");
     setWeekTime("");
     setLaterTime("");
     setIsAdding(false);
@@ -1606,6 +1977,7 @@ const TasksView: React.FC = () => {
     } else if (e.key === "Escape") {
       setIsAdding(false);
       setNewTitle("");
+      setNewTag("");
     }
   };
 
@@ -1668,7 +2040,7 @@ const TasksView: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-start">
         {/* Left Column: Task Sections Card with Rounded Background */}
         <div className="lg:col-span-8 flex flex-col">
-          <div className="rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] p-6 sm:p-8 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
+          <div className="rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] p-4 sm:p-8 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
             {/* New Task Action / Inline Creator at the top of the card */}
             {!isAdding ? (
               <button
@@ -1684,8 +2056,8 @@ const TasksView: React.FC = () => {
                 </span>
               </button>
             ) : (
-              <div className="p-4 sm:p-5 rounded-2xl bg-stone-50 dark:bg-[#181d19] border border-stone-200/80 dark:border-[#333c34] shadow-xs animate-fadeIn">
-                <div className="flex items-center gap-2.5 mb-4">
+              <div className="p-3.5 sm:p-5 rounded-2xl bg-stone-50 dark:bg-[#181d19] border border-stone-200/80 dark:border-[#333c34] shadow-xs animate-fadeIn">
+                <div className="flex items-center gap-2 sm:gap-2.5 mb-3 sm:mb-4">
                   <input
                     ref={inputRef}
                     type="text"
@@ -1693,7 +2065,7 @@ const TasksView: React.FC = () => {
                     onChange={(e) => setNewTitle(e.target.value)}
                     onKeyDown={handleKeyDown}
                     placeholder="What needs to be done?"
-                    className="flex-1 h-11 bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700/80 rounded-xl px-4 text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 dark:focus:ring-stone-600 transition-all shadow-xs"
+                    className="flex-1 min-w-0 h-11 bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700/80 rounded-xl px-4 text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 dark:focus:ring-stone-600 transition-all shadow-xs"
                   />
                   <button
                     type="button"
@@ -1709,143 +2081,131 @@ const TasksView: React.FC = () => {
                 </div>
 
                 {/* Dynamic Pickers & Controls Row */}
-                <div className="flex flex-wrap items-center justify-between gap-3.5 pt-0.5">
-                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs">
-                    {/* Section picker */}
-                    <div className="flex items-center rounded-xl bg-stone-200/60 dark:bg-stone-800/80 p-1 border border-stone-300/40 dark:border-stone-700/50">
-                      {(
-                        [
-                          { id: "today", label: "Today" },
-                          { id: "this_week", label: "This Week" },
-                          { id: "later", label: "Later" },
-                        ] as const
-                      ).map((sec) => (
-                        <button
-                          key={sec.id}
-                          type="button"
-                          onClick={() => {
-                            if (sec.id === "today") {
-                              const p = parseTimeString(todayTime);
-                              const now = new Date();
-                              const nowMin = now.getHours() * 60 + now.getMinutes();
-                              if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
-                                setTodayTime(getDefaultTimeForToday());
-                              }
-                            }
-                            setNewSection(sec.id);
-                          }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                            newSection === sec.id
-                              ? "bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs font-semibold"
-                              : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
-                          }`}
-                        >
-                          {sec.label}
-                        </button>
-                      ))}
-                    </div>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
+                  {/* Section picker */}
+                  <SectionSwitch
+                    fullWidthOnMobile
+                    value={newSection}
+                    onChange={(secId) => {
+                      if (secId === "today" && todayTime) {
+                        const p = parseTimeString(todayTime);
+                        const now = new Date();
+                        const nowMin = now.getHours() * 60 + now.getMinutes();
+                        if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
+                          setTodayTime(getDefaultTimeForToday());
+                        }
+                      }
+                      setNewSection(secId);
+                    }}
+                  />
 
-                    {/* 1. TODAY: Modern Time picker */}
-                    {newSection === "today" && (
-                      <ModernTimePicker
-                        value={todayTime}
-                        onChange={(t) => setTodayTime(t)}
-                        isToday={true}
-                      />
-                    )}
-
-                    {/* 2. THIS WEEK: Day picker & Modern Time picker */}
-                    {newSection === "this_week" && (
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <ModernDayPicker
-                          value={weekDay}
-                          onChange={(day) => setWeekDay(day)}
-                          options={remainingDays}
-                        />
-                        <ModernTimePicker
-                          value={weekTime}
-                          onChange={(t) => setWeekTime(t)}
-                          placeholder="Add time"
-                          allowClear={true}
-                        />
-                      </div>
-                    )}
-
-                    {/* 3. LATER: Modern Date picker & Modern Time picker */}
-                    {newSection === "later" && (
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <ModernDatePicker
-                          value={laterDate}
-                          disabled={isNoDate}
-                          onChange={(d) => {
-                            setLaterDate(d);
-                            setIsNoDate(false);
-                            const todayStr = new Date().toLocaleDateString("en-US", {
-                              month: "short",
-                              day: "numeric",
-                            });
-                            if (d.trim() === todayStr && laterTime) {
-                              const p = parseTimeString(laterTime);
-                              const now = new Date();
-                              const nowMin = now.getHours() * 60 + now.getMinutes();
-                              if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
-                                const earliest = getEarliestValidTime(p.is24h);
-                                const newTime = p.is24h
-                                  ? `${String(earliest.hour).padStart(2, "0")}:${earliest.minute}`
-                                  : `${earliest.hour}:${earliest.minute} ${earliest.period}`;
-                                setLaterTime(newTime);
-                              }
-                            }
-                          }}
-                        />
-
-                        {!isNoDate && (
+                  <SectionInputsTransition
+                    section={newSection}
+                    fullWidthOnMobile
+                    panels={{
+                      today: (
+                        <div className="flex items-center whitespace-nowrap">
                           <ModernTimePicker
-                            value={laterTime}
-                            onChange={(t) => setLaterTime(t)}
+                            value={todayTime}
+                            onChange={(t) => setTodayTime(t)}
                             placeholder="Add time"
                             allowClear={true}
-                            isToday={isLaterToday}
+                            isToday={true}
                           />
-                        )}
+                        </div>
+                      ),
+                      this_week: (
+                        <div className="flex flex-wrap items-center gap-2 whitespace-nowrap w-full sm:w-auto">
+                          <ModernDayPicker
+                            value={weekDay}
+                            onChange={(day) => setWeekDay(day)}
+                            options={remainingDays}
+                            fullWidthOnMobile
+                          />
+                          <ModernTimePicker
+                            value={weekTime}
+                            onChange={(t) => setWeekTime(t)}
+                            placeholder="Add time"
+                            allowClear={true}
+                            fullWidthOnMobile
+                          />
+                        </div>
+                      ),
+                      later: (
+                        <div className="flex flex-wrap items-center gap-2 whitespace-nowrap w-full sm:w-auto">
+                          <ModernDatePicker
+                            value={laterDate}
+                            disabled={isNoDate}
+                            fullWidthOnMobile
+                            onChange={(d) => {
+                              setLaterDate(d);
+                              setIsNoDate(false);
+                              const todayStr = new Date().toLocaleDateString("en-US", {
+                                month: "short",
+                                day: "numeric",
+                              });
+                              if (d.trim() === todayStr && laterTime) {
+                                const p = parseTimeString(laterTime);
+                                const now = new Date();
+                                const nowMin = now.getHours() * 60 + now.getMinutes();
+                                if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
+                                  const earliest = getEarliestValidTime(p.is24h);
+                                  const newTime = p.is24h
+                                    ? `${String(earliest.hour).padStart(2, "0")}:${earliest.minute}`
+                                    : `${earliest.hour}:${earliest.minute} ${earliest.period}`;
+                                  setLaterTime(newTime);
+                                }
+                              }
+                            }}
+                          />
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsNoDate(!isNoDate);
-                            if (!isNoDate) setLaterTime("");
-                          }}
-                          className={`h-9 px-3 rounded-xl text-xs font-medium transition-colors border cursor-pointer ${
-                            isNoDate
-                              ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
-                              : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
-                          }`}
-                        >
-                          No date
-                        </button>
-                      </div>
-                    )}
+                          <SectionInputSlot active={!isNoDate} activeClassName="flex-1 sm:flex-none">
+                            <ModernTimePicker
+                              value={laterTime}
+                              onChange={(t) => setLaterTime(t)}
+                              placeholder="Add time"
+                              allowClear={true}
+                              isToday={isLaterToday}
+                              fullWidthOnMobile
+                            />
+                          </SectionInputSlot>
 
-                    {/* Tag quick input */}
-                    <input
-                      type="text"
-                      value={newTag}
-                      onChange={(e) => setNewTag(e.target.value)}
-                      placeholder="#tag"
-                      className="h-9 px-3.5 w-24 sm:w-28 rounded-xl bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 shadow-xs"
-                    />
-                  </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsNoDate(!isNoDate);
+                              if (!isNoDate) setLaterTime("");
+                            }}
+                            className={`h-9 px-3 rounded-xl text-xs font-medium transition-colors border cursor-pointer flex-1 sm:flex-none text-center ${
+                              isNoDate
+                                ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
+                                : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
+                            }`}
+                          >
+                            No date
+                          </button>
+                        </div>
+                      ),
+                    }}
+                  />
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleCreateTask}
-                      disabled={!newTitle.trim()}
-                      className="h-9 px-5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs font-semibold shadow-xs transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                    >
-                      Add Task
-                    </button>
-                  </div>
+                  {/* Tag quick input */}
+                  <input
+                    type="text"
+                    value={newTag}
+                    onChange={(e) => setNewTag(e.target.value)}
+                    placeholder="#tag"
+                    className="h-9 px-3 flex-1 min-w-[80px] sm:flex-none sm:w-24 rounded-xl bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 shadow-xs"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={handleCreateTask}
+                    disabled={!newTitle.trim()}
+                    className="h-9 px-4 rounded-xl bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs font-semibold whitespace-nowrap shrink-0 sm:ml-auto shadow-xs transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  >
+                    Add Task
+                  </button>
                 </div>
               </div>
             )}
@@ -2091,96 +2451,88 @@ const TasksView: React.FC = () => {
             {/* Pickers & Controls */}
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs mb-6">
               {/* Section picker */}
-              <div className="flex items-center rounded-xl bg-stone-100 dark:bg-stone-800 p-1 border border-stone-200 dark:border-stone-700/50">
-                {(
-                  [
-                    { id: "today", label: "Today" },
-                    { id: "this_week", label: "This Week" },
-                    { id: "later", label: "Later" },
-                  ] as const
-                ).map((sec) => (
-                  <button
-                    key={sec.id}
-                    type="button"
-                    onClick={() => {
-                      if (sec.id === "today" && !editTodayTime) {
-                        setEditTodayTime(getDefaultTimeForToday());
-                      }
-                      setEditSection(sec.id);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                      editSection === sec.id
-                        ? "bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs font-semibold"
-                        : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
-                    }`}
-                  >
-                    {sec.label}
-                  </button>
-                ))}
-              </div>
+              <SectionSwitch
+                variant="modal"
+                value={editSection}
+                onChange={(secId) => {
+                  if (secId === "today" && editTodayTime) {
+                    const p = parseTimeString(editTodayTime);
+                    const now = new Date();
+                    const nowMin = now.getHours() * 60 + now.getMinutes();
+                    if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
+                      setEditTodayTime(getDefaultTimeForToday());
+                    }
+                  }
+                  setEditSection(secId);
+                }}
+              />
 
-              {/* 1. TODAY: Modern Time picker */}
-              {editSection === "today" && (
-                <ModernTimePicker
-                  value={editTodayTime}
-                  onChange={(t) => setEditTodayTime(t)}
-                  isToday={true}
-                />
-              )}
-
-              {/* 2. THIS WEEK: Day picker & Modern Time picker */}
-              {editSection === "this_week" && (
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <ModernDayPicker
-                    value={editWeekDay}
-                    onChange={(day) => setEditWeekDay(day)}
-                    options={remainingDays}
-                  />
-                  <ModernTimePicker
-                    value={editWeekTime}
-                    onChange={(t) => setEditWeekTime(t)}
-                    placeholder="Add time"
-                    allowClear={true}
-                  />
-                </div>
-              )}
-
-              {/* 3. LATER: Modern Date picker & Modern Time picker */}
-              {editSection === "later" && (
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <ModernDatePicker
-                    value={editLaterDate}
-                    disabled={editIsNoDate}
-                    onChange={(d) => {
-                      setEditLaterDate(d);
-                      setEditIsNoDate(false);
-                    }}
-                  />
-                  {!editIsNoDate && (
-                    <ModernTimePicker
-                      value={editLaterTime}
-                      onChange={(t) => setEditLaterTime(t)}
-                      placeholder="Add time"
-                      allowClear={true}
-                      isToday={isEditLaterToday}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditIsNoDate(!editIsNoDate);
-                      if (!editIsNoDate) setEditLaterTime("");
-                    }}
-                    className={`h-9 px-3 rounded-xl text-xs font-medium transition-colors border cursor-pointer ${
-                      editIsNoDate
-                        ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
-                        : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
-                    }`}
-                  >
-                    No date
-                  </button>
-                </div>
-              )}
+              <SectionInputsTransition
+                section={editSection}
+                panels={{
+                  today: (
+                    <div className="flex items-center whitespace-nowrap">
+                      <ModernTimePicker
+                        value={editTodayTime}
+                        onChange={(t) => setEditTodayTime(t)}
+                        placeholder="Add time"
+                        allowClear={true}
+                        isToday={true}
+                      />
+                    </div>
+                  ),
+                  this_week: (
+                    <div className="flex items-center gap-2.5 whitespace-nowrap">
+                      <ModernDayPicker
+                        value={editWeekDay}
+                        onChange={(day) => setEditWeekDay(day)}
+                        options={remainingDays}
+                      />
+                      <ModernTimePicker
+                        value={editWeekTime}
+                        onChange={(t) => setEditWeekTime(t)}
+                        placeholder="Add time"
+                        allowClear={true}
+                      />
+                    </div>
+                  ),
+                  later: (
+                    <div className="flex items-center gap-2.5 whitespace-nowrap">
+                      <ModernDatePicker
+                        value={editLaterDate}
+                        disabled={editIsNoDate}
+                        onChange={(d) => {
+                          setEditLaterDate(d);
+                          setEditIsNoDate(false);
+                        }}
+                      />
+                      <SectionInputSlot active={!editIsNoDate} collapseMarginClass="-ml-2.5">
+                        <ModernTimePicker
+                          value={editLaterTime}
+                          onChange={(t) => setEditLaterTime(t)}
+                          placeholder="Add time"
+                          allowClear={true}
+                          isToday={isEditLaterToday}
+                        />
+                      </SectionInputSlot>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditIsNoDate(!editIsNoDate);
+                          if (!editIsNoDate) setEditLaterTime("");
+                        }}
+                        className={`h-9 px-3 rounded-xl text-xs font-medium transition-colors border cursor-pointer ${
+                          editIsNoDate
+                            ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
+                            : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
+                        }`}
+                      >
+                        No date
+                      </button>
+                    </div>
+                  ),
+                }}
+              />
 
               {/* Tag input */}
               <input
@@ -2351,9 +2703,9 @@ const TaskRow: React.FC<TaskRowProps> = ({
 
       {/* Right: Quick Action Buttons & Due display / timestamp */}
       <div className="shrink-0 flex items-center gap-2">
-        {/* Hover Quick Action Buttons: Edit & Delete (to the left of timestamp) */}
+        {/* Quick Action Buttons: Edit & Delete (to the left of timestamp) */}
         <div
-          className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+          className="flex items-center gap-0.5"
           onClick={(e) => e.stopPropagation()}
         >
           <button

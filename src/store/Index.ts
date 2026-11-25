@@ -1,10 +1,9 @@
 import { configureStore } from "@reduxjs/toolkit";
-import notesReducer from "./Note";
+import notesReducer, { noteActions } from "./Note";
 import modalReducer from "./Modal";
 import themeReducer from "./Theme";
 import viewReducer from "./View";
 import tasksReducer, { taskActions } from "./Task";
-import { debounce } from "@mui/material";
 import { loadPersistedState, savePersistedState } from "@/lib/persistence";
 import { TypedUseSelectorHook, useDispatch, useSelector } from "react-redux";
 
@@ -23,19 +22,41 @@ export const store = configureStore({
 });
 
 // ---------------------------------------------------------------------------
-// Persistence subscriber — debounced writes to IndexedDB
+// Persistence subscriber — debounced writes to IndexedDB with flush on close
 // ---------------------------------------------------------------------------
 
 if (typeof window !== "undefined") {
-  store.subscribe(
-    debounce(() => {
-      savePersistedState({
-        notes: store.getState().notes,
-        theme: store.getState().theme,
-        tasks: store.getState().tasks,
-      });
-    }, 1000)
-  );
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flushPersistence = () => {
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    void savePersistedState({
+      notes: store.getState().notes,
+      theme: store.getState().theme,
+      tasks: store.getState().tasks,
+    });
+  };
+
+  store.subscribe(() => {
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+    }
+    saveTimer = setTimeout(flushPersistence, 1000);
+  });
+
+  window.addEventListener("pagehide", () => {
+    if (saveTimer !== null) {
+      flushPersistence();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && saveTimer !== null) {
+      flushPersistence();
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -50,10 +71,7 @@ if (typeof window !== "undefined") {
     if (persisted) {
       if (persisted.notes) {
         // Restore notes
-        store.dispatch({
-          type: "notes/hydrate",
-          payload: persisted.notes,
-        });
+        store.dispatch(noteActions.hydrate(persisted.notes));
       }
       if (persisted.theme) {
         // Restore theme
