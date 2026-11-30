@@ -1,0 +1,191 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// ==========================================
+// Better Auth Core Models
+// (Cross-reference with `npx @better-auth/cli generate` once DB is connected)
+// ==========================================
+
+model User {
+  id                    String    @id @default(uuid())
+  name                  String
+  email                 String    @unique
+  emailVerified         Boolean   @default(false)
+  image                 String?
+  geminiApiKeyEncrypted String?   @db.Text
+  geminiEnabled         Boolean   @default(true)
+  geminiModel           String    @default("gemini-2.5-flash")
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  notes         Note[]
+  tags          Tag[]
+  tasks         Task[]
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id @default(uuid())
+  userId                String
+  accountId             String
+  providerId            String
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  idToken               String?   @db.Text
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(uuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([identifier, value])
+}
+
+// ==========================================
+// Mori Core Domain Models
+// ==========================================
+
+model Note {
+  userId         String
+  id             String      // Client-generated UUID
+
+  title          String?
+  content        String?     @db.Text
+  color          String?     @default("#ffffff")
+  type           String      @default("text")
+  version        Int         @default(1)
+
+  images         NoteImage[]
+  tags           NoteTag[]
+
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  deletedAt      DateTime?
+
+  // Monotonic cursor from shared PostgreSQL sequence (sync_cursor_seq)
+  syncCursor     BigInt      @default(0)
+
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Mutation idempotency: last applied mutation ID per note
+  lastMutationId String?
+
+  @@id([userId, id])
+  @@index([userId, syncCursor])
+  @@index([userId, deletedAt])
+}
+
+model NoteImage {
+  id          String   @id @default(uuid())
+  noteUserId  String
+  noteId      String
+  userId      String   // Denormalized for quota aggregation & auth checks
+  storageKey  String   @unique // R2 object path: users/{userId}/{noteId}/{uuid}.webp
+  sizeBytes   Int      // Verified via HeadObject (authoritative)
+  width       Int?
+  height      Int?
+  position    Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  note        Note     @relation(fields: [noteUserId, noteId], references: [userId, id], onDelete: Cascade)
+
+  @@index([noteUserId, noteId, position])
+  @@index([userId])
+}
+
+model Tag {
+  id         String    @id @default(uuid())
+  userId     String
+  name       String
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  // Tags share the same sequence as Notes & Tasks for unified cursor ordering
+  syncCursor BigInt    @default(0)
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notes      NoteTag[]
+
+  @@unique([userId, name])
+  @@index([userId, syncCursor])
+}
+
+model NoteTag {
+  noteUserId String
+  noteId     String
+  tagId      String
+
+  note       Note @relation(fields: [noteUserId, noteId], references: [userId, id], onDelete: Cascade)
+  tag        Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([noteUserId, noteId, tagId])
+}
+
+model Task {
+  userId         String
+  id             String    // Client-generated UUID
+  title          String
+  completed      Boolean   @default(false)
+  section        String    @default("today") // overdue | today | this_week | later
+  tags           String[]  @default([])
+  sourceNote     String?
+  dueDisplay     String    @default("")
+  completedAt    String?
+  version        Int       @default(1)
+
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  syncCursor     BigInt    @default(0)
+  lastMutationId String?
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@index([userId, syncCursor])
+  @@index([userId, deletedAt])
+}
+
+model SyncMeta {
+  key   String @id
+  value BigInt
+}

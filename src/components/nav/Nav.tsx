@@ -7,9 +7,13 @@ import {
   LightModeOutlined,
   ContrastOutlined,
   Check,
+  PersonOutline,
 } from "@mui/icons-material";
 import { themeActions, ThemeMode } from "@/store/Theme";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
+import { useSession } from "@/lib/auth-client";
+import AuthModal from "@/components/auth/AuthModal";
+import ProfileModal from "@/components/auth/ProfileModal";
 import SegmentedSwitch from "./SegmentedSwitch";
 
 const emptySubscribe = () => () => {};
@@ -24,6 +28,9 @@ const Nav: React.FC = () => {
   );
 
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const { data: session } = useSession();
   const openMenu = Boolean(anchorEl);
 
   const handleClick = (event: React.MouseEvent<HTMLElement>) => {
@@ -50,7 +57,27 @@ const Nav: React.FC = () => {
         <SegmentedSwitch />
       </div>
 
-      <div className="flex items-center shrink-0">
+      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        {mounted && (
+          <span
+            title={
+              session?.user
+                ? "Signed in — cloud sync ready"
+                : "Guest mode — saved locally in IndexedDB"
+            }
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-stone-200/80 dark:border-stone-800 bg-stone-100/70 dark:bg-stone-900/70 px-2.5 py-1 text-[11px] font-medium text-stone-600 dark:text-stone-300 select-none"
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                session?.user
+                  ? "bg-emerald-500"
+                  : "bg-stone-400 dark:bg-stone-500"
+              }`}
+            />
+            {session?.user ? "Synced" : "Local"}
+          </span>
+        )}
+
         <IconButton
           id="switchBtn"
           onClick={handleClick}
@@ -70,6 +97,35 @@ const Nav: React.FC = () => {
             <LightModeOutlined className="text-stone-800 !text-[22px]" />
           )}
         </IconButton>
+
+        {mounted &&
+          (session?.user ? (
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              aria-label="Open user profile"
+              className="w-9 h-9 rounded-full overflow-hidden border border-stone-200 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 flex items-center justify-center text-xs font-bold text-stone-700 dark:text-stone-200 hover:ring-2 hover:ring-stone-300 dark:hover:ring-stone-600 transition-all"
+            >
+              {session.user.image ? (
+                <img
+                  src={session.user.image}
+                  alt={session.user.name || "User"}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                (session.user.name || session.user.email || "M")[0].toUpperCase()
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAuthOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 dark:border-stone-700 bg-white/80 dark:bg-stone-900/80 hover:bg-stone-100 dark:hover:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors"
+            >
+              <PersonOutline className="!text-[16px]" />
+              <span>Sign in</span>
+            </button>
+          ))}
       </div>
 
         <Menu
@@ -140,6 +196,15 @@ const Nav: React.FC = () => {
             )}
           </MenuItem>
         </Menu>
+
+        <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+        {session?.user && (
+          <ProfileModal
+            open={profileOpen}
+            onClose={() => setProfileOpen(false)}
+            sessionUser={session.user}
+          />
+        )}
     </nav>
   );
 };

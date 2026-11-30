@@ -31,6 +31,11 @@ import {
   getLaterSortKey,
   getOverdueSortKey,
 } from "@/lib/dateTime";
+import TagSuggestionStrip from "@/components/ai/TagSuggestionStrip";
+import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
+import TaskSummaryCard from "@/components/tasks/TaskSummaryCard";
+import { appendTagToString, parseTagList } from "@/lib/geminiClient";
+import { useGeminiSuggestions } from "@/lib/useGeminiSuggestions";
 
 function parseTimeString(timeStr: string): {
   hour: number;
@@ -1804,6 +1809,26 @@ const TasksView: React.FC = () => {
 
   // Delete Task confirmation state
   const [deletingTask, setDeletingTask] = useState<{ id: string; title: string } | null>(null);
+  const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
+
+  const newTaskGemini = useGeminiSuggestions({
+    enabled: isAdding,
+    kind: "task",
+    title: newTitle,
+    section: newSection,
+    currentTagString: newTag,
+    minChars: 6,
+  });
+
+  const editTaskGemini = useGeminiSuggestions({
+    enabled: Boolean(editingTask),
+    itemKey: editingTask?.id ?? "edit",
+    kind: "task",
+    title: editTitle,
+    section: editSection,
+    currentTagString: editTag,
+    minChars: 6,
+  });
 
   const isEditLaterToday = useMemo(() => {
     if (!editLaterDate) return false;
@@ -1958,7 +1983,7 @@ const TasksView: React.FC = () => {
       taskActions.addTask({
         title: newTitle.trim(),
         section: newSection,
-        tags: newTag.trim() ? [newTag.trim()] : [],
+        tags: parseTagList(newTag),
         dueDisplay,
       })
     );
@@ -1995,7 +2020,7 @@ const TasksView: React.FC = () => {
         </h1>
 
         {/* 7-Day Week Strip */}
-        <div className="flex items-center gap-1 sm:gap-2 self-start sm:self-auto overflow-x-auto no-scrollbar py-1">
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5 w-full sm:w-auto lg:w-[440px] shrink-0 py-1">
           {weekDays.map((item) => {
             const isSelected = selectedDate === item.date;
             return (
@@ -2003,7 +2028,7 @@ const TasksView: React.FC = () => {
                 key={item.date}
                 type="button"
                 onClick={() => handleSelectDay(item.date)}
-                className={`flex flex-col items-center justify-center min-w-[48px] sm:min-w-[54px] py-1.5 sm:py-2 px-2.5 rounded-xl transition-all select-none cursor-pointer ${
+                className={`flex flex-col items-center justify-center min-w-0 sm:min-w-[52px] py-1.5 sm:py-2 px-1 sm:px-2 rounded-xl transition-all select-none cursor-pointer ${
                   isSelected
                     ? "bg-[#1c1917] text-white dark:bg-stone-100 dark:text-stone-950 shadow-sm"
                     : "text-stone-800 dark:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800/60"
@@ -2037,10 +2062,10 @@ const TasksView: React.FC = () => {
       </div>
 
       {/* Main Content: Two Columns */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-start">
+      <div className="flex flex-col lg:flex-row gap-8 lg:gap-12 items-start">
         {/* Left Column: Task Sections Card with Rounded Background */}
-        <div className="lg:col-span-8 flex flex-col">
-          <div className="rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] p-4 sm:p-8 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
+        <div className="w-full lg:flex-1 min-w-0 flex flex-col">
+          <div className="rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
             {/* New Task Action / Inline Creator at the top of the card */}
             {!isAdding ? (
               <button
@@ -2207,6 +2232,21 @@ const TasksView: React.FC = () => {
                     Add Task
                   </button>
                 </div>
+
+                <TagSuggestionStrip
+                  suggestions={newTaskGemini.suggestions}
+                  loading={newTaskGemini.loading}
+                  error={newTaskGemini.error}
+                  needsApiKey={newTaskGemini.needsApiKey}
+                  disabled={newTaskGemini.disabled}
+                  tone="neutral"
+                  compact
+                  onSelectTag={(suggested) =>
+                    setNewTag((prev) => appendTagToString(prev, suggested))
+                  }
+                  onRefresh={newTaskGemini.refresh}
+                  onOpenSettings={() => setGeminiSettingsOpen(true)}
+                />
               </div>
             )}
 
@@ -2350,56 +2390,17 @@ const TasksView: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Column: Yellow "Found in your notes" Card */}
-        <div className="lg:col-span-4 flex flex-col">
-          <div className="rounded-[24px] bg-[#f7ebb2] dark:bg-[#2e2714] dark:border dark:border-amber-900/40 p-6 sm:p-7 shadow-[0_1px_4px_rgba(0,0,0,0.02)] text-stone-900 dark:text-amber-50">
-            {/* Sparkle badge */}
-            <div className="flex items-center gap-1.5 text-stone-700 dark:text-amber-300 mb-3 select-none">
-              <span className="text-[13px] leading-none">✦</span>
-              <span className="text-[12px] font-semibold">
-                Found in your notes
-              </span>
-            </div>
-
-            {/* Heading & Suggestions */}
-            {suggestedTodos.length > 0 ? (
-              <>
-                <h2 className="text-xl sm:text-[21px] font-bold text-stone-900 dark:text-stone-100 leading-snug tracking-tight mb-5">
-                  {suggestedTodos.length} to-dos in “{suggestedNoteTitle || "Notes"}”
-                </h2>
-
-                <div className="flex flex-col gap-4">
-                  {suggestedTodos.map((sugg) => (
-                    <div
-                      key={sugg.id}
-                      className="flex items-center justify-between gap-3 group"
-                    >
-                      <span className="text-[13.5px] font-medium text-stone-900 dark:text-stone-200 leading-snug">
-                        {sugg.title}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleAcceptSuggestion(sugg.id)}
-                        className="shrink-0 bg-stone-900 hover:bg-stone-800 active:scale-95 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs font-semibold px-4 py-1.5 rounded-full transition-all shadow-sm cursor-pointer"
-                      >
-                        Add
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <>
-                <h2 className="text-lg sm:text-[19px] font-bold text-stone-900 dark:text-stone-100 leading-snug tracking-tight mb-2">
-                  No pending action items
-                </h2>
-                <p className="text-xs text-stone-600 dark:text-amber-200/80 leading-relaxed">
-                  When your notes contain action items, they will appear here for you to add as tasks.
-                </p>
-              </>
-            )}
-          </div>
-        </div>
+        {/* Right Column: Gemini Task Summary Card */}
+        <TaskSummaryCard
+          tasks={tasks}
+          overdueCount={overdueTasks.length}
+          todayPendingCount={todayTasks.filter((t) => !t.completed).length}
+          completedCount={tasks.filter((t) => t.completed).length}
+          suggestedTodos={suggestedTodos}
+          suggestedNoteTitle={suggestedNoteTitle}
+          onAcceptSuggestion={handleAcceptSuggestion}
+          onOpenGeminiSettings={() => setGeminiSettingsOpen(true)}
+        />
       </div>
 
       {/* Edit Task Modal Dialog */}
@@ -2544,6 +2545,21 @@ const TasksView: React.FC = () => {
               />
             </div>
 
+            <TagSuggestionStrip
+              suggestions={editTaskGemini.suggestions}
+              loading={editTaskGemini.loading}
+              error={editTaskGemini.error}
+              needsApiKey={editTaskGemini.needsApiKey}
+              disabled={editTaskGemini.disabled}
+              tone="neutral"
+              compact
+              onSelectTag={(suggested) =>
+                setEditTag((prev) => appendTagToString(prev, suggested))
+              }
+              onRefresh={editTaskGemini.refresh}
+              onOpenSettings={() => setGeminiSettingsOpen(true)}
+            />
+
             {/* Dialog Footer Actions */}
             <div className="flex items-center justify-between pt-3 border-t border-stone-100 dark:border-stone-800/80">
               <button
@@ -2618,6 +2634,11 @@ const TasksView: React.FC = () => {
           </div>
         </div>
       </Dialog>
+
+      <GeminiSettingsDialog
+        open={geminiSettingsOpen}
+        onClose={() => setGeminiSettingsOpen(false)}
+      />
     </div>
   );
 };

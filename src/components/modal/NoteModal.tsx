@@ -29,6 +29,10 @@ import { noteActions, MAX_IMAGES_PER_NOTE, getNoteImages } from "@/store/Note";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import DialogTransition from "./DialogTransition";
 import FullscreenImageViewer from "./FullscreenImageViewer";
+import TagSuggestionStrip from "@/components/ai/TagSuggestionStrip";
+import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
+import { appendTagToString } from "@/lib/geminiClient";
+import { useGeminiSuggestions } from "@/lib/useGeminiSuggestions";
 import {
   formatUserDate,
   formatUserTime,
@@ -38,6 +42,8 @@ import {
 } from "@/lib/dateTime";
 import { generateUuid } from "@/lib/id";
 import { compressImageToWebP } from "@/lib/imageCompression";
+import { deleteFromImageKit, uploadToImageKit } from "@/lib/imageUpload";
+import { parseTextWithLinks } from "@/lib/links";
 import { useMounted } from "@/lib/useMounted";
 
 // Unified palette available for both text and photo notes
@@ -120,6 +126,16 @@ const NoteModal: React.FC = () => {
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [fullscreenIndex, setFullscreenIndex] = useState(0);
   const [imageWarning, setImageWarning] = useState<string>("");
+  const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
+
+  const gemini = useGeminiSuggestions({
+    enabled: open,
+    itemKey: data?.id ? String(data.id) : "new",
+    kind: "note",
+    title,
+    content,
+    currentTagString: tag,
+  });
 
   if (open && (!prevOpen || data !== prevData)) {
     setPrevOpen(true);
@@ -208,7 +224,13 @@ const NoteModal: React.FC = () => {
     Promise.all(
       filesToRead.map((file) =>
         compressImageToWebP(file)
-          .then((result) => result.dataUrl)
+          .then(async (result) => {
+            const uploaded = await uploadToImageKit(
+              result.blob,
+              `${file.name.replace(/\.[^.]+$/, "") || "image"}.webp`
+            );
+            return uploaded?.url ?? result.dataUrl;
+          })
           .catch(() => "")
       )
     ).then((dataUrls) => {
@@ -303,6 +325,10 @@ const NoteModal: React.FC = () => {
   };
 
   const handleRemoveImage = (indexToRemove: number) => {
+    const targetUrl = images[indexToRemove];
+    if (targetUrl) {
+      void deleteFromImageKit([targetUrl]);
+    }
     setImages((prev) => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
@@ -674,7 +700,12 @@ const NoteModal: React.FC = () => {
                       )}
                       <button
                         type="button"
-                        onClick={() => setImages([])}
+                        onClick={() => {
+                          if (images.length > 0) {
+                            void deleteFromImageKit(images);
+                          }
+                          setImages([]);
+                        }}
                         className={`h-6 px-2 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
                           isDark
                             ? "text-red-300 hover:bg-red-500/20"
@@ -1014,26 +1045,55 @@ const NoteModal: React.FC = () => {
             )}
           </div>
 
-          {/* Description & Content Input */}
+          {/* Description & Content Input with Clickable Links */}
           <div className="flex-1 min-h-[140px]">
-            <InputBase
-              id="note-content-input"
-              value={content}
-              onChange={({ target: { value } }) => setContent(value)}
-              placeholder={
-                type === "photo"
-                  ? "Write a description or details for this photo..."
-                  : "Take a note, write ideas, thoughts..."
-              }
-              multiline
-              minRows={5}
-              maxRows={14}
-              className={`!w-full !text-sm sm:!text-[15px] !leading-relaxed ${
-                isDark
-                  ? "!text-white/95 placeholder:!text-white/40"
-                  : "!text-stone-800 placeholder:!text-stone-500/60"
-              }`}
-            />
+            <div className="relative grid w-full min-h-[120px] max-h-[340px] overflow-y-auto">
+              <div
+                aria-hidden="true"
+                className={`col-start-1 row-start-1 z-20 pointer-events-none w-full text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words p-0 m-0 ${
+                  isDark ? "text-white/95" : "text-stone-800"
+                }`}
+              >
+                {parseTextWithLinks(content).map((segment, index) =>
+                  segment.type === "link" ? (
+                    <a
+                      key={index}
+                      href={segment.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className={`pointer-events-auto cursor-pointer underline underline-offset-2 decoration-1 transition-colors ${
+                        isDark
+                          ? "text-sky-200 hover:text-white"
+                          : "text-blue-700 hover:text-blue-900"
+                      }`}
+                    >
+                      {segment.value}
+                    </a>
+                  ) : (
+                    <React.Fragment key={index}>{segment.value}</React.Fragment>
+                  )
+                )}
+                {content.endsWith("\n") || content.length === 0 ? "\u200b" : ""}
+              </div>
+
+              <textarea
+                id="note-content-input"
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder={
+                  type === "photo"
+                    ? "Write a description or details for this photo..."
+                    : "Take a note, write ideas, thoughts..."
+                }
+                rows={5}
+                className={`col-start-1 row-start-1 z-10 w-full h-full resize-none overflow-hidden bg-transparent outline-none border-0 p-0 m-0 text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words text-transparent ${
+                  isDark
+                    ? "caret-white placeholder:text-white/40 selection:bg-white/25"
+                    : "caret-stone-900 placeholder:text-stone-500/60 selection:bg-stone-900/15"
+                }`}
+              />
+            </div>
           </div>
 
           {/* Tag Line */}
@@ -1074,6 +1134,25 @@ const NoteModal: React.FC = () => {
                 }}
               />
             </div>
+
+            <TagSuggestionStrip
+              suggestions={gemini.suggestions}
+              suggestedTitle={!title.trim() ? gemini.suggestedTitle : null}
+              loading={gemini.loading}
+              error={gemini.error}
+              needsApiKey={gemini.needsApiKey}
+              disabled={gemini.disabled}
+              tone={isDark ? "dark" : "light"}
+              onSelectTag={(suggested) =>
+                setTag((prev) => appendTagToString(prev, suggested))
+              }
+              onSelectTitle={(suggestedTitle) => {
+                setTitle(suggestedTitle);
+                gemini.dismissTitle();
+              }}
+              onRefresh={gemini.refresh}
+              onOpenSettings={() => setGeminiSettingsOpen(true)}
+            />
           </div>
         </DialogContent>
 
@@ -1133,6 +1212,11 @@ const NoteModal: React.FC = () => {
         open={fullscreenOpen}
         onClose={() => setFullscreenOpen(false)}
         onDeleteImage={handleRemoveImage}
+      />
+
+      <GeminiSettingsDialog
+        open={geminiSettingsOpen}
+        onClose={() => setGeminiSettingsOpen(false)}
       />
     </>
   );

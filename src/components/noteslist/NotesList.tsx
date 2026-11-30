@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { Add } from "@mui/icons-material";
 import { Zoom } from "@mui/material";
 import { modalActions } from "@/store/Modal";
@@ -10,12 +10,17 @@ import { useMounted } from "@/lib/useMounted";
 import NoteModal from "../modal/NoteModal";
 import Note from "../note/Note";
 import TagChips from "../tags/TagChips";
+import NotesSearchAsk from "./NotesSearchAsk";
+import GeminiSettingsDialog from "../ai/GeminiSettingsDialog";
 
 const NotesList: React.FC = () => {
   const dispatch = useAppDispatch();
   const notes = useAppSelector((state) => state.notes.notes);
   const selectedTag = useAppSelector((state) => state.notes.selectedTag) || "All";
   const mounted = useMounted();
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
 
   const addNoteHandler = () => {
     const defaultTag =
@@ -36,12 +41,26 @@ const NotesList: React.FC = () => {
     );
   };
 
-  const filteredNotes = notes.filter((note) =>
-    noteHasTag(note.tag, selectedTag)
-  );
+  const filteredNotes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return notes.filter((note) => {
+      if (!noteHasTag(note.tag, selectedTag)) return false;
+      if (!q) return true;
+      const haystack = `${note.title || ""} ${note.content || ""} ${note.tag || ""}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [notes, selectedTag, searchQuery]);
 
   return (
     <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pb-16">
+      {/* Search & Ask AI Bar */}
+      <NotesSearchAsk
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+        notes={notes}
+        onOpenGeminiSettings={() => setGeminiSettingsOpen(true)}
+      />
+
       {/* Tag Navigation Chips */}
       <TagChips />
 
@@ -61,16 +80,21 @@ const NotesList: React.FC = () => {
           </button>
         </div>
 
-        {/* Empty state when no notes match selected tag */}
-        {mounted && selectedTag.toLowerCase() !== "all" && filteredNotes.length === 0 && (
+        {/* Empty state when no notes match selected tag or search */}
+        {mounted && (selectedTag.toLowerCase() !== "all" || searchQuery.trim() !== "") && filteredNotes.length === 0 && (
           <div className="break-inside-avoid mb-4">
             <div className="w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 px-3 py-2 text-center flex flex-col items-center justify-center">
               <p className="text-[12.5px] font-medium text-stone-600 dark:text-stone-400 truncate max-w-full px-2">
-                No notes in #{selectedTag.toLowerCase()}
+                {searchQuery.trim()
+                  ? "No matching notes"
+                  : `No notes in #${selectedTag.toLowerCase()}`}
               </p>
               <button
                 type="button"
-                onClick={() => dispatch(noteActions.setSelectedTag("All"))}
+                onClick={() => {
+                  setSearchQuery("");
+                  dispatch(noteActions.setSelectedTag("All"));
+                }}
                 className="mt-1.5 text-[11.5px] font-semibold text-stone-700 dark:text-stone-300 underline hover:text-stone-900 dark:hover:text-stone-100 cursor-pointer"
               >
                 Show all notes
@@ -103,6 +127,10 @@ const NotesList: React.FC = () => {
       </div>
 
       <NoteModal />
+      <GeminiSettingsDialog
+        open={geminiSettingsOpen}
+        onClose={() => setGeminiSettingsOpen(false)}
+      />
     </div>
   );
 };

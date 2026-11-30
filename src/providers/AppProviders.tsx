@@ -5,6 +5,8 @@ import { Provider } from "react-redux";
 import { createTheme, ThemeProvider } from "@mui/material/styles";
 import store, { hydrationPromise, useAppDispatch, useAppSelector } from "@/store/Index";
 import { themeActions } from "@/store/Theme";
+import { useSession } from "@/lib/auth-client";
+import { startCloudSync, stopCloudSync } from "@/lib/syncEngine";
 
 function ThemeController({ children }: { children: ReactNode }) {
   const dispatch = useAppDispatch();
@@ -76,6 +78,23 @@ function ThemeController({ children }: { children: ReactNode }) {
   return <ThemeProvider theme={muiTheme}>{children}</ThemeProvider>;
 }
 
+function SyncController() {
+  const { data: session } = useSession();
+  const userId = session?.user?.id;
+
+  useEffect(() => {
+    if (userId) {
+      void startCloudSync(userId);
+      return () => {
+        stopCloudSync();
+      };
+    }
+    stopCloudSync();
+  }, [userId]);
+
+  return null;
+}
+
 interface AppProvidersProps {
   children: ReactNode;
 }
@@ -89,7 +108,10 @@ export default function AppProviders({ children }: AppProvidersProps) {
 
   return (
     <Provider store={store}>
-      <ThemeController>{hydrated ? children : null}</ThemeController>
+      <ThemeController>
+        <SyncController />
+        {hydrated ? children : null}
+      </ThemeController>
     </Provider>
   );
 }
