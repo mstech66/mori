@@ -181,14 +181,14 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
       <div
         ref={ref}
         onClick={noteClickHandler}
-        className={`group cursor-pointer select-none mb-4 break-inside-avoid transition-all duration-300 hover:-translate-y-0.5 ${
+        className={`group cursor-pointer select-none ${
           className || ""
         }`}
         {...props}
       >
         {isPhoto ? (
           /* Photo Note Style - Unified card matching regular notes */
-          <div>
+          <div className="transition-transform duration-300 group-hover:-translate-y-0.5">
             <div
               style={{ backgroundColor: noteColor }}
               className="w-full rounded-[18px] overflow-hidden relative transition-all duration-300 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)] flex flex-col"
@@ -280,7 +280,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
           </div>
         ) : (
           /* Text Note Style */
-          <div>
+          <div className="transition-transform duration-300 group-hover:-translate-y-0.5">
             <div
               style={{ backgroundColor: noteColor }}
               className="w-full min-h-[110px] max-h-[236px] rounded-[18px] p-4 flex flex-col justify-start overflow-hidden relative transition-all duration-300 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)]"

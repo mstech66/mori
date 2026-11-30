@@ -10,6 +10,7 @@ import {
   GEMINI_CONFIG_CHANGED_EVENT,
   getLocalGeminiConfig,
 } from "@/lib/geminiClient";
+import { MORI_FOCUS_NOTES_SEARCH_EVENT } from "@/lib/shortcuts";
 
 interface NotesSearchAskProps {
   query: string;
@@ -89,6 +90,21 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleFocusSearch = () => {
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+    };
+    window.addEventListener(MORI_FOCUS_NOTES_SEARCH_EVENT, handleFocusSearch);
+    return () => {
+      window.removeEventListener(
+        MORI_FOCUS_NOTES_SEARCH_EVENT,
+        handleFocusSearch
+      );
     };
   }, []);
 
@@ -222,6 +238,17 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (query.length > 0 || showCard) {
+        onQueryChange("");
+        clearAnswer();
+      } else {
+        inputRef.current?.blur();
+      }
+      return;
+    }
+
     if (e.key !== "Enter") return;
 
     e.preventDefault();
@@ -265,7 +292,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
           className="flex-1 min-w-0 bg-transparent text-[14.5px] sm:text-[15px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
         />
 
-        {query.length > 0 && (
+        {query.length > 0 ? (
           <button
             type="button"
             onClick={handleClearAll}
@@ -274,6 +301,26 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
           >
             <Close className="!text-[17px]" />
           </button>
+        ) : (
+          <kbd
+            aria-hidden="true"
+            title="Press / or Cmd/Ctrl+K to focus search"
+            className="hidden sm:inline-flex items-center justify-center w-[22px] h-[22px] rounded-md border border-stone-200 dark:border-stone-700 bg-stone-100/80 dark:bg-stone-800/80 text-stone-400 dark:text-stone-500 select-none shrink-0"
+          >
+            <svg
+              viewBox="0 0 12 12"
+              fill="none"
+              aria-hidden="true"
+              className="w-3 h-3"
+            >
+              <path
+                d="M7.5 2.25L4.5 9.75"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+            </svg>
+          </kbd>
         )}
 
         <button

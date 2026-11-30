@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Add } from "@mui/icons-material";
 import { Zoom } from "@mui/material";
 import { modalActions } from "@/store/Modal";
-import { noteActions, noteHasTag } from "@/store/Note";
+import { noteActions, noteHasTag, NoteItem, getNoteImages } from "@/store/Note";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { useMounted } from "@/lib/useMounted";
 import NoteModal from "../modal/NoteModal";
@@ -12,6 +12,28 @@ import Note from "../note/Note";
 import TagChips from "../tags/TagChips";
 import NotesSearchAsk from "./NotesSearchAsk";
 import GeminiSettingsDialog from "../ai/GeminiSettingsDialog";
+import {
+  MasonryItemInput,
+  useColumnCount,
+  useMasonryColumns,
+} from "./useMasonryLayout";
+
+type GridItem =
+  | (MasonryItemInput & { kind: "new" })
+  | (MasonryItemInput & { kind: "empty" })
+  | (MasonryItemInput & { kind: "note"; note: NoteItem });
+
+const estimateNoteHeight = (note: NoteItem): number => {
+  const isPhoto = note.type === "photo" || getNoteImages(note).length > 0;
+  if (isPhoto) {
+    const base = typeof note.photoHeight === "number" ? note.photoHeight : 190;
+    const hasText = Boolean(note.title || note.content);
+    return base + (hasText ? 80 : 24);
+  }
+  const contentLen = note.content?.length ?? 0;
+  const textEstimate = 110 + Math.min(126, Math.floor(contentLen / 3));
+  return textEstimate + 24;
+};
 
 const NotesList: React.FC = () => {
   const dispatch = useAppDispatch();
@@ -51,6 +73,32 @@ const NotesList: React.FC = () => {
     });
   }, [notes, selectedTag, searchQuery]);
 
+  const showEmptyState =
+    mounted &&
+    (selectedTag.toLowerCase() !== "all" || searchQuery.trim() !== "") &&
+    filteredNotes.length === 0;
+
+  const masonryItems = useMemo<GridItem[]>(() => {
+    const items: GridItem[] = [{ key: "__new__", kind: "new", estimatedHeight: 110 }];
+    if (showEmptyState) {
+      items.push({ key: "__empty__", kind: "empty", estimatedHeight: 110 });
+    }
+    if (mounted) {
+      for (const note of filteredNotes) {
+        items.push({
+          key: String(note.id),
+          kind: "note",
+          note,
+          estimatedHeight: estimateNoteHeight(note),
+        });
+      }
+    }
+    return items;
+  }, [mounted, showEmptyState, filteredNotes]);
+
+  const columnCount = useColumnCount();
+  const { columns, registerItem } = useMasonryColumns(masonryItems, columnCount);
+
   return (
     <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pb-16">
       {/* Search & Ask AI Bar */}
@@ -64,66 +112,109 @@ const NotesList: React.FC = () => {
       {/* Tag Navigation Chips */}
       <TagChips />
 
-      <div className="columns-2 sm:columns-3 md:columns-4 lg:columns-5 xl:columns-5 gap-3.5 sm:gap-4 [column-fill:_balance]">
-        {/* "+ New note" card displayed at the beginning of the grid */}
-        <div className="break-inside-avoid mb-4">
-          <button
-            type="button"
-            onClick={addNoteHandler}
-            aria-label="Create new note"
-            className="w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 hover:bg-[#e4e5dd] dark:hover:bg-stone-800/60 hover:border-stone-400 dark:hover:border-stone-500 transition-all duration-200 cursor-pointer flex flex-col items-center justify-center group focus:outline-none focus:ring-2 focus:ring-stone-400"
-          >
-            <Add className="!text-[22px] text-stone-500 dark:text-stone-400 group-hover:scale-110 transition-transform mb-1" />
-            <span className="text-[12.5px] font-medium text-stone-700 dark:text-stone-300">
-              New note
-            </span>
-          </button>
-        </div>
+      <div className="flex items-start gap-3.5 sm:gap-4">
+        {columns.map((columnItems, colIndex) => (
+          <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-4">
+            {columnItems.map((item) => {
+              if (item.kind === "new") {
+                return (
+                  <div
+                    key={item.key}
+                    data-masonry-key={item.key}
+                    ref={registerItem(item.key)}
+                  >
+                    <button
+                      type="button"
+                      onClick={addNoteHandler}
+                      aria-label="Create new note"
+                      title="New note (N)"
+                      className="relative w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 hover:bg-[#e4e5dd] dark:hover:bg-stone-800/60 hover:border-stone-400 dark:hover:border-stone-500 transition-all duration-200 cursor-pointer flex flex-col items-center justify-center group focus:outline-none focus:ring-2 focus:ring-stone-400"
+                    >
+                      <Add className="!text-[22px] text-stone-500 dark:text-stone-400 group-hover:scale-110 transition-transform mb-1" />
+                      <span className="text-[12.5px] font-medium text-stone-700 dark:text-stone-300">
+                        New note
+                      </span>
+                      <kbd
+                        aria-hidden="true"
+                        className="hidden sm:inline-flex items-center justify-center absolute top-2.5 right-2.5 w-[20px] h-[20px] rounded-md border border-stone-300/80 dark:border-stone-700 bg-white/70 dark:bg-stone-900/60 text-stone-400 dark:text-stone-500 select-none"
+                      >
+                        <svg
+                          viewBox="0 0 12 12"
+                          fill="none"
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5"
+                        >
+                          <path
+                            d="M3.25 9.25V2.75L8.75 9.25V2.75"
+                            stroke="currentColor"
+                            strokeWidth="1.25"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </kbd>
+                    </button>
+                  </div>
+                );
+              }
 
-        {/* Empty state when no notes match selected tag or search */}
-        {mounted && (selectedTag.toLowerCase() !== "all" || searchQuery.trim() !== "") && filteredNotes.length === 0 && (
-          <div className="break-inside-avoid mb-4">
-            <div className="w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 px-3 py-2 text-center flex flex-col items-center justify-center">
-              <p className="text-[12.5px] font-medium text-stone-600 dark:text-stone-400 truncate max-w-full px-2">
-                {searchQuery.trim()
-                  ? "No matching notes"
-                  : `No notes in #${selectedTag.toLowerCase()}`}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery("");
-                  dispatch(noteActions.setSelectedTag("All"));
-                }}
-                className="mt-1.5 text-[11.5px] font-semibold text-stone-700 dark:text-stone-300 underline hover:text-stone-900 dark:hover:text-stone-100 cursor-pointer"
-              >
-                Show all notes
-              </button>
-            </div>
+              if (item.kind === "empty") {
+                return (
+                  <div
+                    key={item.key}
+                    data-masonry-key={item.key}
+                    ref={registerItem(item.key)}
+                  >
+                    <div className="w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 px-3 py-2 text-center flex flex-col items-center justify-center">
+                      <p className="text-[12.5px] font-medium text-stone-600 dark:text-stone-400 truncate max-w-full px-2">
+                        {searchQuery.trim()
+                          ? "No matching notes"
+                          : `No notes in #${selectedTag.toLowerCase()}`}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery("");
+                          dispatch(noteActions.setSelectedTag("All"));
+                        }}
+                        className="mt-1.5 text-[11.5px] font-semibold text-stone-700 dark:text-stone-300 underline hover:text-stone-900 dark:hover:text-stone-100 cursor-pointer"
+                      >
+                        Show all notes
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
+              const { note } = item;
+              return (
+                <div
+                  key={item.key}
+                  data-masonry-key={item.key}
+                  ref={registerItem(item.key)}
+                >
+                  <Zoom in={true} timeout={300}>
+                    <Note
+                      id={note.id}
+                      title={note.title}
+                      content={note.content}
+                      color={note.color}
+                      type={note.type}
+                      photoHeight={note.photoHeight}
+                      imageUrl={note.imageUrl}
+                      images={note.images}
+                      date={note.date}
+                      time={note.time}
+                      tag={note.tag}
+                      createdAt={note.createdAt}
+                      updatedAt={note.updatedAt}
+                    />
+                  </Zoom>
+                </div>
+              );
+            })}
           </div>
-        )}
-
-        {/* Note list */}
-        {mounted &&
-          filteredNotes.map((note) => (
-            <Zoom key={note.id} in={true} timeout={300}>
-              <Note
-                id={note.id}
-                title={note.title}
-                content={note.content}
-                color={note.color}
-                type={note.type}
-                photoHeight={note.photoHeight}
-                imageUrl={note.imageUrl}
-                images={note.images}
-                date={note.date}
-                time={note.time}
-                tag={note.tag}
-                createdAt={note.createdAt}
-                updatedAt={note.updatedAt}
-              />
-            </Zoom>
-          ))}
+        ))}
       </div>
 
       <NoteModal />

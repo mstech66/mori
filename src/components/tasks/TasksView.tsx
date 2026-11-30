@@ -15,6 +15,7 @@ import {
 } from "@mui/icons-material";
 import { Dialog } from "@mui/material";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
+import { MORI_NEW_TASK_EVENT } from "@/lib/shortcuts";
 import {
   taskActions,
   TaskItem,
@@ -1930,6 +1931,19 @@ const TasksView: React.FC = () => {
     }
   }, [isAdding]);
 
+  useEffect(() => {
+    const handleNewTaskShortcut = () => {
+      setIsAdding(true);
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+    };
+    window.addEventListener(MORI_NEW_TASK_EVENT, handleNewTaskShortcut);
+    return () => {
+      window.removeEventListener(MORI_NEW_TASK_EVENT, handleNewTaskShortcut);
+    };
+  }, []);
+
   // Group and sort tasks by section
   const overdueTasks = useMemo(
     () => tasks.filter((t) => t.section === "overdue").sort(sortOverdueTasks),
@@ -2028,10 +2042,10 @@ const TasksView: React.FC = () => {
                 key={item.date}
                 type="button"
                 onClick={() => handleSelectDay(item.date)}
-                className={`flex flex-col items-center justify-center min-w-0 sm:min-w-[52px] py-1.5 sm:py-2 px-1 sm:px-2 rounded-xl transition-all select-none cursor-pointer ${
+                className={`flex flex-col items-center justify-center min-w-0 sm:min-w-[52px] py-1.5 sm:py-2 px-1 sm:px-2 rounded-xl border transition-all select-none cursor-pointer ${
                   isSelected
-                    ? "bg-[#1c1917] text-white dark:bg-stone-100 dark:text-stone-950 shadow-sm"
-                    : "text-stone-800 dark:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800/60"
+                    ? "bg-[#1c1917] text-white border-[#1c1917] dark:bg-stone-100 dark:text-stone-950 dark:border-stone-100 shadow-sm"
+                    : "bg-white/75 border-stone-200/80 text-stone-800 hover:bg-[#ebece5] hover:border-stone-300/90 dark:bg-[#1e231f]/75 dark:border-[#333c34] dark:text-stone-200 dark:hover:bg-[#272e28] dark:hover:border-[#465247]"
                 }`}
               >
                 <span
@@ -2071,6 +2085,7 @@ const TasksView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsAdding(true)}
+                title="New task (T)"
                 className="group flex items-center gap-3 py-1 text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 select-none cursor-pointer transition-colors w-fit focus:outline-none"
               >
                 <span className="w-5 h-5 rounded-[5px] border border-dashed border-stone-300 dark:border-stone-600 group-hover:border-stone-500 dark:group-hover:border-stone-400 flex items-center justify-center text-xs font-semibold text-stone-400 group-hover:text-stone-600 dark:group-hover:text-stone-300 transition-colors">
@@ -2079,6 +2094,25 @@ const TasksView: React.FC = () => {
                 <span className="text-[13.5px] text-stone-500 dark:text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-300">
                   New task, e.g. pay rent on the 1st
                 </span>
+                <kbd
+                  aria-hidden="true"
+                  className="hidden sm:inline-flex items-center justify-center w-[20px] h-[20px] rounded-md border border-stone-200 dark:border-stone-700 bg-stone-100/80 dark:bg-stone-800/80 text-stone-400 dark:text-stone-500 select-none"
+                >
+                  <svg
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    aria-hidden="true"
+                    className="w-2.5 h-2.5"
+                  >
+                    <path
+                      d="M2.75 3H9.25M6 3V9"
+                      stroke="currentColor"
+                      strokeWidth="1.25"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </kbd>
               </button>
             ) : (
               <div className="p-3.5 sm:p-5 rounded-2xl bg-stone-50 dark:bg-[#181d19] border border-stone-200/80 dark:border-[#333c34] shadow-xs animate-fadeIn">

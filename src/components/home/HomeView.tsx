@@ -1,11 +1,18 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useCallback, useEffect } from "react";
 import Nav from "@/components/nav/Nav";
 import NotesList from "@/components/noteslist/NotesList";
 import TasksView from "@/components/tasks/TasksView";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
+import { modalActions } from "@/store/Modal";
 import { ActiveTab, viewActions } from "@/store/View";
+import {
+  hasOpenModal,
+  isEditableTarget,
+  MORI_FOCUS_NOTES_SEARCH_EVENT,
+  MORI_NEW_TASK_EVENT,
+} from "@/lib/shortcuts";
 
 interface HomeViewProps {
   initialTab?: ActiveTab;
@@ -14,6 +21,22 @@ interface HomeViewProps {
 const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
   const dispatch = useAppDispatch();
   const activeTab = useAppSelector((state) => state.view.activeTab);
+  const selectedTag = useAppSelector((state) => state.notes.selectedTag) || "All";
+  const modalOpen = useAppSelector((state) => state.modal.open);
+
+  const switchTab = useCallback(
+    (tab: ActiveTab) => {
+      if (tab === activeTab) return;
+      dispatch(viewActions.setActiveTab(tab));
+      if (typeof window !== "undefined") {
+        const targetPath = tab === "tasks" ? "/tasks" : "/";
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState({ tab }, "", targetPath);
+        }
+      }
+    },
+    [activeTab, dispatch]
+  );
 
   // Initialize from prop or current pathname on mount
   useEffect(() => {
@@ -40,6 +63,66 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, [dispatch]);
+
+  // Global keyboard shortcuts: / or Cmd/Ctrl+K (search), N (new note), T (new task)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing) return;
+      if (hasOpenModal(modalOpen)) return;
+
+      const key = e.key.toLowerCase();
+      const hasPrimaryModifier = e.metaKey || e.ctrlKey;
+
+      if (hasPrimaryModifier && !e.altKey && !e.shiftKey && key === "k") {
+        e.preventDefault();
+        switchTab("notes");
+        window.dispatchEvent(new CustomEvent(MORI_FOCUS_NOTES_SEARCH_EVENT));
+        return;
+      }
+
+      if (hasPrimaryModifier || e.altKey) return;
+      if (isEditableTarget(e.target)) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        switchTab("notes");
+        window.dispatchEvent(new CustomEvent(MORI_FOCUS_NOTES_SEARCH_EVENT));
+        return;
+      }
+
+      if (e.shiftKey) return;
+
+      if (key === "n") {
+        e.preventDefault();
+        switchTab("notes");
+        const defaultTag =
+          selectedTag && selectedTag.toLowerCase() !== "all"
+            ? `#${selectedTag.toLowerCase()}`
+            : undefined;
+        dispatch(
+          modalActions.showModal({
+            data: {
+              title: null,
+              content: null,
+              color: "#fef08a",
+              type: "text",
+              tag: defaultTag,
+            },
+          })
+        );
+        return;
+      }
+
+      if (key === "t") {
+        e.preventDefault();
+        switchTab("tasks");
+        window.dispatchEvent(new CustomEvent(MORI_NEW_TASK_EVENT));
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [dispatch, modalOpen, selectedTag, switchTab]);
 
   return (
     <main className="min-h-screen flex flex-col w-full">
