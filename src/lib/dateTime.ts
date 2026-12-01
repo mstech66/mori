@@ -296,4 +296,199 @@ export const isTaskOverdue = (
   return false;
 };
 
+/**
+ * Extracts a completion timestamp (ms) from completedAt (ISO string),
+ * falling back to updatedAt or the task id creation timestamp.
+ */
+export const getTaskCompletedTimestamp = (task: {
+  id?: string;
+  completedAt?: string | null;
+  updatedAt?: number;
+}): number | null => {
+  if (task.completedAt) {
+    const parsed = Date.parse(task.completedAt);
+    if (!Number.isNaN(parsed)) {
+      return parsed;
+    }
+  }
+
+  if (task.updatedAt !== undefined) {
+    return task.updatedAt;
+  }
+
+  if (task.id) {
+    const idMatch = task.id.match(/^task-(\d{13})-/);
+    if (idMatch) {
+      return Number(idMatch[1]);
+    }
+  }
+
+  return null;
+};
+
+/**
+ * Returns true if a task was completed on an earlier calendar day than referenceDate.
+ */
+export const isTaskCompletedBeforeToday = (
+  task: {
+    id?: string;
+    completed: boolean;
+    completedAt?: string | null;
+    updatedAt?: number;
+  },
+  referenceDate: Date = new Date()
+): boolean => {
+  if (!task.completed) return false;
+
+  const startOfToday = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  ).getTime();
+
+  const ts = getTaskCompletedTimestamp(task);
+  return ts !== null ? ts < startOfToday : false;
+};
+
+/**
+ * Formats a completion date label for past completed tasks (e.g. "Yesterday", "Nov 29").
+ */
+export const formatCompletedDateLabel = (
+  task: {
+    id?: string;
+    completedAt?: string | null;
+    updatedAt?: number;
+  },
+  referenceDate: Date = new Date()
+): string => {
+  const ts = getTaskCompletedTimestamp(task);
+  if (ts === null) return "Earlier";
+
+  const startOfToday = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  ).getTime();
+  const startOfYesterday = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate() - 1
+  ).getTime();
+
+  if (ts >= startOfYesterday && ts < startOfToday) {
+    return "Yesterday";
+  }
+
+  return formatUserDate(ts);
+};
+
+/**
+ * Extracts a task's schedule reference timestamp (ms) from updatedAt, createdAt, or task id.
+ */
+export const getTaskScheduleTimestamp = (task: {
+  id?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}): number | null => {
+  if (task.updatedAt !== undefined) return task.updatedAt;
+  if (task.createdAt !== undefined) return task.createdAt;
+  if (task.id) {
+    const idMatch = task.id.match(/^task-(\d{13})-/);
+    if (idMatch) return Number(idMatch[1]);
+  }
+  return null;
+};
+
+/**
+ * Computes the effective section for a task relative to referenceDate
+ * so tasks scheduled for "this_week" (e.g. "Tue") or "later" (e.g. "Dec 1")
+ * automatically roll into "today" or "overdue" as days pass.
+ */
+export const getEffectiveTaskSection = (
+  task: {
+    id?: string;
+    completed: boolean;
+    section: "overdue" | "today" | "this_week" | "later";
+    dueDisplay: string;
+    createdAt?: number;
+    updatedAt?: number;
+  },
+  referenceDate: Date = new Date()
+): "overdue" | "today" | "this_week" | "later" => {
+  if (task.section === "overdue") return "overdue";
+
+  const y = referenceDate.getFullYear();
+  const m = referenceDate.getMonth();
+  const d = referenceDate.getDate();
+  const startOfToday = new Date(y, m, d, 0, 0, 0, 0).getTime();
+  const endOfToday = new Date(y, m, d, 23, 59, 59, 999).getTime();
+  const todayIndex = (referenceDate.getDay() + 6) % 7; // Monday = 0
+  const startOfCurrentWeek = new Date(y, m, d - todayIndex, 0, 0, 0, 0).getTime();
+  const scheduleTs = getTaskScheduleTimestamp(task);
+
+  if (task.section === "today") {
+    if (!task.completed && scheduleTs !== null && scheduleTs < startOfToday) {
+      return "overdue";
+    }
+    return "today";
+  }
+
+  if (task.section === "this_week") {
+    const taskDayIndex = getTaskWeekdayIndex(task.dueDisplay);
+    if (taskDayIndex < 0) return "this_week";
+
+    if (scheduleTs !== null && scheduleTs < startOfCurrentWeek) {
+      return "overdue";
+    }
+    if (taskDayIndex < todayIndex) return "overdue";
+    if (taskDayIndex === todayIndex) return "today";
+    return "this_week";
+  }
+
+  if (task.section === "later") {
+    const timestamp = getLaterSortKey(task.dueDisplay);
+    if (timestamp !== Infinity && timestamp >= startOfToday && timestamp <= endOfToday) {
+      return "today";
+    }
+    return "later";
+  }
+
+  return task.section;
+};
+
+/**
+ * Formats the due label for display when a task has rolled into a new effective section.
+ */
+export const getEffectiveDueDisplay = (
+  task: {
+    id?: string;
+    section: "overdue" | "today" | "this_week" | "later";
+    dueDisplay: string;
+    createdAt?: number;
+    updatedAt?: number;
+  },
+  effectiveSection: "overdue" | "today" | "this_week" | "later",
+  referenceDate: Date = new Date()
+): string => {
+  if (effectiveSection === "today" && (task.section === "this_week" || task.section === "later")) {
+    const timeMatch = task.dueDisplay.match(/(\d{1,2}:\d{2}(?:\s*[APap][Mm])?)/);
+    return timeMatch ? timeMatch[1] : "Today";
+  }
+
+  if (effectiveSection === "overdue" && task.section === "today" && task.dueDisplay === "Today") {
+    const ts = getTaskScheduleTimestamp(task);
+    if (ts !== null) {
+      const startOfYesterday = new Date(
+        referenceDate.getFullYear(),
+        referenceDate.getMonth(),
+        referenceDate.getDate() - 1
+      ).getTime();
+      if (ts >= startOfYesterday) return "Yesterday";
+      return formatUserDate(ts);
+    }
+  }
+
+  return task.dueDisplay;
+};
+
 

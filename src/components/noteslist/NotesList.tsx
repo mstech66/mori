@@ -23,6 +23,30 @@ type GridItem =
   | (MasonryItemInput & { kind: "empty" })
   | (MasonryItemInput & { kind: "note"; note: NoteItem });
 
+const QUESTION_STARTERS = new Set([
+  "what", "when", "where", "who", "whom", "whose", "why", "how", "which",
+  "is", "are", "was", "were", "do", "does", "did",
+  "can", "could", "will", "would", "should", "may", "might",
+  "tell", "summarize", "explain", "list", "show", "find", "give",
+]);
+
+/**
+ * Returns true when the search input looks like a long phrase or natural-language
+ * question meant for Ask AI rather than live substring filtering.
+ */
+const isQuestionOrLongQuery = (rawQuery: string): boolean => {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return false;
+  if (trimmed.includes("?")) return true;
+  if (trimmed.length >= 36) return true;
+
+  const words = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length >= 5) return true;
+  if (words.length >= 4 && QUESTION_STARTERS.has(words[0])) return true;
+
+  return false;
+};
+
 const estimateNoteHeight = (note: NoteItem): number => {
   const isPhoto = note.type === "photo" || getNoteImages(note).length > 0;
   if (isPhoto) {
@@ -63,19 +87,24 @@ const NotesList: React.FC = () => {
     );
   };
 
+  const isSearchFilterActive = useMemo(() => {
+    const trimmed = searchQuery.trim();
+    return trimmed !== "" && !isQuestionOrLongQuery(trimmed);
+  }, [searchQuery]);
+
   const filteredNotes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = isSearchFilterActive ? searchQuery.trim().toLowerCase() : "";
     return notes.filter((note) => {
       if (!noteHasTag(note.tag, selectedTag)) return false;
       if (!q) return true;
       const haystack = `${note.title || ""} ${note.content || ""} ${note.tag || ""}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [notes, selectedTag, searchQuery]);
+  }, [notes, selectedTag, searchQuery, isSearchFilterActive]);
 
   const showEmptyState =
     mounted &&
-    (selectedTag.toLowerCase() !== "all" || searchQuery.trim() !== "") &&
+    (selectedTag.toLowerCase() !== "all" || isSearchFilterActive) &&
     filteredNotes.length === 0;
 
   const masonryItems = useMemo<GridItem[]>(() => {
@@ -167,7 +196,7 @@ const NotesList: React.FC = () => {
                   >
                     <div className="w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 px-3 py-2 text-center flex flex-col items-center justify-center">
                       <p className="text-[12.5px] font-medium text-stone-600 dark:text-stone-400 truncate max-w-full px-2">
-                        {searchQuery.trim()
+                        {isSearchFilterActive
                           ? "No matching notes"
                           : `No notes in #${selectedTag.toLowerCase()}`}
                       </p>

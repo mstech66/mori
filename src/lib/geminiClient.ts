@@ -1,8 +1,11 @@
 import { normalizeTag } from "@/store/Note";
 
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+
 export const GEMINI_MODELS = [
-  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Fast, Recommended)" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (Fast, Recommended)" },
   { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite (Ultra-fast)" },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
   { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Deepest)" },
 ] as const;
 
@@ -17,12 +20,12 @@ export const GEMINI_CONFIG_CHANGED_EVENT = "mori:gemini-config-changed";
 
 export function getLocalGeminiConfig(): LocalGeminiConfig {
   if (typeof window === "undefined") {
-    return { enabled: true, apiKey: "", model: "gemini-2.5-flash" };
+    return { enabled: true, apiKey: "", model: DEFAULT_GEMINI_MODEL };
   }
   try {
     const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
     if (!raw) {
-      return { enabled: true, apiKey: "", model: "gemini-2.5-flash" };
+      return { enabled: true, apiKey: "", model: DEFAULT_GEMINI_MODEL };
     }
     const parsed = JSON.parse(raw);
     return {
@@ -31,10 +34,10 @@ export function getLocalGeminiConfig(): LocalGeminiConfig {
       model:
         typeof parsed.model === "string" && parsed.model
           ? parsed.model
-          : "gemini-2.5-flash",
+          : DEFAULT_GEMINI_MODEL,
     };
   } catch {
-    return { enabled: true, apiKey: "", model: "gemini-2.5-flash" };
+    return { enabled: true, apiKey: "", model: DEFAULT_GEMINI_MODEL };
   }
 }
 

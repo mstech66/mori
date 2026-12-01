@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ImageOutlined, CollectionsOutlined } from "@mui/icons-material";
 import { modalActions } from "@/store/Modal";
 import { noteActions, getNoteImages } from "@/store/Note";
@@ -11,6 +11,7 @@ import {
   formatUserDate,
   formatUserTime,
 } from "@/lib/dateTime";
+import NoteContentRenderer from "./NoteContentRenderer";
 
 export interface NoteProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, "id" | "title" | "content"> {
@@ -72,6 +73,21 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
   ) => {
     const dispatch = useAppDispatch();
     const [imageError, setImageError] = useState(false);
+    const contentRef = useRef<HTMLDivElement>(null);
+    const [isContentOverflowing, setIsContentOverflowing] = useState(false);
+
+    useEffect(() => {
+      const el = contentRef.current;
+      if (!el) return;
+      const checkOverflow = () => {
+        setIsContentOverflowing(el.scrollHeight > el.clientHeight + 2);
+      };
+      checkOverflow();
+      if (typeof ResizeObserver === "undefined") return;
+      const observer = new ResizeObserver(checkOverflow);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }, [content, title]);
 
     const noteImages = getNoteImages({ images, imageUrl });
     const isPhoto = type === "photo" || noteImages.length > 0;
@@ -188,10 +204,10 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
       >
         {isPhoto ? (
           /* Photo Note Style - Unified card matching regular notes */
-          <div className="transition-transform duration-300 group-hover:-translate-y-0.5">
+          <div>
             <div
               style={{ backgroundColor: noteColor }}
-              className="w-full rounded-[18px] overflow-hidden relative transition-all duration-300 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)] flex flex-col"
+              className="w-full rounded-[18px] overflow-hidden relative transition-shadow duration-200 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)] flex flex-col"
             >
               {noteImages.length > 0 && !imageError ? (
                 /* Actual Photo Banner */
@@ -262,13 +278,14 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                   )}
                   {content && (
                     <div className="overflow-hidden relative mt-1">
-                      <p
-                        className={`text-[12px] font-normal leading-relaxed whitespace-pre-line break-words line-clamp-3 ${
+                      <NoteContentRenderer
+                        content={content}
+                        isDark={isDark}
+                        variant="card"
+                        className={`text-[12px] font-normal leading-relaxed line-clamp-3 ${
                           isDark ? "text-white/80" : "text-stone-700"
                         }`}
-                      >
-                        {content}
-                      </p>
+                      />
                     </div>
                   )}
                 </div>
@@ -280,10 +297,10 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
           </div>
         ) : (
           /* Text Note Style */
-          <div className="transition-transform duration-300 group-hover:-translate-y-0.5">
+          <div>
             <div
               style={{ backgroundColor: noteColor }}
-              className="w-full min-h-[110px] max-h-[236px] rounded-[18px] p-4 flex flex-col justify-start overflow-hidden relative transition-all duration-300 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)]"
+              className="w-full min-h-[110px] max-h-[236px] rounded-[18px] p-4 flex flex-col justify-start overflow-hidden relative transition-shadow duration-200 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)]"
             >
               {title && (
                 <h3
@@ -295,21 +312,24 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                 </h3>
               )}
               {content && (
-                <div className="flex-1 overflow-hidden relative">
-                  <p
-                    className={`text-[12.5px] font-normal leading-relaxed whitespace-pre-line break-words ${
+                <div ref={contentRef} className="flex-1 overflow-hidden relative">
+                  <NoteContentRenderer
+                    content={content}
+                    isDark={isDark}
+                    variant="card"
+                    className={`text-[12.5px] font-normal leading-relaxed ${
                       isDark ? "text-white/85" : "text-stone-700"
                     }`}
-                  >
-                    {content}
-                  </p>
-                  {/* Subtle fade-out gradient at the bottom for long text */}
-                  <div
-                    style={{
-                      background: `linear-gradient(to bottom, transparent, ${noteColor})`,
-                    }}
-                    className="absolute bottom-0 left-0 right-0 h-5 pointer-events-none"
                   />
+                  {/* Subtle fade-out gradient at the bottom only when content actually overflows */}
+                  {isContentOverflowing && (
+                    <div
+                      style={{
+                        background: `linear-gradient(to bottom, transparent, ${noteColor})`,
+                      }}
+                      className="absolute bottom-0 left-0 right-0 h-5 pointer-events-none"
+                    />
+                  )}
                 </div>
               )}
             </div>

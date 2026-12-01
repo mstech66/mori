@@ -10,7 +10,9 @@ export interface TaskItem {
   tags: string[];
   sourceNote?: string;
   dueDisplay: string;
-  completedAt?: string;
+  completedAt?: string | null;
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 export interface SuggestedTodo {
@@ -76,14 +78,10 @@ const taskSlice = createSlice({
     toggleTask(state, action: PayloadAction<string>) {
       const task = state.tasks.find((t) => t.id === action.payload);
       if (task) {
+        const now = Date.now();
         task.completed = !task.completed;
-        if (task.completed) {
-          const now = new Date();
-          task.completedAt = now.toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          });
-        }
+        task.completedAt = task.completed ? new Date(now).toISOString() : null;
+        task.updatedAt = now;
       }
     },
     addTask(
@@ -104,14 +102,17 @@ const taskSlice = createSlice({
         dueDisplay = "Today",
       } = action.payload;
 
+      const now = Date.now();
       const newTask: TaskItem = {
-        id: `task-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        id: `task-${now}-${Math.random().toString(36).substring(2, 7)}`,
         title: title.trim(),
         completed: false,
         section,
         tags,
         sourceNote,
         dueDisplay,
+        createdAt: now,
+        updatedAt: now,
       };
 
       state.tasks.push(newTask);
@@ -137,6 +138,7 @@ const taskSlice = createSlice({
         if (action.payload.section !== undefined) task.section = action.payload.section;
         if (action.payload.tags !== undefined) task.tags = action.payload.tags;
         if (action.payload.dueDisplay !== undefined) task.dueDisplay = action.payload.dueDisplay;
+        task.updatedAt = Date.now();
       }
     },
     setSelectedDate(state, action: PayloadAction<number>) {
@@ -148,14 +150,17 @@ const taskSlice = createSlice({
         const sugg = state.suggestedTodos[index];
         state.suggestedTodos.splice(index, 1);
 
+        const now = Date.now();
         state.tasks.push({
-          id: `task-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+          id: `task-${now}-${Math.random().toString(36).substring(2, 7)}`,
           title: sugg.title,
           completed: false,
           section: "today",
           tags: sugg.tags && sugg.tags.length > 0 ? sugg.tags : ["#work"],
           sourceNote: sugg.sourceNote,
           dueDisplay: "Today",
+          createdAt: now,
+          updatedAt: now,
         });
       }
     },
@@ -163,9 +168,8 @@ const taskSlice = createSlice({
       if (action.payload.tasks) {
         state.tasks = action.payload.tasks.filter((t) => !isSampleTaskId(t.id));
       }
-      if (action.payload.selectedDate !== undefined) {
-        state.selectedDate = action.payload.selectedDate;
-      }
+      // Always default selectedDate to today on hydration rather than restoring a stale day
+      state.selectedDate = new Date().getDate();
       if (action.payload.suggestedTodos) {
         state.suggestedTodos = action.payload.suggestedTodos.filter(
           (s) => !isSampleTaskId(s.id)

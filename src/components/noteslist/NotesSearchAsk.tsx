@@ -25,6 +25,52 @@ interface AskState {
   sourceNoteTitle: string | null;
 }
 
+const ASK_STOPWORDS = new Set([
+  "the", "and", "for", "with", "what", "when", "where", "how", "who",
+  "did", "was", "were", "are", "is", "my", "me", "in", "on", "at",
+  "to", "of", "a", "an", "about", "from", "that", "this", "have",
+]);
+
+/**
+ * Selects up to `limit` notes most relevant to the query so we don't send
+ * all notes on every Ask call (cuts TPM significantly).
+ */
+function selectRelevantNotes(
+  notes: NoteItem[],
+  query: string,
+  limit = 20
+): NoteItem[] {
+  if (notes.length <= limit) return notes;
+
+  const terms = query
+    .toLowerCase()
+    .split(/[^a-z0-9#_-]+/)
+    .filter((t) => t.length >= 2 && !ASK_STOPWORDS.has(t));
+
+  if (terms.length === 0) {
+    return notes.slice(0, limit);
+  }
+
+  const scored = notes.map((note, index) => {
+    const title = (note.title || "").toLowerCase();
+    const tag = (note.tag || "").toLowerCase();
+    const date = (note.date || "").toLowerCase();
+    const content = (note.content || "").toLowerCase();
+
+    let score = 0;
+    for (const term of terms) {
+      if (title.includes(term)) score += 3;
+      if (tag.includes(term)) score += 2;
+      if (date.includes(term)) score += 2;
+      if (content.includes(term)) score += 1;
+    }
+    return { note, score, index };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.index - b.index);
+  return scored.slice(0, limit).map((item) => item.note);
+}
+
 /**
  * Renders inline **bold** segments from the AI answer without raw markdown syntax.
  */
@@ -74,9 +120,11 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const askCacheRef = useRef<Map<string, AskState>>(new Map());
 
   useEffect(() => {
     const onConfigChanged = () => {
+      askCacheRef.current.clear();
       setNeedsApiKey(false);
       setDisabled(false);
       setError(null);
@@ -140,6 +188,20 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
       return;
     }
 
+    const relevantNotes = selectRelevantNotes(notes, trimmed);
+    const notesSignature = relevantNotes
+      .map((n) => `${n.id}:${(n.title || "").length}:${(n.content || "").length}:${n.tag || ""}`)
+      .join("|");
+    const cacheKey = `${trimmed.toLowerCase()}|${notesSignature}`;
+    const cached = askCacheRef.current.get(cacheKey);
+    if (cached) {
+      setAskResult(cached);
+      setError(null);
+      setNeedsApiKey(false);
+      setDisabled(false);
+      return;
+    }
+
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -156,7 +218,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
         signal: controller.signal,
         body: JSON.stringify({
           query: trimmed,
-          notes: notes.map((n) => ({
+          notes: relevantNotes.map((n) => ({
             id: String(n.id),
             title: n.title || "",
             content: n.content || "",
@@ -193,11 +255,19 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
         return;
       }
 
-      setAskResult({
+      const nextResult: AskState = {
         answer: data.answer || "",
         sourceNoteId: data.sourceNoteId ?? null,
         sourceNoteTitle: data.sourceNoteTitle ?? null,
-      });
+      };
+      if (askCacheRef.current.size >= 20) {
+        const oldestKey = askCacheRef.current.keys().next().value;
+        if (oldestKey !== undefined) {
+          askCacheRef.current.delete(oldestKey);
+        }
+      }
+      askCacheRef.current.set(cacheKey, nextResult);
+      setAskResult(nextResult);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       setError("Network error while asking your notes.");

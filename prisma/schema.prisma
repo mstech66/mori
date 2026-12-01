@@ -20,7 +20,7 @@ model User {
   image                 String?
   geminiApiKeyEncrypted String?   @db.Text
   geminiEnabled         Boolean   @default(true)
-  geminiModel           String    @default("gemini-2.5-flash")
+  geminiModel           String    @default("gemini-3.5-flash-lite")
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 

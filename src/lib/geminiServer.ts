@@ -1,11 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import { decryptSecret } from "@/lib/crypto";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 export const ALLOWED_GEMINI_MODELS = [
-  "gemini-2.5-flash",
+  "gemini-3.5-flash-lite",
   "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
   "gemini-2.5-pro",
 ] as const;
 
@@ -90,14 +91,19 @@ function buildGenerationConfig(
   maxOutputTokens: number,
   responseSchema: Record<string, unknown>
 ) {
+  // Gemini 3+ models use thinkingLevel instead of thinkingBudget
+  const thinkingConfig = model.startsWith("gemini-3")
+    ? { thinkingConfig: { thinkingLevel: "MINIMAL" } }
+    : model !== "gemini-2.5-pro"
+      ? { thinkingConfig: { thinkingBudget: 0 } }
+      : {};
+
   return {
     temperature,
     maxOutputTokens: model === "gemini-2.5-pro" ? Math.max(maxOutputTokens, 1024) : maxOutputTokens,
     responseMimeType: "application/json",
     responseSchema,
-    ...(model !== "gemini-2.5-pro"
-      ? { thinkingConfig: { thinkingBudget: 0 } }
-      : {}),
+    ...thinkingConfig,
   };
 }
 
@@ -189,7 +195,12 @@ function mapGeminiHttpError(status: number, message: string): {
   code: "INVALID_API_KEY" | "RATE_LIMITED" | "UPSTREAM_ERROR";
   error: string;
 } {
-  if (status === 400 || status === 401 || status === 403) {
+  const isApiKeyError =
+    status === 401 ||
+    status === 403 ||
+    (status === 400 && /api[_ ]?key|permission/i.test(message));
+
+  if (isApiKeyError) {
     return {
       code: "INVALID_API_KEY",
       error:

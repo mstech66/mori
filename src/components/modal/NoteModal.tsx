@@ -43,7 +43,14 @@ import {
 import { generateUuid } from "@/lib/id";
 import { compressImageToWebP } from "@/lib/imageCompression";
 import { deleteFromImageKit, uploadToImageKit } from "@/lib/imageUpload";
-import { parseTextWithLinks } from "@/lib/links";
+import {
+  NoteBlock,
+  parseContentToBlocks,
+  serializeBlocksToContent,
+} from "@/lib/noteContent";
+import NoteBlockEditor, {
+  NoteBlockEditorHandle,
+} from "@/components/note/NoteBlockEditor";
 import { useMounted } from "@/lib/useMounted";
 
 // Unified palette available for both text and photo notes
@@ -103,6 +110,7 @@ const DEFAULT_NOTE_TIMES: Record<string, string> = {
 const NoteModal: React.FC = () => {
   const dispatch = useAppDispatch();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const blockEditorRef = useRef<NoteBlockEditorHandle>(null);
   const mounted = useMounted();
 
   const open = useAppSelector((state) => state.modal.open);
@@ -127,6 +135,9 @@ const NoteModal: React.FC = () => {
   const [fullscreenIndex, setFullscreenIndex] = useState(0);
   const [imageWarning, setImageWarning] = useState<string>("");
   const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
+  const [blocks, setBlocks] = useState<NoteBlock[]>(() =>
+    parseContentToBlocks("")
+  );
 
   const gemini = useGeminiSuggestions({
     enabled: open,
@@ -141,7 +152,9 @@ const NoteModal: React.FC = () => {
     setPrevOpen(true);
     setPrevData(data);
     setTitle(data.title || "");
-    setContent(data.content || "");
+    const initialContent = data.content || "";
+    setContent(initialContent);
+    setBlocks(parseContentToBlocks(initialContent));
     const loadedImages = getNoteImages(data);
     const isPhoto = data.type === "photo" || loadedImages.length > 0;
     setType(isPhoto ? "photo" : "text");
@@ -341,10 +354,16 @@ const NoteModal: React.FC = () => {
     setType(newType);
   };
 
+  const normalizeModalTag = (raw?: string | null): string | undefined => {
+    const trimmed = (raw || "").trim();
+    if (!trimmed) return undefined;
+    return trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+  };
+
   const saveNoteHandler = () => {
     const finalTitle = title.trim() || null;
     const finalContent = content.trim() || null;
-    const finalTag = tag.trim() ? (tag.startsWith("#") ? tag : `#${tag}`) : undefined;
+    const finalTag = normalizeModalTag(tag);
     const finalDate = noteDate || formatUserDate();
     const finalTime = noteTime || formatUserTime();
     const cleanImages = images.filter(Boolean).slice(0, MAX_IMAGES_PER_NOTE);
@@ -385,14 +404,20 @@ const NoteModal: React.FC = () => {
           cleanImages.length !== existingImages.length ||
           cleanImages.some((img, idx) => img !== existingImages[idx]);
 
+        const initialTitle = (data.title || "").trim() || null;
+        const initialContent = (data.content || "").trim() || null;
+        const initialType =
+          data.type === "photo" || existingImages.length > 0 ? "photo" : "text";
+        const initialTag = normalizeModalTag(data.tag);
+
         // Detect if user made any actual changes before marking as edited
         const hasChanged =
-          finalTitle !== (data.title || null) ||
-          finalContent !== (data.content || null) ||
+          finalTitle !== initialTitle ||
+          finalContent !== initialContent ||
           color !== (data.color || NOTE_COLORS[0]) ||
-          type !== (data.type || "text") ||
+          type !== initialType ||
           imagesChanged ||
-          finalTag !== (data.tag || undefined);
+          finalTag !== initialTag;
 
         if (hasChanged) {
           dispatch(
@@ -430,10 +455,12 @@ const NoteModal: React.FC = () => {
   };
 
   const handleNextInput = () => {
-    const contentInput = document.getElementById("note-content-input");
-    if (contentInput) {
-      contentInput.focus();
-    }
+    blockEditorRef.current?.focusFirst();
+  };
+
+  const handleBlocksChange = (nextBlocks: NoteBlock[]) => {
+    setBlocks(nextBlocks);
+    setContent(serializeBlocksToContent(nextBlocks));
   };
 
   if (!mounted) {
@@ -996,9 +1023,9 @@ const NoteModal: React.FC = () => {
                   : "!text-stone-900 placeholder:!text-stone-500/60"
               }`}
             />
-            {/* Note Date and Time Subtitle */}
-            {(noteDate || noteTime) && (
-              <div className="mt-1 flex items-center">
+            {/* Note Date/Time Subtitle */}
+            <div className="mt-1 flex items-center justify-between gap-2 min-h-[24px]">
+              {(noteDate || noteTime) ? (
                 <Tooltip
                   arrow
                   placement="bottom-start"
@@ -1041,59 +1068,25 @@ const NoteModal: React.FC = () => {
                       : [noteDate, noteTime].filter(Boolean).join(" · ")}
                   </span>
                 </Tooltip>
-              </div>
-            )}
+              ) : (
+                <span />
+              )}
+            </div>
           </div>
 
-          {/* Description & Content Input with Clickable Links */}
+          {/* Description & Content Block Editor */}
           <div className="flex-1 min-h-[140px]">
-            <div className="relative grid w-full min-h-[120px] max-h-[340px] overflow-y-auto">
-              <div
-                aria-hidden="true"
-                className={`col-start-1 row-start-1 z-20 pointer-events-none w-full text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words p-0 m-0 ${
-                  isDark ? "text-white/95" : "text-stone-800"
-                }`}
-              >
-                {parseTextWithLinks(content).map((segment, index) =>
-                  segment.type === "link" ? (
-                    <a
-                      key={index}
-                      href={segment.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className={`pointer-events-auto cursor-pointer underline underline-offset-2 decoration-1 transition-colors ${
-                        isDark
-                          ? "text-sky-200 hover:text-white"
-                          : "text-blue-700 hover:text-blue-900"
-                      }`}
-                    >
-                      {segment.value}
-                    </a>
-                  ) : (
-                    <React.Fragment key={index}>{segment.value}</React.Fragment>
-                  )
-                )}
-                {content.endsWith("\n") || content.length === 0 ? "\u200b" : ""}
-              </div>
-
-              <textarea
-                id="note-content-input"
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder={
-                  type === "photo"
-                    ? "Write a description or details for this photo..."
-                    : "Take a note, write ideas, thoughts..."
-                }
-                rows={5}
-                className={`col-start-1 row-start-1 z-10 w-full h-full resize-none overflow-hidden bg-transparent outline-none border-0 p-0 m-0 text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words text-transparent ${
-                  isDark
-                    ? "caret-white placeholder:text-white/40 selection:bg-white/25"
-                    : "caret-stone-900 placeholder:text-stone-500/60 selection:bg-stone-900/15"
-                }`}
-              />
-            </div>
+            <NoteBlockEditor
+              ref={blockEditorRef}
+              blocks={blocks}
+              onChange={handleBlocksChange}
+              isDark={isDark}
+              placeholder={
+                type === "photo"
+                  ? "Write a description or details for this photo..."
+                  : "Take a note, or type \\ for a code block..."
+              }
+            />
           </div>
 
           {/* Tag Line */}

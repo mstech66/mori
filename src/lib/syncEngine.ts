@@ -57,6 +57,8 @@ function toTaskItem(remote: RemoteTask): TaskItem {
     sourceNote: remote.sourceNote,
     dueDisplay: remote.dueDisplay ?? "",
     completedAt: remote.completedAt,
+    createdAt: remote.createdAt,
+    updatedAt: remote.updatedAt,
   };
 }
 

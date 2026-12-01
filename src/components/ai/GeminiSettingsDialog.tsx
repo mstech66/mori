@@ -12,6 +12,7 @@ import {
 import DialogTransition from "@/components/modal/DialogTransition";
 import { useSession } from "@/lib/auth-client";
 import {
+  DEFAULT_GEMINI_MODEL,
   GEMINI_MODELS,
   getLocalGeminiConfig,
   notifyGeminiConfigChanged,
@@ -32,7 +33,7 @@ const GeminiSettingsDialog: React.FC<GeminiSettingsDialogProps> = ({
 
   const [prevOpen, setPrevOpen] = useState(false);
   const [enabled, setEnabled] = useState(true);
-  const [model, setModel] = useState("gemini-2.5-flash");
+  const [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [maskedKey, setMaskedKey] = useState<string | null>(null);
   const [hasPersonalKey, setHasPersonalKey] = useState(false);
@@ -71,7 +72,7 @@ const GeminiSettingsDialog: React.FC<GeminiSettingsDialogProps> = ({
         const data = await res.json();
         if (data.gemini) {
           setEnabled(Boolean(data.gemini.enabled));
-          setModel(data.gemini.model || "gemini-2.5-flash");
+          setModel(data.gemini.model || DEFAULT_GEMINI_MODEL);
           setHasPersonalKey(Boolean(data.gemini.hasPersonalKey));
           setMaskedKey(data.gemini.maskedKey || null);
         }

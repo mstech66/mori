@@ -69,10 +69,11 @@ export function useGeminiSuggestions({
   const [needsApiKey, setNeedsApiKey] = useState(false);
   const [disabled, setDisabled] = useState(false);
   const [configVersion, setConfigVersion] = useState(0);
-  const [manualTrigger, setManualTrigger] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
-  const lastQueryKeyRef = useRef<string>("");
+  const cacheRef = useRef<
+    Map<string, { tags: string[]; suggestedTitle: string | null }>
+  >(new Map());
 
   const isCurrentItem = resultState.itemKey === normalizedItemKey;
   const rawTags = useMemo(
@@ -103,7 +104,7 @@ export function useGeminiSuggestions({
 
   useEffect(() => {
     const onConfigChanged = () => {
-      lastQueryKeyRef.current = "";
+      cacheRef.current.clear();
       setConfigVersion((v) => v + 1);
     };
     window.addEventListener(GEMINI_CONFIG_CHANGED_EVENT, onConfigChanged);
@@ -144,8 +145,17 @@ export function useGeminiSuggestions({
       }
 
       const queryKey = `${normalizedItemKey}|${trimmedTitle}|${trimmedContent}|${configVersion}`;
-      if (!force && queryKey === lastQueryKeyRef.current) {
-        return;
+      if (!force) {
+        const cached = cacheRef.current.get(queryKey);
+        if (cached) {
+          setResultState({
+            itemKey: normalizedItemKey,
+            tags: cached.tags,
+            suggestedTitle: cached.suggestedTitle,
+            error: null,
+          });
+          return;
+        }
       }
 
       abortRef.current?.abort();
@@ -214,15 +224,26 @@ export function useGeminiSuggestions({
           return;
         }
 
-        lastQueryKeyRef.current = queryKey;
+        const nextTags = Array.isArray(data.tags) ? data.tags : [];
+        const nextTitle =
+          typeof data.suggestedTitle === "string" && data.suggestedTitle.trim()
+            ? data.suggestedTitle.trim()
+            : null;
+        if (cacheRef.current.size >= 20) {
+          const oldestKey = cacheRef.current.keys().next().value;
+          if (oldestKey !== undefined) {
+            cacheRef.current.delete(oldestKey);
+          }
+        }
+        cacheRef.current.set(queryKey, {
+          tags: nextTags,
+          suggestedTitle: nextTitle,
+        });
         setNeedsApiKey(false);
         setResultState({
           itemKey: normalizedItemKey,
-          tags: Array.isArray(data.tags) ? data.tags : [],
-          suggestedTitle:
-            typeof data.suggestedTitle === "string" && data.suggestedTitle.trim()
-              ? data.suggestedTitle.trim()
-              : null,
+          tags: nextTags,
+          suggestedTitle: nextTitle,
           error: null,
         });
       } catch (err) {
@@ -266,7 +287,7 @@ export function useGeminiSuggestions({
     }
 
     const timer = setTimeout(() => {
-      void fetchSuggestions(manualTrigger > 0);
+      void fetchSuggestions(false);
     }, debounceMs);
 
     return () => {
@@ -280,7 +301,6 @@ export function useGeminiSuggestions({
     debounceMs,
     minChars,
     fetchSuggestions,
-    manualTrigger,
   ]);
 
   // Cleanup on unmount
@@ -291,8 +311,6 @@ export function useGeminiSuggestions({
   }, []);
 
   const refresh = useCallback(() => {
-    lastQueryKeyRef.current = "";
-    setManualTrigger((n) => n + 1);
     void fetchSuggestions(true);
   }, [fetchSuggestions]);
 

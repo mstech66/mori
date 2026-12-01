@@ -28,6 +28,11 @@ import {
   sortLaterTasks,
   sortOverdueTasks,
   isTaskOverdue,
+  isTaskCompletedBeforeToday,
+  getTaskCompletedTimestamp,
+  formatCompletedDateLabel,
+  getEffectiveTaskSection,
+  getEffectiveDueDisplay,
   getTaskWeekdayIndex,
   getLaterSortKey,
   getOverdueSortKey,
@@ -1675,6 +1680,25 @@ const TasksView: React.FC = () => {
   const { tasks, selectedDate, suggestedTodos, suggestedNoteTitle } =
     useAppSelector((state) => state.tasks);
 
+  // Periodic timer (every 30s) to keep visual past-due status and day rollovers accurate in real-time
+  const [currentDate, setCurrentDate] = useState(() => new Date());
+  const todayKey = `${currentDate.getFullYear()}-${currentDate.getMonth()}-${currentDate.getDate()}`;
+  const prevTodayKeyRef = useRef(todayKey);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentDate(new Date());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (prevTodayKeyRef.current !== todayKey) {
+      prevTodayKeyRef.current = todayKey;
+      dispatch(taskActions.setSelectedDate(currentDate.getDate()));
+    }
+  }, [todayKey, currentDate, dispatch]);
+
   // Dynamically compute current week days with due counts for all days
   const weekDays = useMemo(() => {
     const days = generateCurrentWeekDays();
@@ -1707,20 +1731,21 @@ const TasksView: React.FC = () => {
 
       const dayCount = tasks.filter((t) => {
         if (t.completed) return false;
+        const effectiveSection = getEffectiveTaskSection(t, now);
 
         // 1. Today tasks belong to today's day
-        if (t.section === "today") {
+        if (effectiveSection === "today") {
           return index === todayIndex;
         }
 
         // 2. This week tasks belong to the scheduled day
-        if (t.section === "this_week") {
+        if (effectiveSection === "this_week") {
           const dayIdx = getTaskWeekdayIndex(t.dueDisplay);
           return dayIdx === index;
         }
 
         // 3. Later tasks with specific date falling within this day
-        if (t.section === "later") {
+        if (effectiveSection === "later") {
           const timestamp = getLaterSortKey(t.dueDisplay);
           if (timestamp !== Infinity) {
             return timestamp >= startOfDay && timestamp <= endOfDay;
@@ -1729,7 +1754,7 @@ const TasksView: React.FC = () => {
         }
 
         // 4. Overdue tasks belonging to this day of the current week
-        if (t.section === "overdue") {
+        if (effectiveSection === "overdue") {
           const dayIdx = getTaskWeekdayIndex(t.dueDisplay);
           if (dayIdx >= 0) {
             return dayIdx === index;
@@ -1749,22 +1774,16 @@ const TasksView: React.FC = () => {
         dueCount: dayCount > 0 ? dayCount : null,
       };
     });
-  }, [tasks]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, todayKey]);
 
   // Days left in current week (excluding Today)
-  const remainingDays = useMemo(() => getThisWeekRemainingDays(), []);
-
-  // Periodic timer (every 30s) to keep visual past-due status accurate in real-time
-  const [currentDate, setCurrentDate] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentDate(new Date());
-    }, 30000);
-    return () => clearInterval(timer);
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const remainingDays = useMemo(() => getThisWeekRemainingDays(), [todayKey]);
 
   // Inline "New Task" form state
   const [isAdding, setIsAdding] = useState(false);
+  const [creatorSettled, setCreatorSettled] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newSection, setNewSection] = useState<TaskSection>("today");
   const [newTag, setNewTag] = useState("");
@@ -1926,8 +1945,13 @@ const TasksView: React.FC = () => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (isAdding && inputRef.current) {
-      inputRef.current.focus();
+    if (isAdding) {
+      inputRef.current?.focus({ preventScroll: true });
+    } else if (document.activeElement instanceof HTMLElement) {
+      const creatorEl = inputRef.current?.closest("[data-new-task-creator]");
+      if (creatorEl?.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
     }
   }, [isAdding]);
 
@@ -1935,7 +1959,7 @@ const TasksView: React.FC = () => {
     const handleNewTaskShortcut = () => {
       setIsAdding(true);
       requestAnimationFrame(() => {
-        inputRef.current?.focus();
+        inputRef.current?.focus({ preventScroll: true });
       });
     };
     window.addEventListener(MORI_NEW_TASK_EVENT, handleNewTaskShortcut);
@@ -1944,24 +1968,59 @@ const TasksView: React.FC = () => {
     };
   }, []);
 
+  // Exclude tasks completed on previous days and roll scheduled tasks into today/overdue as days pass
+  const activeTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => !isTaskCompletedBeforeToday(t, currentDate))
+        .map((t) => {
+          const effectiveSection = getEffectiveTaskSection(t, currentDate);
+          const effectiveDueDisplay = getEffectiveDueDisplay(t, effectiveSection, currentDate);
+          if (effectiveSection === t.section && effectiveDueDisplay === t.dueDisplay) {
+            return t;
+          }
+          return {
+            ...t,
+            section: effectiveSection,
+            dueDisplay: effectiveDueDisplay,
+          };
+        }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tasks, todayKey]
+  );
+
+  const pastCompletedTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => isTaskCompletedBeforeToday(t, currentDate))
+        .sort(
+          (a, b) =>
+            (getTaskCompletedTimestamp(b) ?? 0) -
+            (getTaskCompletedTimestamp(a) ?? 0)
+        ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tasks, todayKey]
+  );
+  const [showCompleted, setShowCompleted] = useState(false);
+
   // Group and sort tasks by section
   const overdueTasks = useMemo(
-    () => tasks.filter((t) => t.section === "overdue").sort(sortOverdueTasks),
-    [tasks]
+    () => activeTasks.filter((t) => t.section === "overdue").sort(sortOverdueTasks),
+    [activeTasks]
   );
   const todayTasks = useMemo(
-    () => tasks.filter((t) => t.section === "today").sort(sortTodayTasks),
-    [tasks]
+    () => activeTasks.filter((t) => t.section === "today").sort(sortTodayTasks),
+    [activeTasks]
   );
   const weekTasks = useMemo(
-    () => tasks.filter((t) => t.section === "this_week").sort(sortThisWeekTasks),
-    [tasks]
+    () => activeTasks.filter((t) => t.section === "this_week").sort(sortThisWeekTasks),
+    [activeTasks]
   );
   const laterTasks = useMemo(
-    () => tasks.filter((t) => t.section === "later").sort(sortLaterTasks),
-    [tasks]
+    () => activeTasks.filter((t) => t.section === "later").sort(sortLaterTasks),
+    [activeTasks]
   );
-  const hasAnyTasks = tasks.length > 0;
+  const hasAnyTasks = activeTasks.length > 0 || pastCompletedTasks.length > 0;
 
   const handleToggle = (id: string) => {
     dispatch(taskActions.toggleTask(id));
@@ -2006,7 +2065,9 @@ const TasksView: React.FC = () => {
     setNewTag("");
     setWeekTime("");
     setLaterTime("");
+    setCreatorSettled(false);
     setIsAdding(false);
+    inputRef.current?.blur();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -2014,9 +2075,11 @@ const TasksView: React.FC = () => {
       e.preventDefault();
       handleCreateTask();
     } else if (e.key === "Escape") {
+      setCreatorSettled(false);
       setIsAdding(false);
       setNewTitle("");
       setNewTag("");
+      inputRef.current?.blur();
     }
   };
 
@@ -2081,63 +2144,94 @@ const TasksView: React.FC = () => {
         <div className="w-full lg:flex-1 min-w-0 flex flex-col">
           <div className="rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
             {/* New Task Action / Inline Creator at the top of the card */}
-            {!isAdding ? (
-              <button
-                type="button"
-                onClick={() => setIsAdding(true)}
-                title="New task (T)"
-                className="group flex items-center gap-3 py-1 text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 select-none cursor-pointer transition-colors w-fit focus:outline-none"
-              >
-                <span className="w-5 h-5 rounded-[5px] border border-dashed border-stone-300 dark:border-stone-600 group-hover:border-stone-500 dark:group-hover:border-stone-400 flex items-center justify-center text-xs font-semibold text-stone-400 group-hover:text-stone-600 dark:group-hover:text-stone-300 transition-colors">
-                  <Add className="!text-[14px]" />
-                </span>
-                <span className="text-[13.5px] text-stone-500 dark:text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-300">
-                  New task, e.g. pay rent on the 1st
-                </span>
-                <kbd
-                  aria-hidden="true"
-                  className="hidden sm:inline-flex items-center justify-center w-[20px] h-[20px] rounded-md border border-stone-200 dark:border-stone-700 bg-stone-100/80 dark:bg-stone-800/80 text-stone-400 dark:text-stone-500 select-none"
+            <div
+              aria-hidden={isAdding}
+              className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                !isAdding
+                  ? "grid-rows-[1fr] opacity-100"
+                  : "grid-rows-[0fr] opacity-0 pointer-events-none"
+              }`}
+            >
+              <div className="overflow-hidden">
+                <button
+                  type="button"
+                  tabIndex={isAdding ? -1 : 0}
+                  onClick={() => setIsAdding(true)}
+                  title="New task (T)"
+                  className="group flex items-center gap-3 py-1 text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 select-none cursor-pointer transition-colors w-fit focus:outline-none"
                 >
-                  <svg
-                    viewBox="0 0 12 12"
-                    fill="none"
+                  <span className="w-5 h-5 rounded-[5px] border border-dashed border-stone-300 dark:border-stone-600 group-hover:border-stone-500 dark:group-hover:border-stone-400 flex items-center justify-center text-xs font-semibold text-stone-400 group-hover:text-stone-600 dark:group-hover:text-stone-300 transition-colors">
+                    <Add className="!text-[14px]" />
+                  </span>
+                  <span className="text-[13.5px] text-stone-500 dark:text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-300">
+                    New task, e.g. pay rent on the 1st
+                  </span>
+                  <kbd
                     aria-hidden="true"
-                    className="w-2.5 h-2.5"
+                    className="hidden sm:inline-flex items-center justify-center w-[20px] h-[20px] rounded-md border border-stone-200 dark:border-stone-700 bg-stone-100/80 dark:bg-stone-800/80 text-stone-400 dark:text-stone-500 select-none"
                   >
-                    <path
-                      d="M2.75 3H9.25M6 3V9"
-                      stroke="currentColor"
-                      strokeWidth="1.25"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                    <svg
+                      viewBox="0 0 12 12"
+                      fill="none"
+                      aria-hidden="true"
+                      className="w-2.5 h-2.5"
+                    >
+                      <path
+                        d="M2.75 3H9.25M6 3V9"
+                        stroke="currentColor"
+                        strokeWidth="1.25"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </kbd>
+                </button>
+              </div>
+            </div>
+
+            <div
+              data-new-task-creator
+              aria-hidden={!isAdding}
+              onTransitionEnd={(e) => {
+                if (e.target === e.currentTarget && e.propertyName === "grid-template-rows") {
+                  setCreatorSettled(isAdding);
+                }
+              }}
+              className={`grid transition-[grid-template-rows,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                isAdding
+                  ? "grid-rows-[1fr] opacity-100 translate-y-0"
+                  : "grid-rows-[0fr] opacity-0 -translate-y-1 pointer-events-none"
+              }`}
+            >
+              <div className={isAdding && creatorSettled ? "overflow-visible" : "overflow-hidden"}>
+                <div className="p-3.5 sm:p-5 rounded-2xl bg-stone-50 dark:bg-[#181d19] border border-stone-200/80 dark:border-[#333c34] shadow-xs">
+                  <div className="flex items-center gap-2 sm:gap-2.5 mb-3 sm:mb-4">
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      disabled={!isAdding}
+                      tabIndex={isAdding ? 0 : -1}
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      placeholder="What needs to be done?"
+                      className="flex-1 min-w-0 h-11 bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700/80 rounded-xl px-4 text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 dark:focus:ring-stone-600 transition-all shadow-xs"
                     />
-                  </svg>
-                </kbd>
-              </button>
-            ) : (
-              <div className="p-3.5 sm:p-5 rounded-2xl bg-stone-50 dark:bg-[#181d19] border border-stone-200/80 dark:border-[#333c34] shadow-xs animate-fadeIn">
-                <div className="flex items-center gap-2 sm:gap-2.5 mb-3 sm:mb-4">
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder="What needs to be done?"
-                    className="flex-1 min-w-0 h-11 bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700/80 rounded-xl px-4 text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 dark:focus:ring-stone-600 transition-all shadow-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsAdding(false);
-                      setNewTitle("");
-                    }}
-                    aria-label="Close"
-                    className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0 bg-stone-200/70 dark:bg-stone-800 hover:bg-stone-300 dark:hover:bg-stone-700 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 transition-all active:scale-95 cursor-pointer"
-                  >
-                    <Close className="!text-[18px]" />
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      tabIndex={isAdding ? 0 : -1}
+                      onClick={() => {
+                        setCreatorSettled(false);
+                        setIsAdding(false);
+                        setNewTitle("");
+                        inputRef.current?.blur();
+                      }}
+                      aria-label="Close"
+                      className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0 bg-stone-200/70 dark:bg-stone-800 hover:bg-stone-300 dark:hover:bg-stone-700 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 transition-all active:scale-95 cursor-pointer"
+                    >
+                      <Close className="!text-[18px]" />
+                    </button>
+                  </div>
 
                 {/* Dynamic Pickers & Controls Row */}
                 <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
@@ -2251,6 +2345,8 @@ const TasksView: React.FC = () => {
                   {/* Tag quick input */}
                   <input
                     type="text"
+                    disabled={!isAdding}
+                    tabIndex={isAdding ? 0 : -1}
                     value={newTag}
                     onChange={(e) => setNewTag(e.target.value)}
                     placeholder="#tag"
@@ -2281,8 +2377,9 @@ const TasksView: React.FC = () => {
                   onRefresh={newTaskGemini.refresh}
                   onOpenSettings={() => setGeminiSettingsOpen(true)}
                 />
+                </div>
               </div>
-            )}
+            </div>
 
             <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
 
@@ -2346,7 +2443,7 @@ const TasksView: React.FC = () => {
                   </p>
                 )}
 
-                {(weekTasks.length > 0 || laterTasks.length > 0) && (
+                {(weekTasks.length > 0 || laterTasks.length > 0 || pastCompletedTasks.length > 0) && (
                   <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
                 )}
               </div>
@@ -2377,7 +2474,7 @@ const TasksView: React.FC = () => {
                   ))}
                 </div>
 
-                {laterTasks.length > 0 && (
+                {(laterTasks.length > 0 || pastCompletedTasks.length > 0) && (
                   <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
                 )}
               </div>
@@ -2407,6 +2504,49 @@ const TasksView: React.FC = () => {
                     />
                   ))}
                 </div>
+
+                {pastCompletedTasks.length > 0 && (
+                  <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
+                )}
+              </div>
+            )}
+
+            {/* Section 5: COMPLETED (past days, collapsed by default) */}
+            {pastCompletedTasks.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowCompleted((prev) => !prev)}
+                  aria-expanded={showCompleted}
+                  className="flex items-center gap-1.5 mb-3.5 group cursor-pointer select-none"
+                >
+                  <span className="text-[11px] font-bold tracking-wider uppercase text-stone-500 group-hover:text-stone-800 dark:text-stone-400 dark:group-hover:text-stone-200 transition-colors">
+                    COMPLETED
+                  </span>
+                  <span className="text-[11px] font-semibold text-stone-400 dark:text-stone-500">
+                    {pastCompletedTasks.length}
+                  </span>
+                  <ChevronRight
+                    className={`!text-[15px] text-stone-400 dark:text-stone-500 transition-transform duration-150 ${
+                      showCompleted ? "rotate-90" : ""
+                    }`}
+                  />
+                </button>
+
+                {showCompleted && (
+                  <div className="flex flex-col gap-3.5">
+                    {pastCompletedTasks.map((task) => (
+                      <TaskRow
+                        key={task.id}
+                        task={task}
+                        onToggle={() => handleToggle(task.id)}
+                        onEdit={() => handleStartEdit(task)}
+                        onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
+                        displayLabel={formatCompletedDateLabel(task, currentDate)}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -2426,10 +2566,10 @@ const TasksView: React.FC = () => {
 
         {/* Right Column: Gemini Task Summary Card */}
         <TaskSummaryCard
-          tasks={tasks}
+          tasks={activeTasks}
           overdueCount={overdueTasks.length}
           todayPendingCount={todayTasks.filter((t) => !t.completed).length}
-          completedCount={tasks.filter((t) => t.completed).length}
+          completedCount={activeTasks.filter((t) => t.completed).length}
           suggestedTodos={suggestedTodos}
           suggestedNoteTitle={suggestedNoteTitle}
           onAcceptSuggestion={handleAcceptSuggestion}
@@ -2444,7 +2584,7 @@ const TasksView: React.FC = () => {
           onClose={() => setEditingTask(null)}
           PaperProps={{
             className:
-              "!rounded-[28px] !p-0 !bg-white dark:!bg-[#1c1917] !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[560px] w-full select-none overflow-hidden",
+              "!rounded-[28px] !p-0 !bg-white dark:!bg-[#1c1917] !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[560px] w-full select-none !overflow-visible",
           }}
         >
           <div className="p-5 sm:p-6 flex flex-col">
@@ -2683,6 +2823,7 @@ interface TaskRowProps {
   onEdit: () => void;
   onDelete: () => void;
   isOverdue?: boolean;
+  displayLabel?: string;
 }
 
 const TaskRow: React.FC<TaskRowProps> = ({
@@ -2691,6 +2832,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
   onEdit,
   onDelete,
   isOverdue = false,
+  displayLabel,
 }) => {
   const isPastDue = isOverdue && !task.completed;
 
@@ -2710,7 +2852,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
           onClick={onToggle}
           role="checkbox"
           aria-checked={task.completed}
-          className={`w-5 h-5 rounded-[6px] flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+          className={`w-5 h-5 rounded-[6px] flex items-center justify-center transition-all duration-200 active:scale-90 cursor-pointer shrink-0 ${
             task.completed
               ? "bg-[#86efac] dark:bg-emerald-600/70 border border-emerald-400 dark:border-emerald-500 text-emerald-950 dark:text-emerald-50"
               : isPastDue
@@ -2719,40 +2861,48 @@ const TaskRow: React.FC<TaskRowProps> = ({
           }`}
           title={isPastDue ? "Task is past due - click to complete" : undefined}
         >
-          {task.completed && <Check className="!text-[14px] stroke-[2.5]" />}
+          <Check
+            className={`!text-[14px] stroke-[2.5] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              task.completed ? "scale-100 opacity-100" : "scale-50 opacity-0"
+            }`}
+          />
         </button>
 
         {/* Content & Metadata */}
         <div className="min-w-0 flex flex-col">
-          <span
-            onClick={onToggle}
-            className={`text-[14px] leading-snug cursor-pointer transition-colors ${
-              task.completed
-                ? "text-stone-400 dark:text-stone-500 line-through font-medium"
-                : isPastDue
-                ? "text-stone-900 dark:text-stone-100 font-semibold"
-                : "text-stone-900 dark:text-stone-100 font-medium"
-            }`}
-          >
-            {task.title}
-          </span>
+          <div className="leading-snug">
+            <span
+              onClick={onToggle}
+              className={`inline text-[14px] leading-snug cursor-pointer bg-[linear-gradient(currentColor,currentColor)] bg-no-repeat bg-[position:0_54%] transition-[background-size,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                task.completed
+                  ? "bg-[length:100%_1.5px] text-stone-400 dark:text-stone-500 font-medium"
+                  : isPastDue
+                  ? "bg-[length:0%_1.5px] text-stone-900 dark:text-stone-100 font-semibold"
+                  : "bg-[length:0%_1.5px] text-stone-900 dark:text-stone-100 font-medium"
+              }`}
+            >
+              {task.title}
+            </span>
+          </div>
 
           {/* Tags and Note Source */}
-          <div className="flex items-center gap-2 mt-0.5 text-[12px] text-stone-500 dark:text-stone-400 leading-none">
-            {task.tags && task.tags.length > 0 && (
-              <span className="flex items-center gap-1.5 font-normal">
-                {task.tags.join(" ")}
-              </span>
-            )}
-            {task.sourceNote && (
-              <span className="font-normal">
-                from{" "}
-                <span className="font-medium text-stone-600 dark:text-stone-300 hover:underline cursor-pointer">
-                  {task.sourceNote}
+          {((task.tags && task.tags.length > 0) || task.sourceNote) && (
+            <div className="flex items-center gap-2 mt-0.5 text-[12px] text-stone-500 dark:text-stone-400 leading-none">
+              {task.tags && task.tags.length > 0 && (
+                <span className="flex items-center gap-1.5 font-normal">
+                  {task.tags.join(" ")}
                 </span>
-              </span>
-            )}
-          </div>
+              )}
+              {task.sourceNote && (
+                <span className="font-normal">
+                  from{" "}
+                  <span className="font-medium text-stone-600 dark:text-stone-300 hover:underline cursor-pointer">
+                    {task.sourceNote}
+                  </span>
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -2794,7 +2944,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
           </span>
         ) : (
           <span className="text-[12px] font-medium text-stone-500 dark:text-stone-400">
-            {task.dueDisplay}
+            {displayLabel ?? task.dueDisplay}
           </span>
         )}
       </div>

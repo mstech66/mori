@@ -26,6 +26,65 @@ interface SummaryData {
   focusItems: string[];
 }
 
+interface CachedSummary {
+  signature: string;
+  data: SummaryData;
+}
+
+function getSummaryCacheKey(userId?: string | null): string {
+  return `mori:task-summary:${userId || "guest"}`;
+}
+
+function readCachedSummary(cacheKey: string): CachedSummary | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(cacheKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedSummary>;
+    if (
+      typeof parsed.signature === "string" &&
+      parsed.data &&
+      typeof parsed.data.headline === "string"
+    ) {
+      return {
+        signature: parsed.signature,
+        data: {
+          headline: parsed.data.headline,
+          summary: typeof parsed.data.summary === "string" ? parsed.data.summary : "",
+          focusItems: Array.isArray(parsed.data.focusItems)
+            ? parsed.data.focusItems
+            : [],
+        },
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedSummary(
+  cacheKey: string,
+  signature: string,
+  data: SummaryData
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(cacheKey, JSON.stringify({ signature, data }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearCachedSummary(cacheKey: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(cacheKey);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function useTypewriterSequence(lines: string[], triggerKey: number) {
   const totalChars = useMemo(
     () => lines.reduce((sum, line) => sum + line.length, 0),
@@ -101,8 +160,10 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
 }) => {
   const { data: session } = useSession();
   const isSignedIn = Boolean(session?.user?.id);
+  const summaryCacheKey = getSummaryCacheKey(session?.user?.id);
 
   const [aiSummary, setAiSummary] = useState<SummaryData | null>(null);
+  const [cachedSignature, setCachedSignature] = useState<string | null>(null);
   const [summaryVersion, setSummaryVersion] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +172,6 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
   const [configVersion, setConfigVersion] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
-  const lastSignatureRef = useRef<string>("");
 
   const pendingCount = useMemo(
     () => tasks.filter((t) => !t.completed).length,
@@ -133,14 +193,27 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
 
   useEffect(() => {
     const onConfigChanged = () => {
-      lastSignatureRef.current = "";
+      clearCachedSummary(summaryCacheKey);
+      setCachedSignature(null);
+      setAiSummary(null);
       setConfigVersion((v) => v + 1);
     };
     window.addEventListener(GEMINI_CONFIG_CHANGED_EVENT, onConfigChanged);
     return () => {
       window.removeEventListener(GEMINI_CONFIG_CHANGED_EVENT, onConfigChanged);
     };
-  }, []);
+  }, [summaryCacheKey]);
+
+  // Hydrate cached summary from localStorage so page refreshes don't re-hit Gemini
+  useEffect(() => {
+    if (tasks.length === 0 || aiSummary) return;
+    const cached = readCachedSummary(summaryCacheKey);
+    if (cached) {
+      setAiSummary(cached.data);
+      setCachedSignature(cached.signature);
+      setSummaryVersion((v) => v + 1);
+    }
+  }, [tasks.length, aiSummary, summaryCacheKey]);
 
   const fetchSummary = useCallback(
     async (force = false) => {
@@ -157,8 +230,7 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
         return;
       }
 
-      const sig = `${taskSignature}|${configVersion}`;
-      if (!force && sig === lastSignatureRef.current) {
+      if (!force && cachedSignature === taskSignature) {
         return;
       }
 
@@ -211,13 +283,15 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
           return;
         }
 
-        lastSignatureRef.current = sig;
-        setNeedsApiKey(false);
-        setAiSummary({
+        const nextSummary: SummaryData = {
           headline: data.headline || "Your task summary",
           summary: data.summary || "",
           focusItems: Array.isArray(data.focusItems) ? data.focusItems : [],
-        });
+        };
+        writeCachedSummary(summaryCacheKey, taskSignature, nextSummary);
+        setCachedSignature(taskSignature);
+        setNeedsApiKey(false);
+        setAiSummary(nextSummary);
         setSummaryVersion((v) => v + 1);
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") return;
@@ -228,12 +302,17 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
         }
       }
     },
-    [tasks, taskSignature, isSignedIn, configVersion]
+    [tasks, taskSignature, cachedSignature, isSignedIn, summaryCacheKey]
   );
 
+  // Only auto-generate when there is no cached/existing summary yet
   useEffect(() => {
     if (tasks.length === 0) {
       abortRef.current?.abort();
+      return;
+    }
+
+    if (aiSummary || readCachedSummary(summaryCacheKey)) {
       return;
     }
 
@@ -244,7 +323,7 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
     return () => {
       clearTimeout(timer);
     };
-  }, [tasks.length, fetchSummary]);
+  }, [tasks.length, aiSummary, summaryCacheKey, configVersion, fetchSummary]);
 
   useEffect(() => {
     return () => {
@@ -253,6 +332,9 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
   }, []);
 
   const hasTasks = tasks.length > 0;
+  const isSummaryStale = Boolean(
+    hasTasks && aiSummary && cachedSignature && cachedSignature !== taskSignature
+  );
 
   const sequenceLines = useMemo(() => {
     if (!aiSummary) return [];
@@ -303,9 +385,14 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
               onClick={() => void fetchSummary(true)}
               disabled={loading}
               aria-label="Refresh task summary"
-              title="Refresh summary"
-              className="p-1 rounded-full text-stone-600 hover:text-stone-900 hover:bg-black/5 dark:text-amber-200/70 dark:hover:text-amber-100 dark:hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-40"
+              title={isSummaryStale ? "Tasks updated — click to refresh summary" : "Refresh summary"}
+              className={`flex items-center gap-1 rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
+                isSummaryStale && !loading
+                  ? "px-2 py-0.5 text-[11px] font-medium bg-black/[0.07] text-stone-800 hover:bg-black/15 dark:bg-white/10 dark:text-amber-100 dark:hover:bg-white/20"
+                  : "p-1 text-stone-600 hover:text-stone-900 hover:bg-black/5 dark:text-amber-200/70 dark:hover:text-amber-100 dark:hover:bg-white/10"
+              }`}
             >
+              {isSummaryStale && !loading && <span>Updated</span>}
               <Refresh className={`!text-[15px] ${loading ? "animate-spin" : ""}`} />
             </button>
           )}
