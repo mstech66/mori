@@ -131,7 +131,7 @@ const NotesList: React.FC = () => {
   const { columns, registerItem } = useMasonryColumns(masonryItems, columnCount);
 
   return (
-    <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pb-16">
+    <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-3.5 sm:px-6 lg:px-8 pb-16">
       {/* Search & Ask AI Bar */}
       <NotesSearchAsk
         query={searchQuery}
@@ -143,9 +143,9 @@ const NotesList: React.FC = () => {
       {/* Tag Navigation Chips */}
       <TagChips />
 
-      <div className="flex items-start gap-3.5 sm:gap-4">
+      <div className="flex items-start gap-2.5 sm:gap-4">
         {columns.map((columnItems, colIndex) => (
-          <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-4">
+          <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-2.5 sm:gap-4">
             {columnItems.map((item) => {
               if (item.kind === "new") {
                 return (

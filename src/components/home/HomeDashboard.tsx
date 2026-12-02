@@ -440,15 +440,15 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       id="view-home"
       role="tabpanel"
       aria-labelledby="tab-home"
-      className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-1 sm:pt-3 pb-20"
+      className="w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-1 sm:pt-3 pb-20"
     >
       {/* Header Row: Date & Summary Counts */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
-        <h1 className="text-3xl sm:text-[36px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 sm:gap-2 mb-4 sm:mb-5">
+        <h1 className="text-[26px] sm:text-[36px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none">
           {headerDateLabel}
         </h1>
         {mounted && (
-          <p className="text-[13px] font-medium text-stone-500 dark:text-stone-400 select-none">
+          <p className="text-[12.5px] sm:text-[13px] font-medium text-stone-500 dark:text-stone-400 select-none">
             {pendingTodayCount} {pendingTodayCount === 1 ? "task" : "tasks"} left today
             {" · "}
             {notes.length} {notes.length === 1 ? "note" : "notes"} on your board
@@ -459,18 +459,18 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       {/* Quick Capture Bar */}
       <form
         onSubmit={handleCaptureSubmit}
-        className="w-full rounded-[18px] bg-white dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800 px-4 sm:px-5 py-2.5 flex flex-wrap sm:flex-nowrap items-center gap-3 shadow-[0_1px_3px_rgba(0,0,0,0.03)] mb-7 focus-within:border-stone-300 dark:focus-within:border-stone-700 transition-colors"
+        className="w-full rounded-[16px] sm:rounded-[18px] bg-white dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800 px-3.5 sm:px-5 py-2 sm:py-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 shadow-[0_1px_3px_rgba(0,0,0,0.03)] mb-5 sm:mb-7 focus-within:border-stone-300 dark:focus-within:border-stone-700 transition-colors"
       >
         <input
           type="text"
           value={captureInput}
           onChange={(e) => setCaptureInput(e.target.value)}
-          placeholder='Add a task or jot a note... e.g. "call the bank friday 11am #finance"'
+          placeholder='Add a task or note... e.g. "call bank fri 11am"'
           aria-label="Quick capture task or note"
-          className="flex-1 min-w-[200px] bg-transparent text-[14.5px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 outline-none"
+          className="flex-1 min-w-0 bg-transparent text-[14px] sm:text-[14.5px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 outline-none"
         />
 
-        <div className="flex items-center gap-2.5 ml-auto shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 ml-auto shrink-0">
           {captureInput.trim().length > 0 && (
             <button
               type="button"
@@ -498,7 +498,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           <button
             type="submit"
             disabled={!captureInput.trim()}
-            className="px-5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-900 text-[13.5px] font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-4 sm:px-5 py-1.5 sm:py-2 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-900 text-[13px] sm:text-[13.5px] font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Add
           </button>
@@ -506,11 +506,11 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       </form>
 
       {/* Main Two-Column Content */}
-      <div className="flex flex-col lg:flex-row items-start gap-7">
+      <div className="flex flex-col lg:flex-row items-start gap-5 sm:gap-7">
         {/* Left Column: Today Tasks Card */}
         <section
           aria-label="Today's tasks"
-          className="w-full lg:w-[340px] xl:w-[360px] shrink-0 bg-white dark:bg-stone-900/90 rounded-[22px] border border-stone-200/75 dark:border-stone-800 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
+          className="w-full lg:w-[340px] xl:w-[360px] shrink-0 bg-white dark:bg-stone-900/90 rounded-[20px] sm:rounded-[22px] border border-stone-200/75 dark:border-stone-800 p-4 sm:p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
         >
           {/* Card Header */}
           <div className="flex items-center justify-between">
@@ -642,12 +642,12 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         {/* Right Column: Board Masonry */}
         <section aria-label="Board notes" className="flex-1 min-w-0 w-full">
           {/* Board Header & Filter Chips */}
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 mb-3.5 sm:mb-4">
             <h2 className="text-[18px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
               Board
             </h2>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 max-w-full">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 -mx-3.5 px-3.5 sm:mx-0 sm:px-0 sm:max-w-full">
               {displayTags.map((tag) => {
                 const isSelected =
                   currentSelectedTag.toLowerCase() === tag.toLowerCase();
@@ -698,9 +698,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               )}
             </div>
           ) : (
-            <div className="flex items-start gap-4">
+            <div className="flex items-start gap-2.5 sm:gap-4">
               {columns.map((columnItems, colIndex) => (
-                <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-4">
+                <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-2.5 sm:gap-4">
                   {columnItems.map((item) => {
                     const { note } = item;
                     return (

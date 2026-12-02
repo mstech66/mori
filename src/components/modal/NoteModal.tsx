@@ -488,13 +488,13 @@ const NoteModal: React.FC = () => {
         style: {
           backgroundColor: color,
           width: isExpanded
-            ? "calc(100vw - clamp(1.5rem, 4vw, 5rem))"
-            : "min(680px, calc(100vw - 2rem))",
+            ? "calc(100vw - clamp(1rem, 4vw, 5rem))"
+            : "min(680px, calc(100vw - 1.25rem))",
           maxWidth: "100vw",
           height: isExpanded
-            ? "calc(100vh - clamp(1.5rem, 4vh, 4rem))"
-            : "min(650px, calc(100vh - 2.5rem))",
-          maxHeight: "calc(100vh - 1.5rem)",
+            ? "calc(100dvh - clamp(1rem, 4dvh, 4rem))"
+            : "min(650px, calc(100dvh - 1.5rem))",
+          maxHeight: "calc(100dvh - 1rem)",
           margin: 0,
           transition:
             "background-color 0.25s ease-in-out, width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1)",
@@ -535,7 +535,7 @@ const NoteModal: React.FC = () => {
         )}
 
         {/* Top Bar Header with Frosted Glass Floating Pills */}
-        <div className="flex items-center justify-between px-6 pt-5 pb-2 gap-2.5 flex-wrap sm:flex-nowrap">
+        <div className="flex items-center justify-between px-4 sm:px-6 pt-4 sm:pt-5 pb-2 gap-2">
           {/* Left Pill: Note / Photo Mode Switcher with Smooth Sliding Indicator */}
           <div
             className={`relative flex items-center p-1 rounded-full backdrop-blur-md transition-colors border flex-shrink-0 select-none ${
@@ -546,7 +546,7 @@ const NoteModal: React.FC = () => {
           >
             {/* Sliding Pill Indicator */}
             <div
-              className={`absolute top-1 bottom-1 left-1 w-20 rounded-full transition-transform duration-300 ease-out shadow-sm pointer-events-none ${
+              className={`absolute top-1 bottom-1 left-1 w-[66px] sm:w-20 rounded-full transition-transform duration-300 ease-out shadow-sm pointer-events-none ${
                 type === "photo" ? "translate-x-full" : "translate-x-0"
               } ${isDark ? "bg-white" : "bg-stone-900"}`}
             />
@@ -554,7 +554,7 @@ const NoteModal: React.FC = () => {
             <button
               type="button"
               onClick={() => handleTypeSwitch("text")}
-              className={`relative z-10 w-20 py-1.5 flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors duration-200 ${
+              className={`relative z-10 w-[66px] sm:w-20 py-1.5 flex items-center justify-center gap-1 sm:gap-1.5 rounded-full text-xs font-semibold transition-colors duration-200 ${
                 type === "text"
                   ? isDark
                     ? "text-stone-900"
@@ -570,7 +570,7 @@ const NoteModal: React.FC = () => {
             <button
               type="button"
               onClick={() => handleTypeSwitch("photo")}
-              className={`relative z-10 w-20 py-1.5 flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors duration-200 ${
+              className={`relative z-10 w-[66px] sm:w-20 py-1.5 flex items-center justify-center gap-1 sm:gap-1.5 rounded-full text-xs font-semibold transition-colors duration-200 ${
                 type === "photo"
                   ? isDark
                     ? "text-stone-900"
@@ -715,7 +715,7 @@ const NoteModal: React.FC = () => {
         {/* Main Content Area */}
         <DialogContent
           className={`flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col space-y-3 !bg-transparent w-full transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isExpanded ? "!px-6 sm:!px-8 !py-4" : "!px-6 !py-3"
+            isExpanded ? "!px-4 sm:!px-8 !py-4" : "!px-4 sm:!px-6 !py-3"
           }`}
         >
           {/* Photo Section with smooth height, opacity and slide animation */}
@@ -1167,8 +1167,8 @@ const NoteModal: React.FC = () => {
 
         {/* Tag Line */}
         <div
-          className={`w-full pt-4 pb-2 transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isExpanded ? "px-6 sm:px-8" : "px-6"
+          className={`w-full pt-3 sm:pt-4 pb-2 transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isExpanded ? "px-4 sm:px-8" : "px-4 sm:px-6"
           }`}
         >
             <div
@@ -1229,13 +1229,13 @@ const NoteModal: React.FC = () => {
           </div>
 
         {/* Modal Bottom Actions */}
-        <div className="px-6 pb-5 pt-2 flex items-center justify-between w-full">
+        <div className="px-4 sm:px-6 pb-4 sm:pb-5 pt-2 flex items-center justify-between gap-2 w-full">
           {isUpdating ? (
             <Button
               variant="text"
               onClick={deleteNoteHandler}
-              startIcon={<DeleteOutline className="!text-[18px]" />}
-              className={`!h-9 !px-4 !rounded-full !text-sm !font-medium !capitalize transition-colors ${
+              startIcon={<DeleteOutline className="!text-[17px] sm:!text-[18px]" />}
+              className={`!h-9 !px-3 sm:!px-4 !rounded-full !text-xs sm:!text-sm !font-medium !capitalize whitespace-nowrap transition-colors ${
                 confirmDelete
                   ? "!bg-red-500 !text-white shadow-sm"
                   : isDark
@@ -1243,17 +1243,17 @@ const NoteModal: React.FC = () => {
                   : "!bg-black/[0.05] hover:!bg-red-500/10 !text-stone-700 hover:!text-red-600"
               }`}
             >
-              {confirmDelete ? "Click again to delete" : "Delete note"}
+              {confirmDelete ? "Confirm delete" : "Delete note"}
             </Button>
           ) : (
             <div />
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <Button
               variant="text"
               onClick={() => dispatch(modalActions.hideModal())}
-              className={`!h-9 !px-5 !rounded-full !text-sm !font-medium !capitalize transition-colors ${
+              className={`!h-9 !px-3.5 sm:!px-5 !rounded-full !text-xs sm:!text-sm !font-medium !capitalize transition-colors ${
                 isDark
                   ? "!text-white/80 hover:!text-white hover:!bg-white/10"
                   : "!text-stone-700 hover:!text-stone-900 hover:!bg-black/5"
@@ -1264,7 +1264,7 @@ const NoteModal: React.FC = () => {
             <Button
               variant="contained"
               onClick={saveNoteHandler}
-              className={`!h-9 !px-6 !rounded-full !text-sm !font-semibold !shadow-none hover:!shadow-sm transition-all !capitalize ${
+              className={`!h-9 !px-4 sm:!px-6 !rounded-full !text-xs sm:!text-sm !font-semibold !shadow-none hover:!shadow-sm transition-all !capitalize ${
                 isDark
                   ? "!bg-white !text-stone-900 hover:!bg-white/90"
                   : "!bg-stone-900 !text-white hover:!bg-stone-800"

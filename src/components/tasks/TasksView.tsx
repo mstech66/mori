@@ -2088,11 +2088,11 @@ const TasksView: React.FC = () => {
       id="view-tasks"
       role="tabpanel"
       aria-labelledby="tab-tasks"
-      className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-1 sm:pt-3 pb-24"
+      className="w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-1 sm:pt-3 pb-24"
     >
       {/* Top Header: Title & Week Calendar Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 mb-7 sm:mb-9">
-        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 select-none">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6 mb-5 sm:mb-9">
+        <h1 className="text-[26px] sm:text-4xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 select-none">
           Tasks
         </h1>
 
@@ -2142,7 +2142,7 @@ const TasksView: React.FC = () => {
       <div className="flex flex-col lg:flex-row gap-8 lg:gap-12 items-start">
         {/* Left Column: Task Sections Card with Rounded Background */}
         <div className="w-full lg:flex-1 min-w-0 flex flex-col">
-          <div className="rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
+          <div className="rounded-[22px] sm:rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] p-3.5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
             {/* New Task Action / Inline Creator at the top of the card */}
             <div
               aria-hidden={isAdding}

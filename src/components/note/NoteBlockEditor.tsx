@@ -7,13 +7,18 @@ import React, {
   useState,
 } from "react";
 import {
+  Add,
   Check,
   ContentCopyOutlined,
+  DeleteOutline,
 } from "@mui/icons-material";
 import {
+  copyTableToClipboard,
   createBlockId,
   NoteBlock,
   parseInlineSegments,
+  parseTableFromClipboard,
+  TableData,
 } from "@/lib/noteContent";
 
 export interface NoteBlockEditorHandle {
@@ -44,12 +49,11 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       });
     };
 
-    const insertCodeBlockInText = (
+    const insertBlockInText = (
       blockIndex: number,
       replaceFrom: number,
       replaceTo: number,
-      initialCode = "",
-      language = ""
+      newBlock: NoteBlock
     ) => {
       const target = blocks[blockIndex];
       if (!target || target.type !== "text") return;
@@ -59,18 +63,11 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       const before = beforeRaw.replace(/\r?\n$/, "");
       const after = afterRaw.replace(/^\r?\n/, "");
 
-      const newCodeBlock: NoteBlock = {
-        id: createBlockId(),
-        type: "code",
-        language,
-        code: initialCode,
-      };
-
       const replacement: NoteBlock[] = [];
       if (before.length > 0) {
         replacement.push({ id: createBlockId(), type: "text", text: before });
       }
-      replacement.push(newCodeBlock);
+      replacement.push(newBlock);
       if (after.length > 0) {
         replacement.push({ id: createBlockId(), type: "text", text: after });
       }
@@ -82,15 +79,48 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       ];
 
       onChange(nextBlocks);
+    };
+
+    const insertCodeBlockInText = (
+      blockIndex: number,
+      replaceFrom: number,
+      replaceTo: number,
+      initialCode = "",
+      language = ""
+    ) => {
+      const newCodeBlock: NoteBlock = {
+        id: createBlockId(),
+        type: "code",
+        language,
+        code: initialCode,
+      };
+      insertBlockInText(blockIndex, replaceFrom, replaceTo, newCodeBlock);
       focusBlock(newCodeBlock.id, initialCode.length);
+    };
+
+    const insertTableBlockInText = (
+      blockIndex: number,
+      replaceFrom: number,
+      replaceTo: number,
+      table: TableData
+    ) => {
+      const newTableBlock: NoteBlock = {
+        id: createBlockId(),
+        type: "table",
+        headers: table.headers,
+        rows: table.rows,
+      };
+      insertBlockInText(blockIndex, replaceFrom, replaceTo, newTableBlock);
     };
 
     const triggerCodeInsertForBlock = (blockIndex: number) => {
       const block = blocks[blockIndex];
       if (!block) return;
 
-      if (block.type === "code") {
-        focusBlock(block.id);
+      if (block.type !== "text") {
+        if (block.type === "code") {
+          focusBlock(block.id);
+        }
         return;
       }
 
@@ -184,7 +214,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       focusBlock(newTextBlock.id, 0);
     };
 
-    const removeCodeBlock = (blockIndex: number) => {
+    const removeNonTextBlock = (blockIndex: number) => {
       const prev = blocks[blockIndex - 1];
       const next = blocks[blockIndex + 1];
       const nextBlocks = blocks.filter((_, idx) => idx !== blockIndex);
@@ -307,7 +337,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       // Backspace on empty code block removes it
       if (e.key === "Backspace" && block.code === "") {
         e.preventDefault();
-        removeCodeBlock(blockIndex);
+        removeNonTextBlock(blockIndex);
         return;
       }
 
@@ -359,22 +389,112 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       }
     };
 
+    const markCopied = (blockId: string) => {
+      setCopiedBlockId(blockId);
+      setTimeout(() => {
+        setCopiedBlockId((prev) => (prev === blockId ? null : prev));
+      }, 1800);
+    };
+
     const handleCopyCode = async (blockId: string, code: string) => {
       try {
         await navigator.clipboard.writeText(code);
-        setCopiedBlockId(blockId);
-        setTimeout(() => {
-          setCopiedBlockId((prev) => (prev === blockId ? null : prev));
-        }, 1800);
+        markCopied(blockId);
       } catch {
         // Clipboard unavailable
       }
     };
 
+    const handleCopyTable = async (
+      blockId: string,
+      headers: string[],
+      rows: string[][]
+    ) => {
+      const ok = await copyTableToClipboard(headers, rows);
+      if (ok) {
+        markCopied(blockId);
+      }
+    };
+
+    const handleTextPaste = (
+      e: React.ClipboardEvent<HTMLTextAreaElement>,
+      blockIndex: number
+    ) => {
+      const items = e.clipboardData?.items;
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].type.indexOf("image") !== -1) {
+            return;
+          }
+        }
+      }
+
+      const table = parseTableFromClipboard(e.clipboardData);
+      if (!table) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      const textarea = e.currentTarget;
+      insertTableBlockInText(
+        blockIndex,
+        textarea.selectionStart,
+        textarea.selectionEnd,
+        table
+      );
+    };
+
+    const updateTableCell = (
+      blockIndex: number,
+      rowIndex: number,
+      colIndex: number,
+      value: string
+    ) => {
+      onChange(
+        blocks.map((b, idx) => {
+          if (idx !== blockIndex || b.type !== "table") return b;
+          if (rowIndex === -1) {
+            const nextHeaders = b.headers.map((h, c) =>
+              c === colIndex ? value : h
+            );
+            return { ...b, headers: nextHeaders };
+          }
+          const nextRows = b.rows.map((r, rIdx) =>
+            rIdx === rowIndex
+              ? r.map((cell, c) => (c === colIndex ? value : cell))
+              : r
+          );
+          return { ...b, rows: nextRows };
+        })
+      );
+    };
+
+    const addTableRow = (blockIndex: number) => {
+      onChange(
+        blocks.map((b, idx) => {
+          if (idx !== blockIndex || b.type !== "table") return b;
+          const emptyRow = Array.from({ length: b.headers.length }, () => "");
+          return { ...b, rows: [...b.rows, emptyRow] };
+        })
+      );
+    };
+
+    const addTableColumn = (blockIndex: number) => {
+      onChange(
+        blocks.map((b, idx) => {
+          if (idx !== blockIndex || b.type !== "table") return b;
+          return {
+            ...b,
+            headers: [...b.headers, `Column ${b.headers.length + 1}`],
+            rows: b.rows.map((r) => [...r, ""]),
+          };
+        })
+      );
+    };
+
     const lastBlock = blocks[blocks.length - 1];
 
     return (
-      <div className="w-full min-h-[140px] max-h-[340px] overflow-y-auto space-y-2 pr-0.5">
+      <div className="w-full min-h-[140px] space-y-2 pr-0.5">
         {blocks.map((block, index) => {
           if (block.type === "code") {
             const isCopied = copiedBlockId === block.id;
@@ -469,6 +589,197 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
             );
           }
 
+          if (block.type === "table") {
+            const isCopied = copiedBlockId === block.id;
+
+            return (
+              <div
+                key={block.id}
+                className={`rounded-2xl overflow-hidden border shadow-sm transition-colors ${
+                  isDark
+                    ? "bg-black/25 border-white/15 text-white/95 focus-within:border-white/30 dark:bg-black/45 dark:text-stone-100"
+                    : "bg-white/60 border-stone-900/[0.1] text-stone-800 focus-within:border-stone-900/25 dark:bg-stone-900/[0.88] dark:border-black/15 dark:text-stone-100 dark:focus-within:border-white/25"
+                }`}
+              >
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-1.5 px-2.5 sm:px-3 py-1.5 border-b select-none ${
+                    isDark
+                      ? "border-white/10 bg-white/[0.04] dark:border-white/[0.08] dark:bg-white/[0.03]"
+                      : "border-stone-900/[0.08] bg-stone-900/[0.035] dark:border-white/[0.08] dark:bg-white/[0.03]"
+                  }`}
+                >
+                  <span
+                    className={`text-[10.5px] font-mono font-medium tracking-wide ${
+                      isDark
+                        ? "text-white/65 dark:text-stone-400"
+                        : "text-stone-500 dark:text-stone-400"
+                    }`}
+                  >
+                    Table · {block.rows.length + 1}×{block.headers.length}
+                  </span>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => addTableRow(index)}
+                      className={`flex items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        isDark
+                          ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
+                          : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
+                      }`}
+                    >
+                      <Add className="!text-[13px]" />
+                      <span>Row</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addTableColumn(index)}
+                      className={`flex items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        isDark
+                          ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
+                          : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
+                      }`}
+                    >
+                      <Add className="!text-[13px]" />
+                      <span>Col</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyTable(block.id, block.headers, block.rows)
+                      }
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        isCopied
+                          ? isDark
+                            ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
+                            : "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                          : isDark
+                          ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
+                          : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
+                      }`}
+                    >
+                      {isCopied ? (
+                        <>
+                          <Check className="!text-[13px]" />
+                          <span>
+                            Copied
+                            <span className="hidden sm:inline"> to clipboard</span>
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <ContentCopyOutlined className="!text-[13px]" />
+                          <span>
+                            Copy
+                            <span className="hidden sm:inline"> to clipboard</span>
+                          </span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeNonTextBlock(index)}
+                      aria-label="Delete table"
+                      title="Delete table"
+                      className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                        isDark
+                          ? "hover:bg-red-500/20 text-white/60 hover:text-red-200"
+                          : "hover:bg-red-500/10 text-stone-500 hover:text-red-700"
+                      }`}
+                    >
+                      <DeleteOutline className="!text-[14px]" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="w-full overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-[12.5px] sm:text-[13px]">
+                    <thead>
+                      <tr
+                        className={
+                          isDark
+                            ? "bg-white/[0.05] border-b border-white/10"
+                            : "bg-stone-900/[0.04] border-b border-stone-900/[0.08]"
+                        }
+                      >
+                        {block.headers.map((header, colIdx) => (
+                          <th
+                            key={colIdx}
+                            className={`p-0 font-semibold min-w-[100px] border-r last:border-r-0 ${
+                              isDark
+                                ? "border-white/10"
+                                : "border-stone-900/[0.08]"
+                            }`}
+                          >
+                            <input
+                              type="text"
+                              value={header}
+                              onChange={(e) =>
+                                updateTableCell(
+                                  index,
+                                  -1,
+                                  colIdx,
+                                  e.target.value
+                                )
+                              }
+                              placeholder={`Header ${colIdx + 1}`}
+                              className={`w-full px-3 py-2 bg-transparent outline-none font-semibold ${
+                                isDark
+                                  ? "text-white placeholder:text-white/35"
+                                  : "text-stone-900 placeholder:text-stone-400"
+                              }`}
+                            />
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {block.rows.map((row, rowIdx) => (
+                        <tr
+                          key={rowIdx}
+                          className={`border-b last:border-b-0 ${
+                            isDark
+                              ? "border-white/10 hover:bg-white/[0.02]"
+                              : "border-stone-900/[0.07] hover:bg-stone-900/[0.02]"
+                          }`}
+                        >
+                          {block.headers.map((_, colIdx) => (
+                            <td
+                              key={colIdx}
+                              className={`p-0 min-w-[100px] border-r last:border-r-0 ${
+                                isDark
+                                  ? "border-white/10"
+                                  : "border-stone-900/[0.07]"
+                              }`}
+                            >
+                              <input
+                                type="text"
+                                value={row[colIdx] ?? ""}
+                                onChange={(e) =>
+                                  updateTableCell(
+                                    index,
+                                    rowIdx,
+                                    colIdx,
+                                    e.target.value
+                                  )
+                                }
+                                className={`w-full px-3 py-1.5 bg-transparent outline-none ${
+                                  isDark
+                                    ? "text-white/90 placeholder:text-white/30"
+                                    : "text-stone-800 placeholder:text-stone-400"
+                                }`}
+                              />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          }
+
           const showPlaceholder = index === 0 && blocks.length === 1;
 
           return (
@@ -549,6 +860,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                     )
                   }
                   onKeyDown={(e) => handleTextKeyDown(e, index)}
+                  onPaste={(e) => handleTextPaste(e, index)}
                   placeholder={
                     showPlaceholder
                       ? placeholder
@@ -570,7 +882,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           );
         })}
 
-        {lastBlock?.type === "code" && (
+        {(lastBlock?.type === "code" || lastBlock?.type === "table") && (
           <button
             type="button"
             onClick={() => ensureTrailingTextBlockAndFocus(blocks.length - 1)}

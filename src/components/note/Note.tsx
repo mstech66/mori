@@ -331,7 +331,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
           <div>
             <div
               style={{ backgroundColor: noteColor }}
-              className="w-full min-h-[110px] max-h-[236px] rounded-[18px] p-4 flex flex-col justify-start overflow-hidden relative transition-shadow duration-200 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)]"
+              className="w-full min-h-[110px] max-h-[236px] rounded-[16px] sm:rounded-[18px] p-3 sm:p-4 flex flex-col justify-start overflow-hidden relative transition-shadow duration-200 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)]"
             >
               {/* Pin button on text card */}
               <button

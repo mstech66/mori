@@ -42,7 +42,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
     <div
       role="tablist"
       aria-label="View switcher"
-      className={`relative inline-flex items-center rounded-full bg-[#ebece5] dark:bg-stone-800/80 p-1 border border-stone-300/40 dark:border-stone-700/50 select-none shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] ${className}`}
+      className={`relative inline-flex items-center h-9 sm:h-auto rounded-full bg-[#ebece5] dark:bg-stone-800/80 p-1 border border-stone-300/40 dark:border-stone-700/50 select-none shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] ${className}`}
     >
       {/* Smooth sliding pill indicator */}
       <span
@@ -66,7 +66,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
             aria-controls={`view-${tab.id}`}
             tabIndex={isSelected ? 0 : -1}
             onClick={() => handleSelect(tab.id, tab.path)}
-            className={`relative z-10 flex-1 px-3.5 sm:px-5 py-1.5 min-w-[60px] sm:min-w-[70px] text-center text-xs sm:text-sm font-medium rounded-full cursor-pointer transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
+            className={`relative z-10 flex-1 px-2.5 sm:px-5 py-1 sm:py-1.5 min-w-[52px] sm:min-w-[70px] text-center text-xs sm:text-sm font-medium rounded-full cursor-pointer transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
               isSelected
                 ? "font-semibold text-stone-900 dark:text-stone-100"
                 : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"

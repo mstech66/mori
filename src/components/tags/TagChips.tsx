@@ -74,7 +74,7 @@ const TagChips: React.FC = () => {
   const currentSelectedTag = mounted ? selectedTag : "All";
 
   return (
-    <div className="w-full flex items-center justify-start sm:justify-center overflow-x-auto no-scrollbar py-1 mb-6 sm:mb-8 gap-2 sm:gap-2.5 px-0.5 scroll-smooth select-none">
+    <div className="flex items-center justify-start sm:justify-center overflow-x-auto no-scrollbar py-1 mb-5 sm:mb-8 gap-2 sm:gap-2.5 -mx-3.5 px-3.5 sm:mx-0 sm:px-0.5 scroll-smooth select-none">
       {displayTags.map((tag) => {
         const isSelected =
           currentSelectedTag.toLowerCase() === tag.toLowerCase();

@@ -2,7 +2,11 @@
 
 import React, { useState } from "react";
 import { Check, ContentCopyOutlined } from "@mui/icons-material";
-import { parseNoteContent, NoteContentSegment } from "@/lib/noteContent";
+import {
+  copyTableToClipboard,
+  parseNoteContent,
+  NoteContentSegment,
+} from "@/lib/noteContent";
 
 interface NoteContentRendererProps {
   content: string;
@@ -111,8 +115,178 @@ const CodeBlockView: React.FC<{
   );
 };
 
+const TableBlockView: React.FC<{
+  headers: string[];
+  rows: string[][];
+  isDark: boolean;
+  variant: "card" | "modal";
+}> = ({ headers, rows, isDark, variant }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const ok = await copyTableToClipboard(headers, rows);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }
+  };
+
+  if (variant === "card") {
+    return (
+      <div
+        className={`my-1.5 first:mt-0.5 last:mb-0 rounded-[12px] overflow-hidden border shadow-xs max-h-[140px] ${
+          isDark
+            ? "bg-black/25 border-white/15 text-white/95 dark:bg-black/40 dark:text-stone-100"
+            : "bg-white/60 border-stone-900/[0.09] text-stone-800 dark:bg-stone-900/[0.86] dark:border-black/15 dark:text-stone-100"
+        }`}
+      >
+        <div className="w-full overflow-hidden">
+          <table className="w-full border-collapse text-left text-[10.5px] leading-[1.35]">
+            <thead>
+              <tr
+                className={
+                  isDark
+                    ? "bg-white/[0.06] border-b border-white/10"
+                    : "bg-stone-900/[0.04] border-b border-stone-900/[0.08]"
+                }
+              >
+                {headers.map((header, idx) => (
+                  <th
+                    key={idx}
+                    className={`px-2 py-1 font-semibold truncate max-w-[110px] border-r last:border-r-0 ${
+                      isDark ? "border-white/10" : "border-stone-900/[0.08]"
+                    }`}
+                  >
+                    {header}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.slice(0, 4).map((row, rowIdx) => (
+                <tr
+                  key={rowIdx}
+                  className={`border-b last:border-b-0 ${
+                    isDark ? "border-white/10" : "border-stone-900/[0.07]"
+                  }`}
+                >
+                  {headers.map((_, colIdx) => (
+                    <td
+                      key={colIdx}
+                      className={`px-2 py-1 truncate max-w-[110px] border-r last:border-r-0 ${
+                        isDark ? "border-white/10" : "border-stone-900/[0.07]"
+                      }`}
+                    >
+                      {row[colIdx] ?? ""}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`my-2 rounded-xl overflow-hidden border ${
+        isDark
+          ? "bg-black/25 border-white/15 text-white/95 dark:bg-black/45 dark:text-stone-100"
+          : "bg-white/60 border-stone-900/[0.09] text-stone-800 dark:bg-stone-900/[0.88] dark:border-black/15 dark:text-stone-100"
+      }`}
+    >
+      <div
+        className={`flex items-center justify-between px-3 py-1.5 border-b select-none ${
+          isDark
+            ? "border-white/10 bg-white/[0.04] text-white/65 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-stone-400"
+            : "border-stone-900/[0.08] bg-stone-900/[0.035] text-stone-500 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-stone-400"
+        }`}
+      >
+        <span className="text-[10.5px] font-mono font-semibold uppercase tracking-wider">
+          Table · {rows.length + 1}×{headers.length}
+        </span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          onDoubleClick={(e) => e.stopPropagation()}
+          aria-label="Copy table"
+          className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+            copied
+              ? isDark
+                ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
+                : "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+              : isDark
+              ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
+              : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
+          }`}
+        >
+          {copied ? (
+            <>
+              <Check className="!text-[13px]" />
+              <span>Copied</span>
+            </>
+          ) : (
+            <>
+              <ContentCopyOutlined className="!text-[13px]" />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <div className="w-full overflow-x-auto">
+        <table className="w-full border-collapse text-left text-[12.5px] sm:text-[13px]">
+          <thead>
+            <tr
+              className={
+                isDark
+                  ? "bg-white/[0.05] border-b border-white/10"
+                  : "bg-stone-900/[0.04] border-b border-stone-900/[0.08]"
+              }
+            >
+              {headers.map((header, idx) => (
+                <th
+                  key={idx}
+                  className={`px-3 py-2 font-semibold border-r last:border-r-0 ${
+                    isDark ? "border-white/10" : "border-stone-900/[0.08]"
+                  }`}
+                >
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, rowIdx) => (
+              <tr
+                key={rowIdx}
+                className={`border-b last:border-b-0 ${
+                  isDark ? "border-white/10" : "border-stone-900/[0.07]"
+                }`}
+              >
+                {headers.map((_, colIdx) => (
+                  <td
+                    key={colIdx}
+                    className={`px-3 py-1.5 border-r last:border-r-0 ${
+                      isDark ? "border-white/10" : "border-stone-900/[0.07]"
+                    }`}
+                  >
+                    {row[colIdx] ?? ""}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
 const renderInlineSegment = (
-  segment: Exclude<NoteContentSegment, { type: "code-block" }>,
+  segment: Exclude<NoteContentSegment, { type: "code-block" | "table" }>,
   index: number,
   isDark: boolean,
   variant: "card" | "modal"
@@ -180,19 +354,31 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
 
   return (
     <div className={className}>
-      {segments.map((segment, index) =>
-        segment.type === "code-block" ? (
-          <CodeBlockView
-            key={index}
-            language={segment.language}
-            code={segment.code}
-            isDark={isDark}
-            variant={variant}
-          />
-        ) : (
-          renderInlineSegment(segment, index, isDark, variant)
-        )
-      )}
+      {segments.map((segment, index) => {
+        if (segment.type === "code-block") {
+          return (
+            <CodeBlockView
+              key={index}
+              language={segment.language}
+              code={segment.code}
+              isDark={isDark}
+              variant={variant}
+            />
+          );
+        }
+        if (segment.type === "table") {
+          return (
+            <TableBlockView
+              key={index}
+              headers={segment.headers}
+              rows={segment.rows}
+              isDark={isDark}
+              variant={variant}
+            />
+          );
+        }
+        return renderInlineSegment(segment, index, isDark, variant);
+      })}
     </div>
   );
 };

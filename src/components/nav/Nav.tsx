@@ -121,17 +121,15 @@ const Nav: React.FC = () => {
 
 
   return (
-    <nav className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 flex justify-between items-center">
-      <div className="flex items-center gap-5 sm:gap-6 min-w-0">
-        <span className="text-xl sm:text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100 select-none shrink-0">
-          mori
-        </span>
+    <nav className="w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 lg:px-8 py-3.5 sm:py-6 grid grid-cols-[1fr_auto_1fr] sm:flex items-center sm:justify-between gap-2">
+      <span className="justify-self-start inline-flex items-center h-9 text-xl sm:text-2xl font-bold leading-none tracking-tight text-stone-900 dark:text-stone-100 select-none shrink-0">
+        mori
+      </span>
 
-        {/* Notes & Tasks Switch */}
-        <SegmentedSwitch />
-      </div>
+      {/* Notes & Tasks Switch */}
+      <SegmentedSwitch className="justify-self-center sm:ml-6 sm:mr-auto" />
 
-      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+      <div className="justify-self-end flex items-center gap-2 sm:gap-2.5 shrink-0">
         {mounted && syncPill.phase !== "hidden" && (
           <span
             aria-live="polite"
