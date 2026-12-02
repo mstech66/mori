@@ -9,20 +9,29 @@ interface SegmentedSwitchProps {
   onTabChange?: (tab: ActiveTab) => void;
 }
 
+const TABS: { id: ActiveTab; label: string; path: string }[] = [
+  { id: "home", label: "Home", path: "/" },
+  { id: "tasks", label: "Tasks", path: "/tasks" },
+  { id: "board", label: "Board", path: "/board" },
+];
+
 const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
   className = "",
   onTabChange,
 }) => {
   const dispatch = useAppDispatch();
   const activeTab = useAppSelector((state) => state.view.activeTab);
+  const activeIndex = Math.max(
+    0,
+    TABS.findIndex((t) => t.id === activeTab)
+  );
 
-  const handleSelect = (tab: ActiveTab) => {
+  const handleSelect = (tab: ActiveTab, targetPath: string) => {
     if (tab === activeTab) return;
     dispatch(viewActions.setActiveTab(tab));
     onTabChange?.(tab);
 
     if (typeof window !== "undefined") {
-      const targetPath = tab === "tasks" ? "/tasks" : "/";
       if (window.location.pathname !== targetPath) {
         window.history.pushState({ tab }, "", targetPath);
       }
@@ -38,48 +47,35 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
       {/* Smooth sliding pill indicator */}
       <span
         aria-hidden="true"
-        className="absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-full bg-white dark:bg-stone-700 shadow-[0_1px_3px_rgba(0,0,0,0.1),0_1px_2px_rgba(0,0,0,0.06)] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform pointer-events-none"
+        className="absolute top-1 bottom-1 w-[calc((100%-8px)/3)] rounded-full bg-white dark:bg-stone-700 shadow-[0_1px_3px_rgba(0,0,0,0.1),0_1px_2px_rgba(0,0,0,0.06)] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform pointer-events-none"
         style={{
           left: "4px",
-          transform: activeTab === "notes" ? "translateX(0%)" : "translateX(100%)",
+          transform: `translateX(${activeIndex * 100}%)`,
         }}
       />
 
-      {/* Option 1: Notes (at front) */}
-      <button
-        type="button"
-        role="tab"
-        id="tab-notes"
-        aria-selected={activeTab === "notes"}
-        aria-controls="view-notes"
-        tabIndex={activeTab === "notes" ? 0 : -1}
-        onClick={() => handleSelect("notes")}
-        className={`relative z-10 flex-1 px-4 sm:px-6 py-1.5 min-w-[68px] sm:min-w-[76px] text-center text-xs sm:text-sm font-medium rounded-full cursor-pointer transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
-          activeTab === "notes"
-            ? "font-semibold text-stone-900 dark:text-stone-100"
-            : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
-        }`}
-      >
-        Notes
-      </button>
-
-      {/* Option 2: Tasks */}
-      <button
-        type="button"
-        role="tab"
-        id="tab-tasks"
-        aria-selected={activeTab === "tasks"}
-        aria-controls="view-tasks"
-        tabIndex={activeTab === "tasks" ? 0 : -1}
-        onClick={() => handleSelect("tasks")}
-        className={`relative z-10 flex-1 px-4 sm:px-6 py-1.5 min-w-[68px] sm:min-w-[76px] text-center text-xs sm:text-sm font-medium rounded-full cursor-pointer transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
-          activeTab === "tasks"
-            ? "font-semibold text-stone-900 dark:text-stone-100"
-            : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
-        }`}
-      >
-        Tasks
-      </button>
+      {TABS.map((tab) => {
+        const isSelected = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={`tab-${tab.id}`}
+            aria-selected={isSelected}
+            aria-controls={`view-${tab.id}`}
+            tabIndex={isSelected ? 0 : -1}
+            onClick={() => handleSelect(tab.id, tab.path)}
+            className={`relative z-10 flex-1 px-3.5 sm:px-5 py-1.5 min-w-[60px] sm:min-w-[70px] text-center text-xs sm:text-sm font-medium rounded-full cursor-pointer transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
+              isSelected
+                ? "font-semibold text-stone-900 dark:text-stone-100"
+                : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
+            }`}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
     </div>
   );
 };

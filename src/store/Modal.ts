@@ -12,6 +12,7 @@ export interface ModalData {
   date?: string;
   time?: string;
   tag?: string;
+  pinned?: boolean;
   createdAt?: number;
   updatedAt?: number;
 }

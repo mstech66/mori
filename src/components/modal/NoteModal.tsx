@@ -23,6 +23,10 @@ import {
   ZoomIn,
   AddPhotoAlternateOutlined,
   CollectionsOutlined,
+  PushPin,
+  PushPinOutlined,
+  OpenInFull,
+  CloseFullscreen,
 } from "@mui/icons-material";
 import { modalActions } from "@/store/Modal";
 import { noteActions, MAX_IMAGES_PER_NOTE, getNoteImages } from "@/store/Note";
@@ -53,20 +57,18 @@ import NoteBlockEditor, {
 } from "@/components/note/NoteBlockEditor";
 import { useMounted } from "@/lib/useMounted";
 
-// Unified palette available for both text and photo notes
+// Unified pastel sticker palette inspired by Minded
 export const NOTE_COLORS = [
-  "#fef08a", // soft yellow
-  "#dce8fd", // soft periwinkle blue
-  "#d8eccf", // soft mint green
-  "#ede6fc", // soft lavender
-  "#fde5d4", // soft peach
-  "#dbe9fe", // soft sky blue
-  "#b98a67", // camel tan
-  "#789c6c", // sage green
-  "#a6663c", // terracotta brown
-  "#dc9a46", // golden amber
-  "#7e8896", // slate gray
-  "#6299a3", // teal cyan
+  "#fbe89d", // butter yellow
+  "#cbe5fa", // sky blue
+  "#c4f99b", // lime mint
+  "#dec8fa", // soft lavender
+  "#fcbdf0", // bubblegum pink
+  "#ffd6ba", // warm apricot
+  "#b8f2e6", // aqua mint
+  "#f8c8dc", // rose blush
+  "#e2e8f0", // cloud gray
+  "#d4a373", // warm kraft
 ];
 
 // Helper to determine if a hex color is dark, for adaptive high-contrast styling
@@ -124,6 +126,7 @@ const NoteModal: React.FC = () => {
   const [type, setType] = useState<"text" | "photo">("text");
   const [images, setImages] = useState<string[]>([]);
   const [tag, setTag] = useState<string>("");
+  const [pinned, setPinned] = useState<boolean>(false);
   const [noteDate, setNoteDate] = useState<string>("");
   const [noteTime, setNoteTime] = useState<string>("");
   const [isDragging, setIsDragging] = useState(false);
@@ -131,6 +134,7 @@ const NoteModal: React.FC = () => {
   const [urlInputValue, setUrlInputValue] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isColorExpanded, setIsColorExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [fullscreenIndex, setFullscreenIndex] = useState(0);
   const [imageWarning, setImageWarning] = useState<string>("");
@@ -161,11 +165,13 @@ const NoteModal: React.FC = () => {
     setColor(data.color || NOTE_COLORS[0]);
     setImages(loadedImages);
     setTag(data.tag || "");
+    setPinned(Boolean(data.pinned));
     setIsDragging(false);
     setShowUrlInput(false);
     setUrlInputValue("");
     setConfirmDelete(false);
     setIsColorExpanded(false);
+    setIsExpanded(false);
     setFullscreenOpen(false);
     setFullscreenIndex(0);
     setImageWarning("");
@@ -394,6 +400,7 @@ const NoteModal: React.FC = () => {
           date: finalDate,
           time: finalTime,
           tag: finalTag,
+          pinned,
           createdAt: Date.now(),
         })
       );
@@ -417,7 +424,8 @@ const NoteModal: React.FC = () => {
           color !== (data.color || NOTE_COLORS[0]) ||
           type !== initialType ||
           imagesChanged ||
-          finalTag !== initialTag;
+          finalTag !== initialTag ||
+          pinned !== Boolean(data.pinned);
 
         if (hasChanged) {
           dispatch(
@@ -433,6 +441,7 @@ const NoteModal: React.FC = () => {
               date: finalDate,
               time: finalTime,
               tag: finalTag,
+              pinned,
               createdAt: data.createdAt,
               updatedAt: Date.now(),
             })
@@ -473,14 +482,28 @@ const NoteModal: React.FC = () => {
       open={open}
       onClose={saveNoteHandler}
       scroll="paper"
+      maxWidth={false}
       TransitionComponent={DialogTransition}
       PaperProps={{
         style: {
           backgroundColor: color,
-          transition: "background-color 0.25s ease-in-out",
+          width: isExpanded
+            ? "calc(100vw - clamp(1.5rem, 4vw, 5rem))"
+            : "min(680px, calc(100vw - 2rem))",
+          maxWidth: "100vw",
+          height: isExpanded
+            ? "calc(100vh - clamp(1.5rem, 4vh, 4rem))"
+            : "min(650px, calc(100vh - 2.5rem))",
+          maxHeight: "calc(100vh - 1.5rem)",
+          margin: 0,
+          transition:
+            "background-color 0.25s ease-in-out, width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1)",
         },
-        className:
-          "!rounded-[28px] overflow-hidden shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35)] !max-w-[620px] !w-full !m-4 border border-black/10 dark:border-white/10 relative transition-all duration-300",
+        className: `overflow-hidden border border-black/10 dark:border-white/10 relative ${
+          isExpanded
+            ? "!rounded-[24px] shadow-[0_32px_80px_-16px_rgba(0,0,0,0.42)]"
+            : "!rounded-[28px] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35)]"
+        }`,
       }}
     >
       <div
@@ -488,7 +511,7 @@ const NoteModal: React.FC = () => {
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className="relative flex flex-col min-h-[460px]"
+        className="relative flex flex-col h-full min-h-0"
       >
         {/* Hidden file input for multiple image browsing */}
         <input
@@ -562,12 +585,59 @@ const NoteModal: React.FC = () => {
             </button>
           </div>
 
-          {/* Right Pill: Color pill with clean circle and chevron */}
-          <div
-            className="relative flex items-center"
-            onMouseEnter={() => setIsColorExpanded(true)}
-            onMouseLeave={() => setIsColorExpanded(false)}
-          >
+          {/* Right Pill: Expand, Pin toggle & Color pill */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsExpanded((prev) => !prev)}
+              aria-label={isExpanded ? "Collapse note view" : "Expand note view"}
+              title={isExpanded ? "Compact view" : "Expand view"}
+              className={`h-[34px] w-[34px] rounded-full backdrop-blur-md flex items-center justify-center border transition-all duration-200 active:scale-90 select-none cursor-pointer ${
+                isDark
+                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
+                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+              }`}
+            >
+              <span
+                className={`inline-flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  isExpanded ? "rotate-180 scale-95" : "rotate-0 scale-100"
+                }`}
+              >
+                {isExpanded ? (
+                  <CloseFullscreen className="!text-[16px]" />
+                ) : (
+                  <OpenInFull className="!text-[15px]" />
+                )}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPinned((prev) => !prev)}
+              aria-label={pinned ? "Unpin note" : "Pin note"}
+              title={pinned ? "Pinned to Home" : "Pin to Home"}
+              className={`h-[34px] w-[34px] rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+                pinned
+                  ? isDark
+                    ? "bg-white text-stone-900 border-white shadow-sm"
+                    : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                  : isDark
+                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
+                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+              }`}
+            >
+              {pinned ? (
+                <PushPin className="!text-[16px]" />
+              ) : (
+                <PushPinOutlined className="!text-[16px]" />
+              )}
+            </button>
+
+            <div
+              className="relative flex items-center"
+              onMouseEnter={() => setIsColorExpanded(true)}
+              onMouseLeave={() => setIsColorExpanded(false)}
+            >
             <button
               type="button"
               onClick={() => setIsColorExpanded(!isColorExpanded)}
@@ -638,11 +708,16 @@ const NoteModal: React.FC = () => {
                 </div>
               </div>
             </div>
+            </div>
           </div>
         </div>
 
         {/* Main Content Area */}
-        <DialogContent className="!px-6 !py-3 flex-1 flex flex-col space-y-3 !bg-transparent">
+        <DialogContent
+          className={`flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col space-y-3 !bg-transparent w-full transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isExpanded ? "!px-6 sm:!px-8 !py-4" : "!px-6 !py-3"
+          }`}
+        >
           {/* Photo Section with smooth height, opacity and slide animation */}
           <div
             className={`transition-all duration-300 ease-in-out overflow-hidden ${
@@ -1015,7 +1090,7 @@ const NoteModal: React.FC = () => {
                   handleNextInput();
                 }
               }}
-              placeholder={type === "photo" ? "Photo Title..." : "Title..."}
+              placeholder={type === "photo" ? "Photo Title" : "Title"}
               autoFocus={!isUpdating && type === "text"}
               className={`!w-full !text-2xl sm:!text-[26px] !font-bold !tracking-tight ${
                 isDark
@@ -1075,7 +1150,7 @@ const NoteModal: React.FC = () => {
           </div>
 
           {/* Description & Content Block Editor */}
-          <div className="flex-1 min-h-[140px]">
+          <div className="flex-1 min-h-[140px] pb-6">
             <NoteBlockEditor
               ref={blockEditorRef}
               blocks={blocks}
@@ -1083,14 +1158,19 @@ const NoteModal: React.FC = () => {
               isDark={isDark}
               placeholder={
                 type === "photo"
-                  ? "Write a description or details for this photo..."
-                  : "Take a note, or type \\ for a code block..."
+                  ? "Write a description or details for this photo"
+                  : "Take a note, or type \\ for a code block"
               }
             />
           </div>
+        </DialogContent>
 
-          {/* Tag Line */}
-          <div className="pt-2 w-full">
+        {/* Tag Line */}
+        <div
+          className={`w-full pt-4 pb-2 transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isExpanded ? "px-6 sm:px-8" : "px-6"
+          }`}
+        >
             <div
               className={`min-h-[36px] py-1.5 w-full flex items-center gap-2 px-3.5 rounded-2xl backdrop-blur-md border transition-all ${
                 isDark
@@ -1147,7 +1227,6 @@ const NoteModal: React.FC = () => {
               onOpenSettings={() => setGeminiSettingsOpen(true)}
             />
           </div>
-        </DialogContent>
 
         {/* Modal Bottom Actions */}
         <div className="px-6 pb-5 pt-2 flex items-center justify-between w-full">

@@ -12,6 +12,7 @@ export interface NoteItem {
   date?: string;
   time?: string;
   tag?: string;
+  pinned?: boolean;
   createdAt?: number;
   updatedAt?: number;
 }
@@ -100,6 +101,12 @@ const noteSlice = createSlice({
     deleteNote(state, action: PayloadAction<{ id: string | number }>) {
       const id = action.payload.id;
       state.notes = state.notes.filter((note) => note.id !== id);
+    },
+    togglePinNote(state, action: PayloadAction<{ id: string | number }>) {
+      const note = state.notes.find((n) => n.id === action.payload.id);
+      if (note) {
+        note.pinned = !note.pinned;
+      }
     },
     setSelectedTag(state, action: PayloadAction<string>) {
       state.selectedTag = action.payload;

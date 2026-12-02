@@ -79,7 +79,7 @@ const NotesList: React.FC = () => {
         data: {
           title: null,
           content: null,
-          color: "#fef08a",
+          color: "#fbe89d",
           type: "text",
           tag: defaultTag,
         },
@@ -94,12 +94,14 @@ const NotesList: React.FC = () => {
 
   const filteredNotes = useMemo(() => {
     const q = isSearchFilterActive ? searchQuery.trim().toLowerCase() : "";
-    return notes.filter((note) => {
-      if (!noteHasTag(note.tag, selectedTag)) return false;
-      if (!q) return true;
-      const haystack = `${note.title || ""} ${note.content || ""} ${note.tag || ""}`.toLowerCase();
-      return haystack.includes(q);
-    });
+    return notes
+      .filter((note) => {
+        if (!noteHasTag(note.tag, selectedTag)) return false;
+        if (!q) return true;
+        const haystack = `${note.title || ""} ${note.content || ""} ${note.tag || ""}`.toLowerCase();
+        return haystack.includes(q);
+      })
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   }, [notes, selectedTag, searchQuery, isSearchFilterActive]);
 
   const showEmptyState =
@@ -235,6 +237,7 @@ const NotesList: React.FC = () => {
                       date={note.date}
                       time={note.time}
                       tag={note.tag}
+                      pinned={note.pinned}
                       createdAt={note.createdAt}
                       updatedAt={note.updatedAt}
                     />

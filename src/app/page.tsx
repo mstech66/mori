@@ -1,5 +1,5 @@
 import HomeView from "@/components/home/HomeView";
 
 export default function HomePage() {
-  return <HomeView initialTab="notes" />;
+  return <HomeView initialTab="home" />;
 }

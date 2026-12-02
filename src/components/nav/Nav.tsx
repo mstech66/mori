@@ -1,17 +1,9 @@
 "use client";
 
-import React, { useSyncExternalStore, useState } from "react";
-import { IconButton, Menu, MenuItem } from "@mui/material";
-import {
-  DarkModeOutlined,
-  LightModeOutlined,
-  ContrastOutlined,
-  Check,
-  PersonOutline,
-} from "@mui/icons-material";
-import { themeActions, ThemeMode } from "@/store/Theme";
-import { useAppDispatch, useAppSelector } from "@/store/Index";
+import React, { useSyncExternalStore, useState, useEffect, useRef } from "react";
+import { PersonOutline } from "@mui/icons-material";
 import { useSession } from "@/lib/auth-client";
+import { MORI_SYNC_STATUS_EVENT, SyncStatus } from "@/lib/syncEngine";
 import AuthModal from "@/components/auth/AuthModal";
 import ProfileModal from "@/components/auth/ProfileModal";
 import SegmentedSwitch from "./SegmentedSwitch";
@@ -19,32 +11,114 @@ import SegmentedSwitch from "./SegmentedSwitch";
 const emptySubscribe = () => () => {};
 
 const Nav: React.FC = () => {
-  const dispatch = useAppDispatch();
-  const { mode, isDarkMode } = useAppSelector((state) => state.theme);
   const mounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
     () => false
   );
 
-  const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const { data: session } = useSession();
-  const openMenu = Boolean(anchorEl);
+  const { data: session, isPending: sessionPending } = useSession();
 
-  const handleClick = (event: React.MouseEvent<HTMLElement>) => {
-    setAnchorEl(event.currentTarget);
+  const [syncPill, setSyncPill] = useState<{
+    phase: "hidden" | "entering" | "open" | "closing";
+    label: string;
+    tone: "syncing" | "synced" | "local" | "error";
+  }>({ phase: "hidden", label: "", tone: "local" });
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unmountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const initialShownRef = useRef(false);
+
+  const openPill = (
+    label: string,
+    tone: "syncing" | "synced" | "local" | "error",
+    autoCloseMs?: number
+  ) => {
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    if (unmountTimerRef.current) clearTimeout(unmountTimerRef.current);
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+
+    setSyncPill((prev) => {
+      if (prev.phase === "open") {
+        return { phase: "open", label, tone };
+      }
+      return { phase: "entering", label, tone };
+    });
+
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = requestAnimationFrame(() => {
+        setSyncPill((prev) =>
+          prev.phase === "hidden" ? prev : { ...prev, phase: "open" }
+        );
+      });
+    });
+
+    if (autoCloseMs !== undefined) {
+      hideTimerRef.current = setTimeout(() => {
+        setSyncPill((prev) =>
+          prev.phase === "hidden" ? prev : { ...prev, phase: "closing" }
+        );
+        unmountTimerRef.current = setTimeout(() => {
+          setSyncPill((prev) => ({ ...prev, phase: "hidden" }));
+        }, 360);
+      }, autoCloseMs);
+    }
   };
 
-  const handleClose = () => {
-    setAnchorEl(null);
-  };
+  useEffect(() => {
+    const handleSyncStatus = (e: Event) => {
+      const status = (e as CustomEvent<{ status: SyncStatus }>).detail?.status;
+      if (!status || status === "idle") {
+        if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+        if (unmountTimerRef.current) clearTimeout(unmountTimerRef.current);
+        setSyncPill((prev) =>
+          prev.phase === "hidden" ? prev : { ...prev, phase: "closing" }
+        );
+        unmountTimerRef.current = setTimeout(() => {
+          setSyncPill((prev) => ({ ...prev, phase: "hidden" }));
+        }, 360);
+        return;
+      }
 
-  const handleSelectMode = (newMode: ThemeMode) => {
-    dispatch(themeActions.setThemeMode(newMode));
-    handleClose();
-  };
+      if (status === "syncing") {
+        initialShownRef.current = true;
+        openPill("Syncing", "syncing");
+      } else if (status === "synced") {
+        initialShownRef.current = true;
+        openPill("Synced", "synced", 1800);
+      } else if (status === "error") {
+        initialShownRef.current = true;
+        openPill("Sync failed", "error", 3000);
+      }
+    };
+
+    window.addEventListener(MORI_SYNC_STATUS_EVENT, handleSyncStatus);
+    return () => {
+      window.removeEventListener(MORI_SYNC_STATUS_EVENT, handleSyncStatus);
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      if (unmountTimerRef.current) clearTimeout(unmountTimerRef.current);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  // Show a brief initial pill on load for guest mode (or if already signed in before event)
+  useEffect(() => {
+    if (!mounted || sessionPending || initialShownRef.current) return;
+    initialShownRef.current = true;
+
+    const timer = setTimeout(() => {
+      if (session?.user) {
+        openPill("Synced", "synced", 1800);
+      } else {
+        openPill("Local", "local", 1800);
+      }
+    }, 80);
+
+    return () => clearTimeout(timer);
+  }, [mounted, sessionPending, session?.user]);
+
 
   return (
     <nav className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 flex justify-between items-center">
@@ -58,45 +132,66 @@ const Nav: React.FC = () => {
       </div>
 
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-        {mounted && (
+        {mounted && syncPill.phase !== "hidden" && (
           <span
+            aria-live="polite"
             title={
-              session?.user
-                ? "Signed in — cloud sync ready"
-                : "Guest mode — saved locally in IndexedDB"
+              syncPill.tone === "local"
+                ? "Guest mode — saved locally in IndexedDB"
+                : syncPill.tone === "syncing"
+                ? "Syncing notes and tasks..."
+                : syncPill.tone === "error"
+                ? "Cloud sync failed — changes saved locally"
+                : "All notes and tasks synced"
             }
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-stone-200/80 dark:border-stone-800 bg-stone-100/70 dark:bg-stone-900/70 px-2.5 py-1 text-[11px] font-medium text-stone-600 dark:text-stone-300 select-none"
+            className={`hidden sm:inline-flex items-center rounded-full border text-[11px] font-medium select-none overflow-hidden whitespace-nowrap transition-[max-width,padding,opacity,transform,border-color] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] origin-right ${
+              syncPill.phase === "open"
+                ? "max-w-[140px] px-2.5 py-1 gap-1.5 opacity-100 scale-100 border-stone-200/80 dark:border-stone-800 bg-stone-100/80 dark:bg-stone-900/80 text-stone-600 dark:text-stone-300"
+                : "max-w-0 px-0 py-1 gap-0 opacity-0 scale-75 border-transparent bg-stone-100/80 dark:bg-stone-900/80 text-stone-600 dark:text-stone-300 pointer-events-none"
+            }`}
           >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                session?.user
-                  ? "bg-emerald-500"
-                  : "bg-stone-400 dark:bg-stone-500"
-              }`}
-            />
-            {session?.user ? "Synced" : "Local"}
+            <span className="relative flex h-2 w-2 shrink-0 items-center justify-center">
+              {syncPill.tone === "syncing" && (
+                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping" />
+              )}
+              <span
+                className={`relative inline-flex h-1.5 w-1.5 rounded-full transition-colors duration-200 ${
+                  syncPill.tone === "synced" || syncPill.tone === "syncing"
+                    ? "bg-emerald-500"
+                    : syncPill.tone === "error"
+                    ? "bg-red-500"
+                    : "bg-stone-400 dark:bg-stone-500"
+                }`}
+              />
+            </span>
+            {syncPill.tone === "syncing" || syncPill.tone === "synced" ? (
+              <span className="inline-grid items-center overflow-hidden">
+                <span
+                  aria-hidden={syncPill.tone !== "syncing"}
+                  className={`col-start-1 row-start-1 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    syncPill.tone === "syncing"
+                      ? "opacity-100 translate-y-0 blur-0"
+                      : "opacity-0 -translate-y-2 blur-[1px] pointer-events-none"
+                  }`}
+                >
+                  Syncing
+                </span>
+                <span
+                  aria-hidden={syncPill.tone !== "synced"}
+                  className={`col-start-1 row-start-1 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    syncPill.tone === "synced"
+                      ? "opacity-100 translate-y-0 blur-0"
+                      : "opacity-0 translate-y-2 blur-[1px] pointer-events-none"
+                  }`}
+                >
+                  Synced
+                </span>
+              </span>
+            ) : (
+              <span>{syncPill.label}</span>
+            )}
           </span>
         )}
-
-        <IconButton
-          id="switchBtn"
-          onClick={handleClick}
-          aria-label="Theme settings"
-          aria-controls={openMenu ? "theme-menu" : undefined}
-          aria-haspopup="true"
-          aria-expanded={openMenu ? "true" : undefined}
-          className="!text-stone-700 dark:!text-stone-200 hover:!bg-stone-200/50 dark:hover:!bg-stone-800 transition-colors"
-        >
-          {!mounted ? (
-            <ContrastOutlined className="text-stone-700 dark:text-stone-200 !text-[22px]" />
-          ) : mode === "system" ? (
-            <ContrastOutlined className="text-stone-700 dark:text-stone-200 !text-[22px]" />
-          ) : isDarkMode ? (
-            <DarkModeOutlined className="text-stone-200 !text-[22px]" />
-          ) : (
-            <LightModeOutlined className="text-stone-800 !text-[22px]" />
-          )}
-        </IconButton>
 
         {mounted &&
           (session?.user ? (
@@ -104,7 +199,7 @@ const Nav: React.FC = () => {
               type="button"
               onClick={() => setProfileOpen(true)}
               aria-label="Open user profile"
-              className="w-9 h-9 rounded-full overflow-hidden border border-stone-200 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 flex items-center justify-center text-xs font-bold text-stone-700 dark:text-stone-200 hover:ring-2 hover:ring-stone-300 dark:hover:ring-stone-600 transition-all"
+              className="w-9 h-9 rounded-full overflow-hidden border border-stone-200 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 flex items-center justify-center text-xs font-bold text-stone-700 dark:text-stone-200 hover:ring-2 hover:ring-stone-300 dark:hover:ring-stone-600 transition-all cursor-pointer"
             >
               {session.user.image ? (
                 <img
@@ -120,82 +215,13 @@ const Nav: React.FC = () => {
             <button
               type="button"
               onClick={() => setAuthOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 dark:border-stone-700 bg-white/80 dark:bg-stone-900/80 hover:bg-stone-100 dark:hover:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 dark:border-stone-700 bg-white/80 dark:bg-stone-900/80 hover:bg-stone-100 dark:hover:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors cursor-pointer"
             >
               <PersonOutline className="!text-[16px]" />
               <span>Sign in</span>
             </button>
           ))}
       </div>
-
-        <Menu
-          id="theme-menu"
-          anchorEl={anchorEl}
-          open={openMenu}
-          onClose={handleClose}
-          onClick={handleClose}
-          transformOrigin={{ horizontal: "right", vertical: "top" }}
-          anchorOrigin={{ horizontal: "right", vertical: "bottom" }}
-          PaperProps={{
-            elevation: 0,
-            className:
-              "!rounded-2xl !mt-2 !min-w-[170px] !p-1.5 border border-stone-200/80 dark:border-stone-800 bg-white/95 dark:bg-stone-900/95 !backdrop-blur-xl shadow-xl dark:shadow-2xl dark:shadow-black/50 overflow-hidden",
-          }}
-          MenuListProps={{
-            className: "!py-0 flex flex-col gap-0.5",
-          }}
-        >
-          <MenuItem
-            onClick={() => handleSelectMode("light")}
-            className={`!rounded-xl !px-3 !py-2 !text-[13px] !font-medium flex items-center justify-between transition-colors ${
-              mode === "light"
-                ? "!bg-stone-100 dark:!bg-stone-800 !text-stone-900 dark:!text-stone-100 font-semibold"
-                : "!text-stone-700 dark:!text-stone-300 hover:!bg-stone-100/70 dark:hover:!bg-stone-800/70"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <LightModeOutlined className="!text-[18px] text-amber-500" />
-              <span>Light</span>
-            </div>
-            {mode === "light" && (
-              <Check className="!text-[16px] text-stone-900 dark:text-stone-100 ml-2" />
-            )}
-          </MenuItem>
-
-          <MenuItem
-            onClick={() => handleSelectMode("dark")}
-            className={`!rounded-xl !px-3 !py-2 !text-[13px] !font-medium flex items-center justify-between transition-colors ${
-              mode === "dark"
-                ? "!bg-stone-100 dark:!bg-stone-800 !text-stone-900 dark:!text-stone-100 font-semibold"
-                : "!text-stone-700 dark:!text-stone-300 hover:!bg-stone-100/70 dark:hover:!bg-stone-800/70"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <DarkModeOutlined className="!text-[18px] text-indigo-400" />
-              <span>Dark</span>
-            </div>
-            {mode === "dark" && (
-              <Check className="!text-[16px] text-stone-900 dark:text-stone-100 ml-2" />
-            )}
-          </MenuItem>
-
-          <MenuItem
-            onClick={() => handleSelectMode("system")}
-            className={`!rounded-xl !px-3 !py-2 !text-[13px] !font-medium flex items-center justify-between transition-colors ${
-              mode === "system"
-                ? "!bg-stone-100 dark:!bg-stone-800 !text-stone-900 dark:!text-stone-100 font-semibold"
-                : "!text-stone-700 dark:!text-stone-300 hover:!bg-stone-100/70 dark:hover:!bg-stone-800/70"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <ContrastOutlined className="!text-[18px] text-stone-600 dark:text-stone-300" />
-              <span>System</span>
-            </div>
-            {mode === "system" && (
-              <Check className="!text-[16px] text-stone-900 dark:text-stone-100 ml-2" />
-            )}
-          </MenuItem>
-        </Menu>
 
         <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
         {session?.user && (

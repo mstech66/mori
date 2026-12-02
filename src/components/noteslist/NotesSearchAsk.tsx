@@ -292,7 +292,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
           id: matched.id,
           title: matched.title,
           content: matched.content,
-          color: matched.color || (matched.type === "photo" ? "#a6663c" : "#fef08a"),
+          color: matched.color || (matched.type === "photo" ? "#d4a373" : "#fbe89d"),
           type: matched.type || "text",
           photoHeight: matched.photoHeight,
           imageUrl: matched.imageUrl,

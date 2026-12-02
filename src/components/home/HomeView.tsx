@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect } from "react";
 import Nav from "@/components/nav/Nav";
+import HomeDashboard from "@/components/home/HomeDashboard";
 import NotesList from "@/components/noteslist/NotesList";
 import TasksView from "@/components/tasks/TasksView";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
@@ -18,6 +19,18 @@ interface HomeViewProps {
   initialTab?: ActiveTab;
 }
 
+function getTabFromPathname(pathname: string): ActiveTab {
+  if (pathname.startsWith("/tasks")) return "tasks";
+  if (pathname.startsWith("/board") || pathname.startsWith("/notes")) return "board";
+  return "home";
+}
+
+function getPathForTab(tab: ActiveTab): string {
+  if (tab === "tasks") return "/tasks";
+  if (tab === "board") return "/board";
+  return "/";
+}
+
 const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
   const dispatch = useAppDispatch();
   const activeTab = useAppSelector((state) => state.view.activeTab);
@@ -29,7 +42,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
       if (tab === activeTab) return;
       dispatch(viewActions.setActiveTab(tab));
       if (typeof window !== "undefined") {
-        const targetPath = tab === "tasks" ? "/tasks" : "/";
+        const targetPath = getPathForTab(tab);
         if (window.location.pathname !== targetPath) {
           window.history.pushState({ tab }, "", targetPath);
         }
@@ -46,8 +59,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
     }
 
     if (typeof window !== "undefined") {
-      const isTasks = window.location.pathname.startsWith("/tasks");
-      dispatch(viewActions.setActiveTab(isTasks ? "tasks" : "notes"));
+      dispatch(viewActions.setActiveTab(getTabFromPathname(window.location.pathname)));
     }
   }, [dispatch, initialTab]);
 
@@ -55,8 +67,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
   useEffect(() => {
     const handlePopState = () => {
       if (typeof window !== "undefined") {
-        const isTasks = window.location.pathname.startsWith("/tasks");
-        dispatch(viewActions.setActiveTab(isTasks ? "tasks" : "notes"));
+        dispatch(viewActions.setActiveTab(getTabFromPathname(window.location.pathname)));
       }
     };
 
@@ -75,7 +86,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
 
       if (hasPrimaryModifier && !e.altKey && !e.shiftKey && key === "k") {
         e.preventDefault();
-        switchTab("notes");
+        switchTab("board");
         window.dispatchEvent(new CustomEvent(MORI_FOCUS_NOTES_SEARCH_EVENT));
         return;
       }
@@ -85,7 +96,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
 
       if (e.key === "/") {
         e.preventDefault();
-        switchTab("notes");
+        switchTab("board");
         window.dispatchEvent(new CustomEvent(MORI_FOCUS_NOTES_SEARCH_EVENT));
         return;
       }
@@ -94,7 +105,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
 
       if (key === "n") {
         e.preventDefault();
-        switchTab("notes");
+        switchTab("board");
         const defaultTag =
           selectedTag && selectedTag.toLowerCase() !== "all"
             ? `#${selectedTag.toLowerCase()}`
@@ -104,7 +115,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
             data: {
               title: null,
               content: null,
-              color: "#fef08a",
+              color: "#fbe89d",
               type: "text",
               tag: defaultTag,
             },
@@ -128,18 +139,15 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
     <main className="min-h-screen flex flex-col w-full">
       <Nav />
       <div className="relative flex-1 w-full">
-        {/* Notes view panel */}
+        {/* Home view panel */}
         <div
-          id="view-notes"
-          role="tabpanel"
-          aria-labelledby="tab-notes"
           className={`transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-            activeTab === "notes"
+            activeTab === "home"
               ? "opacity-100 translate-y-0 visible"
               : "opacity-0 -translate-y-2 pointer-events-none absolute inset-x-0 top-0 invisible"
           }`}
         >
-          <NotesList />
+          <HomeDashboard onNavigateTab={switchTab} />
         </div>
 
         {/* Tasks view panel */}
@@ -151,6 +159,20 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
           }`}
         >
           <TasksView />
+        </div>
+
+        {/* Board (Notes) view panel */}
+        <div
+          id="view-board"
+          role="tabpanel"
+          aria-labelledby="tab-board"
+          className={`transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+            activeTab === "board"
+              ? "opacity-100 translate-y-0 visible"
+              : "opacity-0 translate-y-2 pointer-events-none absolute inset-x-0 top-0 invisible"
+          }`}
+        >
+          <NotesList />
         </div>
       </div>
     </main>

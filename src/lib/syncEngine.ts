@@ -25,6 +25,19 @@ interface RemoteTask extends TaskItem {
   syncCursor?: number;
 }
 
+export type SyncStatus = "idle" | "syncing" | "synced" | "error";
+export const MORI_SYNC_STATUS_EVENT = "mori:sync-status";
+
+function emitSyncStatus(status: SyncStatus) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent<{ status: SyncStatus }>(MORI_SYNC_STATUS_EVENT, {
+        detail: { status },
+      })
+    );
+  }
+}
+
 let activeUserId: string | null = null;
 let isApplyingRemote = false;
 let lastSyncedNotes: NoteItem[] | null = null;
@@ -397,16 +410,29 @@ function flushPendingPush() {
   const currentNotes = state.notes.notes;
   const currentTasks = state.tasks.tasks;
 
+  const pushes: Promise<void>[] = [];
+
   if (lastSyncedNotes && currentNotes !== lastSyncedNotes) {
     const prev = lastSyncedNotes;
     lastSyncedNotes = currentNotes;
-    void pushNoteChanges(userId, prev, currentNotes);
+    pushes.push(pushNoteChanges(userId, prev, currentNotes));
   }
 
   if (lastSyncedTasks && currentTasks !== lastSyncedTasks) {
     const prev = lastSyncedTasks;
     lastSyncedTasks = currentTasks;
-    void pushTaskChanges(prev, currentTasks);
+    pushes.push(pushTaskChanges(prev, currentTasks));
+  }
+
+  if (pushes.length > 0) {
+    emitSyncStatus("syncing");
+    void Promise.all(pushes)
+      .then(() => {
+        if (activeUserId === userId) emitSyncStatus("synced");
+      })
+      .catch(() => {
+        if (activeUserId === userId) emitSyncStatus("error");
+      });
   }
 }
 
@@ -421,6 +447,7 @@ export async function startCloudSync(userId: string): Promise<void> {
   await hydrationPromise;
   if (activeUserId !== userId) return;
 
+  emitSyncStatus("syncing");
   try {
     // 1. Merge any local guest notes and local tasks into Neon
     const [localGuestNotes, state] = await Promise.all([
@@ -438,10 +465,12 @@ export async function startCloudSync(userId: string): Promise<void> {
 
     // 2. Pull authoritative cloud state and reconcile with Redux
     await pullAndReconcile(userId);
+    if (activeUserId === userId) emitSyncStatus("synced");
   } catch (err) {
     console.warn("[Mori Sync] Initial sync failed:", err);
     lastSyncedNotes = store.getState().notes.notes;
     lastSyncedTasks = store.getState().tasks.tasks;
+    if (activeUserId === userId) emitSyncStatus("error");
   }
 
   if (activeUserId !== userId) return;
@@ -465,9 +494,15 @@ export async function startCloudSync(userId: string): Promise<void> {
   // 4. Re-sync when window regains focus
   focusHandler = () => {
     if (activeUserId === userId) {
-      void pullAndReconcile(userId).catch((err) => {
-        console.warn("[Mori Sync] Focus pull failed:", err);
-      });
+      emitSyncStatus("syncing");
+      void pullAndReconcile(userId)
+        .then(() => {
+          if (activeUserId === userId) emitSyncStatus("synced");
+        })
+        .catch((err) => {
+          console.warn("[Mori Sync] Focus pull failed:", err);
+          if (activeUserId === userId) emitSyncStatus("error");
+        });
     }
   };
   window.addEventListener("focus", focusHandler);
@@ -480,6 +515,7 @@ export function stopCloudSync(): void {
   activeUserId = null;
   lastSyncedNotes = null;
   lastSyncedTasks = null;
+  emitSyncStatus("idle");
   if (pushTimer !== null) {
     clearTimeout(pushTimer);
     pushTimer = null;

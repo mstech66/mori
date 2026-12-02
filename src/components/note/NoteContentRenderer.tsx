@@ -34,22 +34,24 @@ const CodeBlockView: React.FC<{
     const trimmedCode = code.replace(/\n+$/, "");
     return (
       <div
-        className={`my-1.5 rounded-[10px] px-2.5 py-2 font-mono text-[10.5px] leading-[1.45] overflow-hidden border ${
+        className={`my-1.5 first:mt-0.5 last:mb-0 rounded-[12px] overflow-hidden border shadow-xs ${
           isDark
-            ? "bg-black/25 border-white/10 text-white/90"
-            : "bg-stone-900/[0.055] border-stone-900/[0.08] text-stone-800"
+            ? "bg-black/25 border-white/15 text-white/95 dark:bg-black/40 dark:text-stone-100"
+            : "bg-white/60 border-stone-900/[0.09] text-stone-800 dark:bg-stone-900/[0.86] dark:border-black/15 dark:text-stone-100"
         }`}
       >
         {language && (
           <div
-            className={`text-[9px] font-semibold uppercase tracking-wider mb-1 select-none ${
-              isDark ? "text-white/50" : "text-stone-500"
+            className={`px-2.5 py-1 border-b text-[9.5px] font-mono font-medium uppercase tracking-wider select-none ${
+              isDark
+                ? "border-white/10 bg-white/[0.05] text-white/65 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-stone-400"
+                : "border-stone-900/[0.07] bg-stone-900/[0.035] text-stone-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-stone-400"
             }`}
           >
             {language}
           </div>
         )}
-        <pre className="m-0 max-h-[120px] overflow-hidden whitespace-pre [tab-size:2] font-mono [mask-image:linear-gradient(to_right,black_84%,transparent_100%)]">
+        <pre className="m-0 px-3 py-2.5 max-h-[140px] overflow-hidden whitespace-pre-wrap [overflow-wrap:anywhere] [tab-size:2] font-mono text-[11px] leading-[1.5]">
           <code>{trimmedCode}</code>
         </pre>
       </div>
@@ -60,15 +62,15 @@ const CodeBlockView: React.FC<{
     <div
       className={`my-2 rounded-xl overflow-hidden border ${
         isDark
-          ? "bg-black/30 border-white/15 text-white/95"
-          : "bg-stone-900/[0.06] border-black/10 text-stone-900"
+          ? "bg-black/25 border-white/15 text-white/95 dark:bg-black/45 dark:text-stone-100"
+          : "bg-white/60 border-stone-900/[0.09] text-stone-800 dark:bg-stone-900/[0.88] dark:border-black/15 dark:text-stone-100"
       }`}
     >
       <div
         className={`flex items-center justify-between px-3 py-1.5 border-b select-none ${
           isDark
-            ? "bg-white/[0.04] border-white/10 text-white/60"
-            : "bg-black/[0.03] border-black/[0.07] text-stone-500"
+            ? "border-white/10 bg-white/[0.04] text-white/65 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-stone-400"
+            : "border-stone-900/[0.08] bg-stone-900/[0.035] text-stone-500 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-stone-400"
         }`}
       >
         <span className="text-[10.5px] font-mono font-semibold uppercase tracking-wider">
@@ -82,11 +84,11 @@ const CodeBlockView: React.FC<{
           className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
             copied
               ? isDark
-                ? "bg-emerald-500/20 text-emerald-200"
-                : "bg-emerald-600/15 text-emerald-800"
+                ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
+                : "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
               : isDark
-              ? "hover:bg-white/10 text-white/70 hover:text-white"
-              : "hover:bg-black/[0.07] text-stone-600 hover:text-stone-900"
+              ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
+              : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
           }`}
         >
           {copied ? (

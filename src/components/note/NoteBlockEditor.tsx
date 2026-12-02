@@ -385,13 +385,25 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                 key={block.id}
                 className={`rounded-2xl overflow-hidden border shadow-sm transition-colors ${
                   isDark
-                    ? "bg-black/45 border-white/15 text-stone-100 focus-within:border-white/30"
-                    : "bg-stone-900/[0.88] border-black/15 text-stone-100 focus-within:border-black/30"
+                    ? "bg-black/25 border-white/15 text-white/95 focus-within:border-white/30 dark:bg-black/45 dark:text-stone-100"
+                    : "bg-white/60 border-stone-900/[0.1] text-stone-800 focus-within:border-stone-900/25 dark:bg-stone-900/[0.88] dark:border-black/15 dark:text-stone-100 dark:focus-within:border-white/25"
                 }`}
               >
-                <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/[0.08] bg-white/[0.03] select-none">
+                <div
+                  className={`flex items-center justify-between px-3 py-1.5 border-b select-none ${
+                    isDark
+                      ? "border-white/10 bg-white/[0.04] dark:border-white/[0.08] dark:bg-white/[0.03]"
+                      : "border-stone-900/[0.08] bg-stone-900/[0.035] dark:border-white/[0.08] dark:bg-white/[0.03]"
+                  }`}
+                >
                   {block.language ? (
-                    <span className="text-[10.5px] font-mono font-medium tracking-wide text-stone-400">
+                    <span
+                      className={`text-[10.5px] font-mono font-medium tracking-wide ${
+                        isDark
+                          ? "text-white/65 dark:text-stone-400"
+                          : "text-stone-500 dark:text-stone-400"
+                      }`}
+                    >
                       {block.language}
                     </span>
                   ) : (
@@ -403,8 +415,12 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                     onClick={() => handleCopyCode(block.id, block.code)}
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                       isCopied
-                        ? "bg-emerald-500/20 text-emerald-300"
-                        : "hover:bg-white/10 text-stone-300 hover:text-white"
+                        ? isDark
+                          ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
+                          : "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                        : isDark
+                        ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
+                        : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
                     }`}
                   >
                     {isCopied ? (
@@ -443,7 +459,11 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                   placeholder="Paste or type your code snippet..."
                   rows={lineCount}
                   spellCheck={false}
-                  className="w-full px-3.5 py-3 m-0 resize-none bg-transparent outline-none border-0 text-[12.5px] sm:text-[13px] leading-[1.6] font-mono whitespace-pre overflow-x-auto [tab-size:2] text-stone-100 placeholder:text-stone-500 caret-white selection:bg-white/20"
+                  className={`w-full px-3.5 py-3 m-0 resize-none bg-transparent outline-none border-0 text-[12.5px] sm:text-[13px] leading-[1.6] font-mono whitespace-pre overflow-x-auto [tab-size:2] ${
+                    isDark
+                      ? "text-white/95 placeholder:text-white/40 caret-white selection:bg-white/20 dark:text-stone-100 dark:placeholder:text-stone-500"
+                      : "text-stone-800 placeholder:text-stone-400 caret-stone-900 selection:bg-stone-900/15 dark:text-stone-100 dark:placeholder:text-stone-500 dark:caret-white dark:selection:bg-white/20"
+                  }`}
                 />
               </div>
             );

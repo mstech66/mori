@@ -1,7 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ImageOutlined, CollectionsOutlined } from "@mui/icons-material";
+import {
+  ImageOutlined,
+  CollectionsOutlined,
+  PushPin,
+  PushPinOutlined,
+} from "@mui/icons-material";
 import { modalActions } from "@/store/Modal";
 import { noteActions, getNoteImages } from "@/store/Note";
 import { useAppDispatch } from "@/store/Index";
@@ -26,6 +31,7 @@ export interface NoteProps
   date?: string;
   time?: string;
   tag?: string;
+  pinned?: boolean;
   createdAt?: number;
   updatedAt?: number;
 }
@@ -64,6 +70,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
       date,
       time,
       tag,
+      pinned = false,
       createdAt,
       updatedAt,
       className,
@@ -91,7 +98,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
 
     const noteImages = getNoteImages({ images, imageUrl });
     const isPhoto = type === "photo" || noteImages.length > 0;
-    const defaultColor = isPhoto ? "#a6663c" : "#fef08a";
+    const defaultColor = isPhoto ? "#d4a373" : "#fbe89d";
     const noteColor = color || defaultColor;
     const isDark = isDarkColor(noteColor);
 
@@ -110,6 +117,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
             date,
             time,
             tag,
+            pinned,
             createdAt,
             updatedAt,
           },
@@ -193,6 +201,11 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
       );
     };
 
+    const handleTogglePin = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      dispatch(noteActions.togglePinNote({ id }));
+    };
+
     return (
       <div
         ref={ref}
@@ -209,6 +222,24 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
               style={{ backgroundColor: noteColor }}
               className="w-full rounded-[18px] overflow-hidden relative transition-shadow duration-200 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)] flex flex-col"
             >
+              {/* Pin button on photo card */}
+              <button
+                type="button"
+                onClick={handleTogglePin}
+                aria-label={pinned ? "Unpin note" : "Pin note"}
+                title={pinned ? "Unpin note" : "Pin note"}
+                className={`absolute top-2.5 left-2.5 z-20 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer ${
+                  pinned
+                    ? "bg-stone-900/85 text-white shadow-sm opacity-100"
+                    : "bg-white/85 dark:bg-stone-900/80 text-stone-700 dark:text-stone-200 shadow-sm opacity-0 group-hover:opacity-100 hover:scale-105"
+                }`}
+              >
+                {pinned ? (
+                  <PushPin className="!text-[14px]" />
+                ) : (
+                  <PushPinOutlined className="!text-[14px]" />
+                )}
+              </button>
               {noteImages.length > 0 && !imageError ? (
                 /* Actual Photo Banner */
                 <div className="relative w-full overflow-hidden bg-black/5">
@@ -302,9 +333,31 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
               style={{ backgroundColor: noteColor }}
               className="w-full min-h-[110px] max-h-[236px] rounded-[18px] p-4 flex flex-col justify-start overflow-hidden relative transition-shadow duration-200 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)]"
             >
+              {/* Pin button on text card */}
+              <button
+                type="button"
+                onClick={handleTogglePin}
+                aria-label={pinned ? "Unpin note" : "Pin note"}
+                title={pinned ? "Unpin note" : "Pin note"}
+                className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer ${
+                  pinned
+                    ? isDark
+                      ? "bg-white/25 text-white opacity-100"
+                      : "bg-black/12 text-stone-900 opacity-100"
+                    : isDark
+                    ? "bg-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/25"
+                    : "bg-black/[0.06] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/10"
+                }`}
+              >
+                {pinned ? (
+                  <PushPin className="!text-[14px]" />
+                ) : (
+                  <PushPinOutlined className="!text-[14px]" />
+                )}
+              </button>
               {title && (
                 <h3
-                  className={`text-[14.5px] font-bold leading-snug tracking-tight mb-1.5 flex-shrink-0 ${
+                  className={`text-[14.5px] font-bold leading-snug tracking-tight mb-1.5 flex-shrink-0 pr-7 ${
                     isDark ? "text-white" : "text-stone-900"
                   }`}
                 >
