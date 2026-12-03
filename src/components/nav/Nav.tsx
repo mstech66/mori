@@ -6,11 +6,16 @@ import { useSession } from "@/lib/auth-client";
 import { MORI_SYNC_STATUS_EVENT, SyncStatus } from "@/lib/syncEngine";
 import AuthModal from "@/components/auth/AuthModal";
 import ProfileModal from "@/components/auth/ProfileModal";
+import { ActiveTab } from "@/store/View";
 import SegmentedSwitch from "./SegmentedSwitch";
 
 const emptySubscribe = () => () => {};
 
-const Nav: React.FC = () => {
+interface NavProps {
+  initialTab?: ActiveTab;
+}
+
+const Nav: React.FC<NavProps> = ({ initialTab }) => {
   const mounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -121,15 +126,18 @@ const Nav: React.FC = () => {
 
 
   return (
-    <nav className="w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 lg:px-8 py-3.5 sm:py-6 grid grid-cols-[1fr_auto_1fr] sm:flex items-center sm:justify-between gap-2">
-      <span className="justify-self-start inline-flex items-center h-9 text-xl sm:text-2xl font-bold leading-none tracking-tight text-stone-900 dark:text-stone-100 select-none shrink-0">
+    <nav className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-4 sm:py-6 flex items-center justify-between gap-3 sm:gap-2">
+      <span className="inline-flex items-center h-10 sm:h-9 text-xl sm:text-2xl font-bold leading-none tracking-tight text-stone-900 dark:text-stone-100 select-none shrink-0">
         mori
       </span>
 
       {/* Notes & Tasks Switch */}
-      <SegmentedSwitch className="justify-self-center sm:ml-6 sm:mr-auto" />
+      <SegmentedSwitch
+        initialTab={initialTab}
+        className="sm:ml-6 sm:mr-auto"
+      />
 
-      <div className="justify-self-end flex items-center gap-2 sm:gap-2.5 shrink-0">
+      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
         {mounted && syncPill.phase !== "hidden" && (
           <span
             aria-live="polite"

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import Nav from "@/components/nav/Nav";
 import HomeDashboard from "@/components/home/HomeDashboard";
 import NotesList from "@/components/noteslist/NotesList";
@@ -33,12 +33,18 @@ function getPathForTab(tab: ActiveTab): string {
 
 const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
   const dispatch = useAppDispatch();
-  const activeTab = useAppSelector((state) => state.view.activeTab);
+  const storeActiveTab = useAppSelector((state) => state.view.activeTab);
   const selectedTag = useAppSelector((state) => state.notes.selectedTag) || "All";
   const modalOpen = useAppSelector((state) => state.modal.open);
+  const syncedInitialRef = useRef(false);
+
+  const activeTab: ActiveTab = syncedInitialRef.current
+    ? storeActiveTab
+    : initialTab ?? storeActiveTab;
 
   const switchTab = useCallback(
     (tab: ActiveTab) => {
+      syncedInitialRef.current = true;
       if (tab === activeTab) return;
       dispatch(viewActions.setActiveTab(tab));
       if (typeof window !== "undefined") {
@@ -53,6 +59,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
 
   // Initialize from prop or current pathname on mount
   useEffect(() => {
+    syncedInitialRef.current = true;
     if (initialTab) {
       dispatch(viewActions.setActiveTab(initialTab));
       return;
@@ -137,7 +144,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
 
   return (
     <main className="min-h-screen flex flex-col w-full">
-      <Nav />
+      <Nav initialTab={initialTab} />
       <div className="relative flex-1 w-full">
         {/* Home view panel */}
         <div

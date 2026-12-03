@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Close, Search } from "@mui/icons-material";
 import { NoteItem } from "@/store/Note";
 import { modalActions } from "@/store/Modal";
@@ -11,6 +11,20 @@ import {
   getLocalGeminiConfig,
 } from "@/lib/geminiClient";
 import { MORI_FOCUS_NOTES_SEARCH_EVENT } from "@/lib/shortcuts";
+
+const MOBILE_OR_TOUCH_QUERY = "(max-width: 639px), (pointer: coarse)";
+
+const subscribeMobileOrTouch = (callback: () => void) => {
+  if (typeof window === "undefined") return () => {};
+  const mql = window.matchMedia(MOBILE_OR_TOUCH_QUERY);
+  mql.addEventListener("change", callback);
+  return () => mql.removeEventListener("change", callback);
+};
+
+const getMobileOrTouchSnapshot = () => {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia(MOBILE_OR_TOUCH_QUERY).matches;
+};
 
 interface NotesSearchAskProps {
   query: string;
@@ -155,6 +169,12 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
       );
     };
   }, []);
+
+  const isMobileOrTouch = useSyncExternalStore(
+    subscribeMobileOrTouch,
+    getMobileOrTouchSnapshot,
+    () => false
+  );
 
   const clearAnswer = useCallback(() => {
     abortRef.current?.abort();
@@ -357,7 +377,11 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
             }
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Search notes (Enter) or ask AI (Shift+Enter)..."
+          placeholder={
+            isMobileOrTouch
+              ? "Search notes or ask AI..."
+              : "Search notes (Enter) or ask AI (Shift+Enter)..."
+          }
           aria-label="Search notes or ask a question"
           className="flex-1 min-w-0 bg-transparent text-[14.5px] sm:text-[15px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
         />

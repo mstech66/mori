@@ -2,6 +2,7 @@
 
 import React, {
   forwardRef,
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -9,8 +10,14 @@ import React, {
 import {
   Add,
   Check,
+  CheckBoxOutlined,
+  Close,
+  Code,
   ContentCopyOutlined,
   DeleteOutline,
+  MoreHoriz,
+  MoreVert,
+  TableChartOutlined,
 } from "@mui/icons-material";
 import {
   copyTableToClipboard,
@@ -24,6 +31,7 @@ import {
 export interface NoteBlockEditorHandle {
   focusFirst: () => void;
   insertCodeAtActive: () => void;
+  insertChecklistAtActive: () => void;
 }
 
 interface NoteBlockEditorProps {
@@ -36,8 +44,84 @@ interface NoteBlockEditorProps {
 const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
   ({ blocks, onChange, isDark, placeholder }, ref) => {
     const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+    const tableCellRefs = useRef<Record<string, HTMLInputElement | null>>({});
+    const checklistItemRefs = useRef<Record<string, HTMLInputElement | null>>({});
     const activeBlockIdRef = useRef<string | null>(blocks[0]?.id ?? null);
     const [copiedBlockId, setCopiedBlockId] = useState<string | null>(null);
+    const [activeTableCell, setActiveTableCell] = useState<{
+      blockId: string;
+      rowIndex: number;
+      colIndex: number;
+    } | null>(null);
+    const [tableMenu, setTableMenu] = useState<{
+      blockIndex: number;
+      blockId: string;
+      kind: "row" | "col";
+      index: number;
+      top: number;
+      left: number;
+    } | null>(null);
+    const tableMenuRef = useRef<HTMLDivElement | null>(null);
+    const [slashMenu, setSlashMenu] = useState<{
+      blockIndex: number;
+      blockId: string;
+      slashIndex: number;
+      caretIndex: number;
+      query: string;
+      top: number;
+      left: number;
+    } | null>(null);
+    const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
+    const slashMenuRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+      if (!slashMenu) return;
+
+      const handleMouseDown = (e: MouseEvent) => {
+        if (
+          slashMenuRef.current &&
+          !slashMenuRef.current.contains(e.target as Node)
+        ) {
+          setSlashMenu(null);
+        }
+      };
+      const handleScroll = () => setSlashMenu(null);
+
+      document.addEventListener("mousedown", handleMouseDown);
+      window.addEventListener("scroll", handleScroll, true);
+      return () => {
+        document.removeEventListener("mousedown", handleMouseDown);
+        window.removeEventListener("scroll", handleScroll, true);
+      };
+    }, [slashMenu]);
+
+    useEffect(() => {
+      if (!tableMenu) return;
+
+      const handleMouseDown = (e: MouseEvent) => {
+        if (
+          tableMenuRef.current &&
+          !tableMenuRef.current.contains(e.target as Node)
+        ) {
+          setTableMenu(null);
+        }
+      };
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          setTableMenu(null);
+        }
+      };
+      const handleScroll = () => setTableMenu(null);
+
+      document.addEventListener("mousedown", handleMouseDown);
+      document.addEventListener("keydown", handleKeyDown);
+      window.addEventListener("scroll", handleScroll, true);
+      return () => {
+        document.removeEventListener("mousedown", handleMouseDown);
+        document.removeEventListener("keydown", handleKeyDown);
+        window.removeEventListener("scroll", handleScroll, true);
+      };
+    }, [tableMenu]);
 
     const focusBlock = (blockId: string, cursorPos?: number) => {
       requestAnimationFrame(() => {
@@ -102,7 +186,8 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       blockIndex: number,
       replaceFrom: number,
       replaceTo: number,
-      table: TableData
+      table: TableData,
+      focusFirstCell = false
     ) => {
       const newTableBlock: NoteBlock = {
         id: createBlockId(),
@@ -111,6 +196,66 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         rows: table.rows,
       };
       insertBlockInText(blockIndex, replaceFrom, replaceTo, newTableBlock);
+      if (focusFirstCell) {
+        activeBlockIdRef.current = newTableBlock.id;
+        requestAnimationFrame(() => {
+          tableCellRefs.current[`${newTableBlock.id}:-1:0`]?.focus();
+        });
+      }
+    };
+
+    const SLASH_COMMANDS = [
+      {
+        id: "checklist" as const,
+        label: "Checklist",
+        description: "Track items with checkboxes",
+        keywords: ["checklist", "todo", "task", "list", "check"],
+      },
+      {
+        id: "code" as const,
+        label: "Code",
+        description: "Capture a code snippet",
+        keywords: ["code", "snippet", "fence", "pre"],
+      },
+      {
+        id: "table" as const,
+        label: "Table",
+        description: "Insert a 2×2 table",
+        keywords: ["table", "grid", "rows", "columns"],
+      },
+    ];
+
+    const filteredSlashCommands = slashMenu
+      ? SLASH_COMMANDS.filter((cmd) => {
+          const q = slashMenu.query.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            cmd.label.toLowerCase().includes(q) ||
+            cmd.keywords.some((kw) => kw.includes(q))
+          );
+        })
+      : [];
+
+    const executeSlashCommand = (
+      commandId: "checklist" | "code" | "table"
+    ) => {
+      if (!slashMenu) return;
+      const { blockIndex, slashIndex, caretIndex } = slashMenu;
+      setSlashMenu(null);
+
+      if (commandId === "checklist") {
+        insertChecklistInText(blockIndex, slashIndex, caretIndex);
+      } else if (commandId === "code") {
+        insertCodeBlockInText(blockIndex, slashIndex, caretIndex);
+      } else if (commandId === "table") {
+        insertTableBlockInText(
+          blockIndex,
+          slashIndex,
+          caretIndex,
+          { headers: ["Column 1", "Column 2"], rows: [["", ""]] },
+          true
+        );
+      }
     };
 
     const triggerCodeInsertForBlock = (blockIndex: number) => {
@@ -151,6 +296,81 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       insertCodeBlockInText(blockIndex, start, end, selected);
     };
 
+    const focusChecklistItem = (itemId: string, cursorPos?: number) => {
+      requestAnimationFrame(() => {
+        const el = checklistItemRefs.current[itemId];
+        if (!el) return;
+        el.focus();
+        const pos = cursorPos !== undefined ? cursorPos : el.value.length;
+        el.setSelectionRange(pos, pos);
+      });
+    };
+
+    const insertChecklistInText = (
+      blockIndex: number,
+      replaceFrom: number,
+      replaceTo: number,
+      initialText = ""
+    ) => {
+      const firstItemId = createBlockId();
+      const newChecklistBlock: NoteBlock = {
+        id: createBlockId(),
+        type: "checklist",
+        items: [{ id: firstItemId, checked: false, text: initialText }],
+      };
+      insertBlockInText(blockIndex, replaceFrom, replaceTo, newChecklistBlock);
+      activeBlockIdRef.current = newChecklistBlock.id;
+      focusChecklistItem(firstItemId, initialText.length);
+    };
+
+    const triggerChecklistInsertForBlock = (blockIndex: number) => {
+      const block = blocks[blockIndex];
+      if (!block) return;
+
+      if (block.type === "checklist") {
+        const newItemId = createBlockId();
+        onChange(
+          blocks.map((b, idx) =>
+            idx === blockIndex && b.type === "checklist"
+              ? {
+                  ...b,
+                  items: [...b.items, { id: newItemId, checked: false, text: "" }],
+                }
+              : b
+          )
+        );
+        focusChecklistItem(newItemId, 0);
+        return;
+      }
+
+      if (block.type !== "text") {
+        const firstItemId = createBlockId();
+        const newChecklistBlock: NoteBlock = {
+          id: createBlockId(),
+          type: "checklist",
+          items: [{ id: firstItemId, checked: false, text: "" }],
+        };
+        const nextBlocks = [
+          ...blocks.slice(0, blockIndex + 1),
+          newChecklistBlock,
+          ...blocks.slice(blockIndex + 1),
+        ];
+        onChange(nextBlocks);
+        activeBlockIdRef.current = newChecklistBlock.id;
+        focusChecklistItem(firstItemId, 0);
+        return;
+      }
+
+      const el = textareaRefs.current[block.id];
+      const caret = el?.selectionStart ?? block.text.length;
+      const lineStart = block.text.lastIndexOf("\n", caret - 1) + 1;
+      const lineEndRaw = block.text.indexOf("\n", caret);
+      const lineEnd = lineEndRaw === -1 ? block.text.length : lineEndRaw;
+      const currentLine = block.text.slice(lineStart, lineEnd);
+
+      insertChecklistInText(blockIndex, lineStart, lineEnd, currentLine);
+    };
+
     useImperativeHandle(ref, () => ({
       focusFirst: () => {
         const first = blocks[0];
@@ -165,6 +385,13 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           : blocks.length - 1;
         triggerCodeInsertForBlock(idx >= 0 ? idx : 0);
       },
+      insertChecklistAtActive: () => {
+        const activeId = activeBlockIdRef.current;
+        const idx = activeId
+          ? blocks.findIndex((b) => b.id === activeId)
+          : blocks.length - 1;
+        triggerChecklistInsertForBlock(idx >= 0 ? idx : 0);
+      },
     }));
 
     const updateTextBlock = (
@@ -178,13 +405,48 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       const lineStart = value.lastIndexOf("\n", caret - 1) + 1;
       const lineBeforeCaret = value.slice(lineStart, caret);
 
-      // Typing `/` or `\` at the start of a line immediately enters a live code block
-      if (
-        (lineBeforeCaret === "/" || lineBeforeCaret === "\\") &&
-        value.length > block.text.length
-      ) {
-        insertCodeBlockInText(blockIndex, lineStart, Math.max(lineStart, caret - 1));
+      // Typing `\` at the start of a line immediately enters a live code block
+      if (lineBeforeCaret === "\\" && value.length > block.text.length) {
+        setSlashMenu(null);
+        insertCodeBlockInText(
+          blockIndex,
+          lineStart,
+          Math.max(lineStart, caret - 1)
+        );
         return;
+      }
+
+      // Typing `/` at the start of a line (or after whitespace) opens the slash command menu
+      const slashMatch = lineBeforeCaret.match(/(?:^|\s)(\/([a-zA-Z]*))$/);
+      if (slashMatch) {
+        const query = slashMatch[2] ?? "";
+        const slashIndex = caret - slashMatch[1].length;
+        const textarea = textareaRefs.current[block.id];
+        const rect = textarea?.getBoundingClientRect();
+        const lineIndex = value.slice(0, slashIndex).split("\n").length - 1;
+        const lineHeight = 24;
+        const menuWidth = 248;
+        const menuHeight = 176;
+        const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+        const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+
+        const rawTop = (rect?.top ?? 120) + (lineIndex + 1) * lineHeight + 4;
+        const rawLeft = rect?.left ?? 40;
+        const top = Math.max(8, Math.min(rawTop, vh - menuHeight - 8));
+        const left = Math.max(8, Math.min(rawLeft, vw - menuWidth - 8));
+
+        setSlashMenu({
+          blockIndex,
+          blockId: block.id,
+          slashIndex,
+          caretIndex: caret,
+          query,
+          top,
+          left,
+        });
+        setSlashSelectedIndex(0);
+      } else if (slashMenu) {
+        setSlashMenu(null);
       }
 
       const nextBlocks = blocks.map((b, idx) =>
@@ -262,7 +524,45 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
 
+      // Slash command menu keyboard navigation
+      if (slashMenu && slashMenu.blockId === block.id) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setSlashMenu(null);
+          return;
+        }
+        if (filteredSlashCommands.length > 0) {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setSlashSelectedIndex(
+              (prev) => (prev + 1) % filteredSlashCommands.length
+            );
+            return;
+          }
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setSlashSelectedIndex(
+              (prev) =>
+                (prev - 1 + filteredSlashCommands.length) %
+                filteredSlashCommands.length
+            );
+            return;
+          }
+          if (e.key === "Enter" || e.key === "Tab") {
+            e.preventDefault();
+            const chosen =
+              filteredSlashCommands[slashSelectedIndex] ??
+              filteredSlashCommands[0];
+            if (chosen) {
+              executeSlashCommand(chosen.id);
+            }
+            return;
+          }
+        }
+      }
+
       // Triple backtick shortcut: ```lang + Enter or Space enters a code block
+      // Checklist shortcut: `[]`, `[ ]`, `- [ ]`, `* [ ]` + Space enters a checklist
       if (e.key === "Enter" || e.key === " ") {
         const lineStart = block.text.lastIndexOf("\n", start - 1) + 1;
         const lineBeforeCaret = block.text.slice(lineStart, start);
@@ -270,6 +570,15 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         if (fenceMatch && start === end) {
           e.preventDefault();
           insertCodeBlockInText(blockIndex, lineStart, start, "", fenceMatch[1]);
+          return;
+        }
+        if (
+          e.key === " " &&
+          start === end &&
+          /^(?:[-*]\s+\[\s?\]|\[\s?\])$/.test(lineBeforeCaret)
+        ) {
+          e.preventDefault();
+          insertChecklistInText(blockIndex, lineStart, start);
           return;
         }
       }
@@ -323,6 +632,43 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       const textarea = e.currentTarget;
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
+
+      // Slash command menu keyboard navigation
+      if (slashMenu && slashMenu.blockId === block.id) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setSlashMenu(null);
+          return;
+        }
+        if (filteredSlashCommands.length > 0) {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setSlashSelectedIndex(
+              (prev) => (prev + 1) % filteredSlashCommands.length
+            );
+            return;
+          }
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setSlashSelectedIndex(
+              (prev) =>
+                (prev - 1 + filteredSlashCommands.length) %
+                filteredSlashCommands.length
+            );
+            return;
+          }
+          if (e.key === "Enter" || e.key === "Tab") {
+            e.preventDefault();
+            const chosen =
+              filteredSlashCommands[slashSelectedIndex] ??
+              filteredSlashCommands[0];
+            if (chosen) {
+              executeSlashCommand(chosen.id);
+            }
+            return;
+          }
+        }
+      }
 
       // Exit code block with Ctrl/Cmd+Enter or Escape
       if (
@@ -468,27 +814,295 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       );
     };
 
-    const addTableRow = (blockIndex: number) => {
+    const focusTableCell = (
+      blockId: string,
+      rowIndex: number,
+      colIndex: number
+    ) => {
+      requestAnimationFrame(() => {
+        const el =
+          tableCellRefs.current[`${blockId}:${rowIndex}:${colIndex}`];
+        if (!el) return;
+        el.focus();
+      });
+    };
+
+    const insertTableRowAt = (
+      blockIndex: number,
+      insertIndex: number,
+      focusCol?: number
+    ) => {
+      const target = blocks[blockIndex];
+      if (!target || target.type !== "table") return;
+      const clamped = Math.max(0, Math.min(insertIndex, target.rows.length));
+      const emptyRow = Array.from({ length: target.headers.length }, () => "");
       onChange(
         blocks.map((b, idx) => {
           if (idx !== blockIndex || b.type !== "table") return b;
-          const emptyRow = Array.from({ length: b.headers.length }, () => "");
-          return { ...b, rows: [...b.rows, emptyRow] };
+          const nextRows = [
+            ...b.rows.slice(0, clamped),
+            emptyRow,
+            ...b.rows.slice(clamped),
+          ];
+          return { ...b, rows: nextRows };
+        })
+      );
+      if (focusCol !== undefined) {
+        focusTableCell(target.id, clamped, focusCol);
+      }
+    };
+
+    const deleteTableRowAt = (blockIndex: number, rowIndex: number) => {
+      onChange(
+        blocks.map((b, idx) => {
+          if (idx !== blockIndex || b.type !== "table") return b;
+          if (rowIndex === -1) {
+            if (b.rows.length === 0) return b;
+            return {
+              ...b,
+              headers: b.rows[0],
+              rows: b.rows.slice(1),
+            };
+          }
+          return {
+            ...b,
+            rows: b.rows.filter((_, rIdx) => rIdx !== rowIndex),
+          };
         })
       );
     };
 
-    const addTableColumn = (blockIndex: number) => {
+    const insertTableColumnAt = (
+      blockIndex: number,
+      insertIndex: number,
+      focusNew = false
+    ) => {
+      const target = blocks[blockIndex];
+      if (!target || target.type !== "table") return;
+      const clamped = Math.max(0, Math.min(insertIndex, target.headers.length));
       onChange(
         blocks.map((b, idx) => {
           if (idx !== blockIndex || b.type !== "table") return b;
+          const nextHeaders = [
+            ...b.headers.slice(0, clamped),
+            `Column ${b.headers.length + 1}`,
+            ...b.headers.slice(clamped),
+          ];
+          const nextRows = b.rows.map((r) => [
+            ...r.slice(0, clamped),
+            "",
+            ...r.slice(clamped),
+          ]);
+          return { ...b, headers: nextHeaders, rows: nextRows };
+        })
+      );
+      if (focusNew) {
+        focusTableCell(target.id, -1, clamped);
+      }
+    };
+
+    const deleteTableColumnAt = (blockIndex: number, colIndex: number) => {
+      onChange(
+        blocks.map((b, idx) => {
+          if (idx !== blockIndex || b.type !== "table") return b;
+          if (b.headers.length <= 1) return b;
           return {
             ...b,
-            headers: [...b.headers, `Column ${b.headers.length + 1}`],
-            rows: b.rows.map((r) => [...r, ""]),
+            headers: b.headers.filter((_, cIdx) => cIdx !== colIndex),
+            rows: b.rows.map((r) => r.filter((_, cIdx) => cIdx !== colIndex)),
           };
         })
       );
+    };
+
+    const openTableMenu = (
+      e: React.MouseEvent<HTMLButtonElement>,
+      blockIndex: number,
+      blockId: string,
+      kind: "row" | "col",
+      index: number
+    ) => {
+      e.stopPropagation();
+      const rect = e.currentTarget.getBoundingClientRect();
+      const isSame =
+        tableMenu &&
+        tableMenu.blockId === blockId &&
+        tableMenu.kind === kind &&
+        tableMenu.index === index;
+      if (isSame) {
+        setTableMenu(null);
+        return;
+      }
+
+      const menuWidth = 176;
+      const menuHeight = 148;
+      const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+      const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+
+      const rawLeft = kind === "col" ? rect.left : rect.right + 4;
+      const rawTop = kind === "col" ? rect.bottom + 4 : rect.top;
+
+      const left = Math.max(8, Math.min(rawLeft, vw - menuWidth - 8));
+      const top = Math.max(8, Math.min(rawTop, vh - menuHeight - 8));
+
+      setTableMenu({ blockIndex, blockId, kind, index, top, left });
+    };
+
+    const handleTableCellKeyDown = (
+      e: React.KeyboardEvent<HTMLInputElement>,
+      blockIndex: number,
+      block: Extract<NoteBlock, { type: "table" }>,
+      rowIndex: number,
+      colIndex: number
+    ) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (rowIndex < block.rows.length - 1) {
+          focusTableCell(block.id, rowIndex + 1, colIndex);
+        } else {
+          insertTableRowAt(blockIndex, block.rows.length, colIndex);
+        }
+        return;
+      }
+
+      if (e.key === "ArrowDown") {
+        if (rowIndex < block.rows.length - 1) {
+          e.preventDefault();
+          focusTableCell(block.id, rowIndex + 1, colIndex);
+        }
+        return;
+      }
+
+      if (e.key === "ArrowUp") {
+        if (rowIndex > -1) {
+          e.preventDefault();
+          focusTableCell(block.id, rowIndex - 1, colIndex);
+        }
+        return;
+      }
+
+      if (
+        e.key === "Tab" &&
+        !e.shiftKey &&
+        colIndex === block.headers.length - 1 &&
+        (rowIndex === block.rows.length - 1 ||
+          (rowIndex === -1 && block.rows.length === 0))
+      ) {
+        e.preventDefault();
+        insertTableRowAt(blockIndex, block.rows.length, 0);
+      }
+    };
+
+    const toggleChecklistItem = (blockIndex: number, itemIndex: number) => {
+      onChange(
+        blocks.map((b, idx) => {
+          if (idx !== blockIndex || b.type !== "checklist") return b;
+          return {
+            ...b,
+            items: b.items.map((item, i) =>
+              i === itemIndex ? { ...item, checked: !item.checked } : item
+            ),
+          };
+        })
+      );
+    };
+
+    const updateChecklistItemText = (
+      blockIndex: number,
+      itemIndex: number,
+      text: string
+    ) => {
+      onChange(
+        blocks.map((b, idx) => {
+          if (idx !== blockIndex || b.type !== "checklist") return b;
+          return {
+            ...b,
+            items: b.items.map((item, i) =>
+              i === itemIndex ? { ...item, text } : item
+            ),
+          };
+        })
+      );
+    };
+
+    const addChecklistItemAfter = (blockIndex: number, itemIndex: number) => {
+      const newItemId = createBlockId();
+      onChange(
+        blocks.map((b, idx) => {
+          if (idx !== blockIndex || b.type !== "checklist") return b;
+          const nextItems = [
+            ...b.items.slice(0, itemIndex + 1),
+            { id: newItemId, checked: false, text: "" },
+            ...b.items.slice(itemIndex + 1),
+          ];
+          return { ...b, items: nextItems };
+        })
+      );
+      focusChecklistItem(newItemId, 0);
+    };
+
+    const removeChecklistItem = (blockIndex: number, itemIndex: number) => {
+      const block = blocks[blockIndex];
+      if (!block || block.type !== "checklist") return;
+
+      if (block.items.length <= 1) {
+        removeNonTextBlock(blockIndex);
+        return;
+      }
+
+      const prevItem = block.items[itemIndex - 1];
+      const nextItem = block.items[itemIndex + 1];
+
+      onChange(
+        blocks.map((b, idx) => {
+          if (idx !== blockIndex || b.type !== "checklist") return b;
+          return {
+            ...b,
+            items: b.items.filter((_, i) => i !== itemIndex),
+          };
+        })
+      );
+
+      if (prevItem) {
+        focusChecklistItem(prevItem.id, prevItem.text.length);
+      } else if (nextItem) {
+        focusChecklistItem(nextItem.id, 0);
+      }
+    };
+
+    const handleChecklistItemKeyDown = (
+      e: React.KeyboardEvent<HTMLInputElement>,
+      blockIndex: number,
+      block: Extract<NoteBlock, { type: "checklist" }>,
+      itemIndex: number
+    ) => {
+      const item = block.items[itemIndex];
+      if (!item) return;
+
+      if (e.key === "Enter") {
+        e.preventDefault();
+        addChecklistItemAfter(blockIndex, itemIndex);
+        return;
+      }
+
+      if (e.key === "Backspace" && item.text === "") {
+        e.preventDefault();
+        removeChecklistItem(blockIndex, itemIndex);
+        return;
+      }
+
+      if (e.key === "ArrowUp" && itemIndex > 0) {
+        e.preventDefault();
+        const prev = block.items[itemIndex - 1];
+        focusChecklistItem(prev.id);
+        return;
+      }
+
+      if (e.key === "ArrowDown" && itemIndex < block.items.length - 1) {
+        e.preventDefault();
+        const next = block.items[itemIndex + 1];
+        focusChecklistItem(next.id);
+      }
     };
 
     const lastBlock = blocks[blocks.length - 1];
@@ -581,10 +1195,106 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                   spellCheck={false}
                   className={`w-full px-3.5 py-3 m-0 resize-none bg-transparent outline-none border-0 text-[12.5px] sm:text-[13px] leading-[1.6] font-mono whitespace-pre overflow-x-auto [tab-size:2] ${
                     isDark
-                      ? "text-white/95 placeholder:text-white/40 caret-white selection:bg-white/20 dark:text-stone-100 dark:placeholder:text-stone-500"
-                      : "text-stone-800 placeholder:text-stone-400 caret-stone-900 selection:bg-stone-900/15 dark:text-stone-100 dark:placeholder:text-stone-500 dark:caret-white dark:selection:bg-white/20"
+                      ? "mori-scrollbar-dark text-white/95 placeholder:text-white/40 caret-white selection:bg-white/20 dark:text-stone-100 dark:placeholder:text-stone-500"
+                      : "mori-scrollbar text-stone-800 placeholder:text-stone-400 caret-stone-900 selection:bg-stone-900/15 dark:text-stone-100 dark:placeholder:text-stone-500 dark:caret-white dark:selection:bg-white/20"
                   }`}
                 />
+              </div>
+            );
+          }
+
+          if (block.type === "checklist") {
+            return (
+              <div
+                key={block.id}
+                onFocus={() => {
+                  activeBlockIdRef.current = block.id;
+                }}
+                className="space-y-1.5 py-0.5"
+              >
+                {block.items.map((item, itemIdx) => (
+                  <div
+                    key={item.id}
+                    className="group/item flex items-center gap-2.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleChecklistItem(index, itemIdx)}
+                      aria-label={
+                        item.checked ? "Mark item unchecked" : "Mark item checked"
+                      }
+                      aria-pressed={item.checked}
+                      className={`w-[18px] h-[18px] rounded-[5px] border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                        item.checked
+                          ? isDark
+                            ? "bg-white border-white text-stone-900"
+                            : "bg-stone-900 border-stone-900 text-white dark:bg-stone-100 dark:border-stone-100 dark:text-stone-900"
+                          : isDark
+                          ? "border-white/40 hover:border-white/75 bg-transparent"
+                          : "border-stone-700/45 hover:border-stone-900 bg-transparent"
+                      }`}
+                    >
+                      {item.checked && <Check className="!text-[12px]" />}
+                    </button>
+
+                    <input
+                      ref={(el) => {
+                        checklistItemRefs.current[item.id] = el;
+                      }}
+                      type="text"
+                      value={item.text}
+                      onFocus={() => {
+                        activeBlockIdRef.current = block.id;
+                      }}
+                      onChange={(e) =>
+                        updateChecklistItemText(index, itemIdx, e.target.value)
+                      }
+                      onKeyDown={(e) =>
+                        handleChecklistItemKeyDown(e, index, block, itemIdx)
+                      }
+                      placeholder="List item"
+                      className={`flex-1 min-w-0 bg-transparent outline-none border-0 p-0 text-sm sm:text-[15px] leading-relaxed ${
+                        item.checked
+                          ? isDark
+                            ? "line-through text-white/45 placeholder:text-white/30 caret-white"
+                            : "line-through text-stone-600/60 placeholder:text-stone-500/40 caret-stone-900"
+                          : isDark
+                          ? "text-white/95 placeholder:text-white/35 caret-white"
+                          : "text-stone-800 placeholder:text-stone-500/55 caret-stone-900"
+                      }`}
+                    />
+
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => removeChecklistItem(index, itemIdx)}
+                      aria-label="Remove item"
+                      title="Remove item"
+                      className={`p-1 rounded-md opacity-0 group-hover/item:opacity-100 focus:opacity-100 transition-opacity cursor-pointer ${
+                        isDark
+                          ? "text-white/45 hover:text-white hover:bg-white/10"
+                          : "text-stone-500/70 hover:text-stone-900 hover:bg-black/[0.06]"
+                      }`}
+                    >
+                      <Close className="!text-[14px]" />
+                    </button>
+                  </div>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    addChecklistItemAfter(index, block.items.length - 1)
+                  }
+                  className={`inline-flex items-center gap-1.5 pl-0.5 pt-0.5 text-xs font-medium transition-colors cursor-pointer ${
+                    isDark
+                      ? "text-white/50 hover:text-white/85"
+                      : "text-stone-600/75 hover:text-stone-900"
+                  }`}
+                >
+                  <Add className="!text-[15px]" />
+                  <span>List item</span>
+                </button>
               </div>
             );
           }
@@ -602,47 +1312,36 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                 }`}
               >
                 <div
-                  className={`flex flex-wrap items-center justify-between gap-1.5 px-2.5 sm:px-3 py-1.5 border-b select-none ${
+                  className={`flex flex-wrap items-center justify-between gap-2 px-3 sm:px-3.5 py-1.5 border-b select-none ${
                     isDark
                       ? "border-white/10 bg-white/[0.04] dark:border-white/[0.08] dark:bg-white/[0.03]"
                       : "border-stone-900/[0.08] bg-stone-900/[0.035] dark:border-white/[0.08] dark:bg-white/[0.03]"
                   }`}
                 >
-                  <span
-                    className={`text-[10.5px] font-mono font-medium tracking-wide ${
+                  <div
+                    className={`flex items-center gap-1.5 text-[11.5px] font-medium ${
                       isDark
-                        ? "text-white/65 dark:text-stone-400"
-                        : "text-stone-500 dark:text-stone-400"
+                        ? "text-white/75 dark:text-stone-300"
+                        : "text-stone-600 dark:text-stone-300"
                     }`}
                   >
-                    Table · {block.rows.length + 1}×{block.headers.length}
-                  </span>
+                    <TableChartOutlined className="!text-[14px] opacity-70" />
+                    <span>Table</span>
+                    <span
+                      className={`text-[11px] font-normal tabular-nums ${
+                        isDark
+                          ? "text-white/45 dark:text-stone-500"
+                          : "text-stone-400 dark:text-stone-500"
+                      }`}
+                    >
+                      · {block.rows.length + 1}{" "}
+                      {block.rows.length + 1 === 1 ? "row" : "rows"},{" "}
+                      {block.headers.length}{" "}
+                      {block.headers.length === 1 ? "col" : "cols"}
+                    </span>
+                  </div>
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => addTableRow(index)}
-                      className={`flex items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                        isDark
-                          ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
-                          : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
-                      }`}
-                    >
-                      <Add className="!text-[13px]" />
-                      <span>Row</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addTableColumn(index)}
-                      className={`flex items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                        isDark
-                          ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
-                          : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
-                      }`}
-                    >
-                      <Add className="!text-[13px]" />
-                      <span>Col</span>
-                    </button>
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
@@ -681,98 +1380,343 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       onClick={() => removeNonTextBlock(index)}
                       aria-label="Delete table"
                       title="Delete table"
-                      className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                      className={`w-7 h-7 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                         isDark
                           ? "hover:bg-red-500/20 text-white/60 hover:text-red-200"
-                          : "hover:bg-red-500/10 text-stone-500 hover:text-red-700"
+                          : "hover:bg-red-500/10 text-stone-500 hover:text-red-700 dark:hover:bg-red-500/20 dark:text-stone-400 dark:hover:text-red-300"
                       }`}
                     >
-                      <DeleteOutline className="!text-[14px]" />
+                      <DeleteOutline className="!text-[15px]" />
                     </button>
                   </div>
                 </div>
 
-                <div className="w-full overflow-x-auto">
+                <div
+                  className={`w-full overflow-x-auto group/table ${
+                    isDark ? "mori-scrollbar-dark" : "mori-scrollbar"
+                  }`}
+                >
                   <table className="w-full border-collapse text-left text-[12.5px] sm:text-[13px]">
                     <thead>
+                      {/* Column handles strip (Apple Notes style) */}
                       <tr
                         className={
                           isDark
-                            ? "bg-white/[0.05] border-b border-white/10"
-                            : "bg-stone-900/[0.04] border-b border-stone-900/[0.08]"
+                            ? "border-b border-white/[0.08] bg-white/[0.02]"
+                            : "border-b border-stone-900/[0.06] bg-stone-900/[0.02] dark:border-white/[0.08] dark:bg-white/[0.02]"
                         }
                       >
-                        {block.headers.map((header, colIdx) => (
-                          <th
-                            key={colIdx}
-                            className={`p-0 font-semibold min-w-[100px] border-r last:border-r-0 ${
-                              isDark
-                                ? "border-white/10"
-                                : "border-stone-900/[0.08]"
-                            }`}
-                          >
-                            <input
-                              type="text"
-                              value={header}
-                              onChange={(e) =>
-                                updateTableCell(
-                                  index,
-                                  -1,
-                                  colIdx,
-                                  e.target.value
-                                )
-                              }
-                              placeholder={`Header ${colIdx + 1}`}
-                              className={`w-full px-3 py-2 bg-transparent outline-none font-semibold ${
-                                isDark
-                                  ? "text-white placeholder:text-white/35"
-                                  : "text-stone-900 placeholder:text-stone-400"
-                              }`}
-                            />
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {block.rows.map((row, rowIdx) => (
-                        <tr
-                          key={rowIdx}
-                          className={`border-b last:border-b-0 ${
+                        <th
+                          aria-hidden="true"
+                          className={`w-7 min-w-7 p-0 border-r ${
                             isDark
-                              ? "border-white/10 hover:bg-white/[0.02]"
-                              : "border-stone-900/[0.07] hover:bg-stone-900/[0.02]"
+                              ? "border-white/10"
+                              : "border-stone-900/[0.08] dark:border-white/10"
                           }`}
-                        >
-                          {block.headers.map((_, colIdx) => (
-                            <td
-                              key={colIdx}
-                              className={`p-0 min-w-[100px] border-r last:border-r-0 ${
+                        />
+                        {block.headers.map((_, colIdx) => {
+                          const isColMenuOpen =
+                            tableMenu?.blockId === block.id &&
+                            tableMenu.kind === "col" &&
+                            tableMenu.index === colIdx;
+                          const isColActive =
+                            activeTableCell?.blockId === block.id &&
+                            activeTableCell.colIndex === colIdx;
+
+                          return (
+                            <th
+                              key={`col-handle-${colIdx}`}
+                              className={`p-0 h-6 min-w-[100px] border-r last:border-r-0 align-middle ${
                                 isDark
                                   ? "border-white/10"
-                                  : "border-stone-900/[0.07]"
+                                  : "border-stone-900/[0.08] dark:border-white/10"
+                              } ${
+                                isColMenuOpen
+                                  ? isDark
+                                    ? "bg-white/15"
+                                    : "bg-stone-900/10 dark:bg-white/15"
+                                  : ""
+                              }`}
+                            >
+                              <div className="flex items-center justify-center h-6 w-full">
+                                <button
+                                  type="button"
+                                  tabIndex={-1}
+                                  onClick={(e) =>
+                                    openTableMenu(
+                                      e,
+                                      index,
+                                      block.id,
+                                      "col",
+                                      colIdx
+                                    )
+                                  }
+                                  aria-label={`Column ${colIdx + 1} options`}
+                                  title="Column options"
+                                  className={`flex items-center justify-center w-7 h-3.5 rounded-full transition-all cursor-pointer ${
+                                    isColMenuOpen
+                                      ? isDark
+                                        ? "opacity-100 bg-white/25 text-white"
+                                        : "opacity-100 bg-stone-900/20 text-stone-900 dark:bg-white/25 dark:text-white"
+                                      : isColActive
+                                      ? isDark
+                                        ? "opacity-85 hover:opacity-100 hover:bg-white/15 text-white/75"
+                                        : "opacity-85 hover:opacity-100 hover:bg-stone-900/10 text-stone-600 dark:hover:bg-white/15 dark:text-stone-300"
+                                      : isDark
+                                      ? "opacity-40 sm:opacity-25 group-hover/table:opacity-65 hover:!opacity-100 hover:bg-white/15 text-white/70"
+                                      : "opacity-40 sm:opacity-25 group-hover/table:opacity-65 hover:!opacity-100 hover:bg-stone-900/10 text-stone-500 dark:hover:bg-white/15 dark:text-stone-400"
+                                  }`}
+                                >
+                                  <MoreHoriz className="!text-[14px]" />
+                                </button>
+                              </div>
+                            </th>
+                          );
+                        })}
+                      </tr>
+
+                      {/* Header row */}
+                      <tr
+                        className={`group/row ${
+                          isDark
+                            ? "bg-white/[0.05] border-b border-white/10"
+                            : "bg-stone-900/[0.04] border-b border-stone-900/[0.08] dark:bg-white/[0.05] dark:border-white/10"
+                        } ${
+                          tableMenu?.blockId === block.id &&
+                          tableMenu.kind === "row" &&
+                          tableMenu.index === -1
+                            ? isDark
+                              ? "bg-white/15"
+                              : "bg-stone-900/10 dark:bg-white/15"
+                            : ""
+                        }`}
+                      >
+                        <th
+                          className={`w-7 min-w-7 p-0 text-center align-middle border-r ${
+                            isDark
+                              ? "border-white/10"
+                              : "border-stone-900/[0.08] dark:border-white/10"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={(e) =>
+                              openTableMenu(e, index, block.id, "row", -1)
+                            }
+                            aria-label="Header row options"
+                            title="Row options"
+                            className={`inline-flex items-center justify-center w-4 h-6 rounded-full transition-all cursor-pointer ${
+                              tableMenu?.blockId === block.id &&
+                              tableMenu.kind === "row" &&
+                              tableMenu.index === -1
+                                ? isDark
+                                  ? "opacity-100 bg-white/25 text-white"
+                                  : "opacity-100 bg-stone-900/20 text-stone-900 dark:bg-white/25 dark:text-white"
+                                : activeTableCell?.blockId === block.id &&
+                                  activeTableCell.rowIndex === -1
+                                ? isDark
+                                  ? "opacity-85 hover:opacity-100 hover:bg-white/15 text-white/75"
+                                  : "opacity-85 hover:opacity-100 hover:bg-stone-900/10 text-stone-600 dark:hover:bg-white/15 dark:text-stone-300"
+                                : isDark
+                                ? "opacity-40 sm:opacity-25 group-hover/row:opacity-90 hover:!opacity-100 hover:bg-white/15 text-white/70"
+                                : "opacity-40 sm:opacity-25 group-hover/row:opacity-90 hover:!opacity-100 hover:bg-stone-900/10 text-stone-500 dark:hover:bg-white/15 dark:text-stone-400"
+                            }`}
+                          >
+                            <MoreVert className="!text-[14px]" />
+                          </button>
+                        </th>
+                        {block.headers.map((header, colIdx) => {
+                          const isColHighlighted =
+                            tableMenu?.blockId === block.id &&
+                            tableMenu.kind === "col" &&
+                            tableMenu.index === colIdx;
+                          return (
+                            <th
+                              key={colIdx}
+                              className={`p-0 font-semibold min-w-[100px] border-r last:border-r-0 ${
+                                isDark
+                                  ? "border-white/10"
+                                  : "border-stone-900/[0.08] dark:border-white/10"
+                              } ${
+                                isColHighlighted
+                                  ? isDark
+                                    ? "bg-white/[0.08]"
+                                    : "bg-stone-900/[0.06] dark:bg-white/[0.08]"
+                                  : ""
                               }`}
                             >
                               <input
+                                ref={(el) => {
+                                  tableCellRefs.current[
+                                    `${block.id}:-1:${colIdx}`
+                                  ] = el;
+                                }}
                                 type="text"
-                                value={row[colIdx] ?? ""}
+                                value={header}
+                                onFocus={() =>
+                                  setActiveTableCell({
+                                    blockId: block.id,
+                                    rowIndex: -1,
+                                    colIndex: colIdx,
+                                  })
+                                }
                                 onChange={(e) =>
                                   updateTableCell(
                                     index,
-                                    rowIdx,
+                                    -1,
                                     colIdx,
                                     e.target.value
                                   )
                                 }
-                                className={`w-full px-3 py-1.5 bg-transparent outline-none ${
+                                onKeyDown={(e) =>
+                                  handleTableCellKeyDown(
+                                    e,
+                                    index,
+                                    block,
+                                    -1,
+                                    colIdx
+                                  )
+                                }
+                                placeholder={`Header ${colIdx + 1}`}
+                                className={`w-full px-3 py-2 bg-transparent outline-none font-semibold ${
                                   isDark
-                                    ? "text-white/90 placeholder:text-white/30"
-                                    : "text-stone-800 placeholder:text-stone-400"
+                                    ? "text-white placeholder:text-white/35"
+                                    : "text-stone-900 placeholder:text-stone-400 dark:text-stone-100 dark:placeholder:text-stone-500 dark:caret-white"
                                 }`}
                               />
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {block.rows.map((row, rowIdx) => {
+                        const isRowMenuOpen =
+                          tableMenu?.blockId === block.id &&
+                          tableMenu.kind === "row" &&
+                          tableMenu.index === rowIdx;
+                        const isRowActive =
+                          activeTableCell?.blockId === block.id &&
+                          activeTableCell.rowIndex === rowIdx;
+
+                        return (
+                          <tr
+                            key={rowIdx}
+                            className={`group/row border-b last:border-b-0 ${
+                              isDark
+                                ? "border-white/10 hover:bg-white/[0.02]"
+                                : "border-stone-900/[0.07] hover:bg-stone-900/[0.02] dark:border-white/10 dark:hover:bg-white/[0.02]"
+                            } ${
+                              isRowMenuOpen
+                                ? isDark
+                                  ? "!bg-white/[0.09]"
+                                  : "!bg-stone-900/[0.06] dark:!bg-white/[0.09]"
+                                : ""
+                            }`}
+                          >
+                            <td
+                              className={`w-7 min-w-7 p-0 text-center align-middle border-r ${
+                                isDark
+                                  ? "border-white/10 bg-white/[0.02]"
+                                  : "border-stone-900/[0.07] bg-stone-900/[0.02] dark:border-white/10 dark:bg-white/[0.02]"
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                tabIndex={-1}
+                                onClick={(e) =>
+                                  openTableMenu(
+                                    e,
+                                    index,
+                                    block.id,
+                                    "row",
+                                    rowIdx
+                                  )
+                                }
+                                aria-label={`Row ${rowIdx + 1} options`}
+                                title="Row options"
+                                className={`inline-flex items-center justify-center w-4 h-6 rounded-full transition-all cursor-pointer ${
+                                  isRowMenuOpen
+                                    ? isDark
+                                      ? "opacity-100 bg-white/25 text-white"
+                                      : "opacity-100 bg-stone-900/20 text-stone-900 dark:bg-white/25 dark:text-white"
+                                    : isRowActive
+                                    ? isDark
+                                      ? "opacity-85 hover:opacity-100 hover:bg-white/15 text-white/75"
+                                      : "opacity-85 hover:opacity-100 hover:bg-stone-900/10 text-stone-600 dark:hover:bg-white/15 dark:text-stone-300"
+                                    : isDark
+                                    ? "opacity-40 sm:opacity-25 group-hover/row:opacity-90 hover:!opacity-100 hover:bg-white/15 text-white/70"
+                                    : "opacity-40 sm:opacity-25 group-hover/row:opacity-90 hover:!opacity-100 hover:bg-stone-900/10 text-stone-500 dark:hover:bg-white/15 dark:text-stone-400"
+                                }`}
+                              >
+                                <MoreVert className="!text-[14px]" />
+                              </button>
                             </td>
-                          ))}
-                        </tr>
-                      ))}
+                            {block.headers.map((_, colIdx) => {
+                              const isColHighlighted =
+                                tableMenu?.blockId === block.id &&
+                                tableMenu.kind === "col" &&
+                                tableMenu.index === colIdx;
+                              return (
+                                <td
+                                  key={colIdx}
+                                  className={`p-0 min-w-[100px] border-r last:border-r-0 ${
+                                    isDark
+                                      ? "border-white/10"
+                                      : "border-stone-900/[0.07] dark:border-white/10"
+                                  } ${
+                                    isColHighlighted
+                                      ? isDark
+                                        ? "bg-white/[0.06]"
+                                        : "bg-stone-900/[0.05] dark:bg-white/[0.06]"
+                                      : ""
+                                  }`}
+                                >
+                                  <input
+                                    ref={(el) => {
+                                      tableCellRefs.current[
+                                        `${block.id}:${rowIdx}:${colIdx}`
+                                      ] = el;
+                                    }}
+                                    type="text"
+                                    value={row[colIdx] ?? ""}
+                                    onFocus={() =>
+                                      setActiveTableCell({
+                                        blockId: block.id,
+                                        rowIndex: rowIdx,
+                                        colIndex: colIdx,
+                                      })
+                                    }
+                                    onChange={(e) =>
+                                      updateTableCell(
+                                        index,
+                                        rowIdx,
+                                        colIdx,
+                                        e.target.value
+                                      )
+                                    }
+                                    onKeyDown={(e) =>
+                                      handleTableCellKeyDown(
+                                        e,
+                                        index,
+                                        block,
+                                        rowIdx,
+                                        colIdx
+                                      )
+                                    }
+                                    className={`w-full px-3 py-1.5 bg-transparent outline-none ${
+                                      isDark
+                                        ? "text-white/90 placeholder:text-white/30"
+                                        : "text-stone-800 placeholder:text-stone-400 dark:text-stone-100 dark:placeholder:text-stone-500 dark:caret-white"
+                                    }`}
+                                  />
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -894,6 +1838,252 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           >
             Click here or press Ctrl+Enter to continue writing...
           </button>
+        )}
+
+        {tableMenu &&
+          (() => {
+            const targetBlock = blocks[tableMenu.blockIndex];
+            if (!targetBlock || targetBlock.type !== "table") return null;
+
+            const isRow = tableMenu.kind === "row";
+            const canDeleteRow = isRow && targetBlock.rows.length > 0;
+            const canDeleteCol = !isRow && targetBlock.headers.length > 1;
+
+            const itemClass = `w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12px] font-medium transition-colors cursor-pointer ${
+              isDark
+                ? "text-white/90 hover:bg-white/10"
+                : "text-stone-800 hover:bg-stone-900/[0.06] dark:text-stone-100 dark:hover:bg-white/10"
+            }`;
+
+            return (
+              <div
+                ref={tableMenuRef}
+                role="menu"
+                style={{ top: tableMenu.top, left: tableMenu.left }}
+                className={`fixed z-[1600] w-44 p-1 rounded-xl overflow-hidden border shadow-xl backdrop-blur-md ${
+                  isDark
+                    ? "bg-stone-900/95 border-white/15 text-white"
+                    : "bg-white/95 border-stone-900/10 text-stone-900 dark:bg-stone-900/95 dark:border-white/15 dark:text-stone-100"
+                }`}
+              >
+                {isRow ? (
+                  <>
+                    {tableMenu.index >= 0 && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          insertTableRowAt(
+                            tableMenu.blockIndex,
+                            tableMenu.index,
+                            0
+                          );
+                          setTableMenu(null);
+                        }}
+                        className={itemClass}
+                      >
+                        <Add className="!text-[14px] opacity-75" />
+                        <span>Insert Row Above</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        insertTableRowAt(
+                          tableMenu.blockIndex,
+                          tableMenu.index + 1,
+                          0
+                        );
+                        setTableMenu(null);
+                      }}
+                      className={itemClass}
+                    >
+                      <Add className="!text-[14px] opacity-75" />
+                      <span>Insert Row Below</span>
+                    </button>
+                    <div
+                      className={`my-1 border-t ${
+                        isDark
+                          ? "border-white/10"
+                          : "border-stone-900/[0.08] dark:border-white/10"
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!canDeleteRow}
+                      onClick={() => {
+                        if (!canDeleteRow) return;
+                        deleteTableRowAt(
+                          tableMenu.blockIndex,
+                          tableMenu.index
+                        );
+                        setTableMenu(null);
+                      }}
+                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12px] font-medium transition-colors ${
+                        canDeleteRow
+                          ? isDark
+                            ? "text-red-300 hover:bg-red-500/20 cursor-pointer"
+                            : "text-red-600 hover:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20 cursor-pointer"
+                          : isDark
+                          ? "text-white/30 cursor-not-allowed"
+                          : "text-stone-400 dark:text-stone-600 cursor-not-allowed"
+                      }`}
+                    >
+                      <DeleteOutline className="!text-[14px]" />
+                      <span>Delete Row</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        insertTableColumnAt(
+                          tableMenu.blockIndex,
+                          tableMenu.index,
+                          true
+                        );
+                        setTableMenu(null);
+                      }}
+                      className={itemClass}
+                    >
+                      <Add className="!text-[14px] opacity-75" />
+                      <span>Insert Column Left</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        insertTableColumnAt(
+                          tableMenu.blockIndex,
+                          tableMenu.index + 1,
+                          true
+                        );
+                        setTableMenu(null);
+                      }}
+                      className={itemClass}
+                    >
+                      <Add className="!text-[14px] opacity-75" />
+                      <span>Insert Column Right</span>
+                    </button>
+                    <div
+                      className={`my-1 border-t ${
+                        isDark
+                          ? "border-white/10"
+                          : "border-stone-900/[0.08] dark:border-white/10"
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!canDeleteCol}
+                      onClick={() => {
+                        if (!canDeleteCol) return;
+                        deleteTableColumnAt(
+                          tableMenu.blockIndex,
+                          tableMenu.index
+                        );
+                        setTableMenu(null);
+                      }}
+                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12px] font-medium transition-colors ${
+                        canDeleteCol
+                          ? isDark
+                            ? "text-red-300 hover:bg-red-500/20 cursor-pointer"
+                            : "text-red-600 hover:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20 cursor-pointer"
+                          : isDark
+                          ? "text-white/30 cursor-not-allowed"
+                          : "text-stone-400 dark:text-stone-600 cursor-not-allowed"
+                      }`}
+                    >
+                      <DeleteOutline className="!text-[14px]" />
+                      <span>Delete Column</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })()}
+
+        {slashMenu && filteredSlashCommands.length > 0 && (
+          <div
+            ref={slashMenuRef}
+            role="listbox"
+            aria-label="Insert block"
+            style={{ top: slashMenu.top, left: slashMenu.left }}
+            className={`fixed z-[1600] w-60 p-1.5 rounded-2xl overflow-hidden border shadow-xl backdrop-blur-md ${
+              isDark
+                ? "bg-stone-900/95 border-white/15 text-white"
+                : "bg-white/95 border-stone-900/10 text-stone-900 dark:bg-stone-900/95 dark:border-white/15 dark:text-stone-100"
+            }`}
+          >
+            <div
+              className={`px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider ${
+                isDark
+                  ? "text-white/45"
+                  : "text-stone-400 dark:text-stone-500"
+              }`}
+            >
+              Insert block
+            </div>
+            {filteredSlashCommands.map((cmd, idx) => {
+              const isSelected = idx === slashSelectedIndex;
+              const Icon =
+                cmd.id === "checklist"
+                  ? CheckBoxOutlined
+                  : cmd.id === "code"
+                  ? Code
+                  : TableChartOutlined;
+              return (
+                <button
+                  key={cmd.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseEnter={() => setSlashSelectedIndex(idx)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    executeSlashCommand(cmd.id);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer ${
+                    isSelected
+                      ? isDark
+                        ? "bg-white/15 text-white"
+                        : "bg-stone-900/[0.07] text-stone-900 dark:bg-white/15 dark:text-white"
+                      : isDark
+                      ? "text-white/85 hover:bg-white/10"
+                      : "text-stone-800 hover:bg-stone-900/[0.05] dark:text-stone-200 dark:hover:bg-white/10"
+                  }`}
+                >
+                  <span
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                      isDark
+                        ? "bg-white/10 text-white"
+                        : "bg-stone-900/[0.06] text-stone-700 dark:bg-white/10 dark:text-stone-200"
+                    }`}
+                  >
+                    <Icon className="!text-[16px]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12.5px] font-semibold leading-tight">
+                      {cmd.label}
+                    </div>
+                    <div
+                      className={`text-[11px] leading-tight mt-0.5 truncate ${
+                        isDark
+                          ? "text-white/55"
+                          : "text-stone-500 dark:text-stone-400"
+                      }`}
+                    >
+                      {cmd.description}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
     );

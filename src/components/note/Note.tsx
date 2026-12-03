@@ -328,68 +328,128 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
           </div>
         ) : (
           /* Text Note Style */
-          <div>
-            <div
-              style={{ backgroundColor: noteColor }}
-              className="w-full min-h-[110px] max-h-[236px] rounded-[16px] sm:rounded-[18px] p-3 sm:p-4 flex flex-col justify-start overflow-hidden relative transition-shadow duration-200 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)]"
-            >
-              {/* Pin button on text card */}
-              <button
-                type="button"
-                onClick={handleTogglePin}
-                aria-label={pinned ? "Unpin note" : "Pin note"}
-                title={pinned ? "Unpin note" : "Pin note"}
-                className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer ${
-                  pinned
-                    ? isDark
-                      ? "bg-white/25 text-white opacity-100"
-                      : "bg-black/12 text-stone-900 opacity-100"
-                    : isDark
-                    ? "bg-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/25"
-                    : "bg-black/[0.06] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/10"
-                }`}
-              >
-                {pinned ? (
-                  <PushPin className="!text-[14px]" />
-                ) : (
-                  <PushPinOutlined className="!text-[14px]" />
-                )}
-              </button>
-              {title && (
-                <h3
-                  className={`text-[14.5px] font-bold leading-snug tracking-tight mb-1.5 flex-shrink-0 pr-7 ${
-                    isDark ? "text-white" : "text-stone-900"
-                  }`}
+          (() => {
+            const endsWithFullBleedBlock = Boolean(
+              content &&
+                (/```[\s\S]*```\s*$/.test(content) ||
+                  /\|.*\|\s*$/.test(content))
+            );
+            return (
+              <div>
+                <div
+                  style={
+                    endsWithFullBleedBlock
+                      ? undefined
+                      : { backgroundColor: noteColor }
+                  }
+                  className={`w-full min-h-[110px] max-h-[236px] rounded-[16px] sm:rounded-[18px] ${
+                    endsWithFullBleedBlock
+                      ? ""
+                      : content
+                      ? "pt-3 sm:pt-4"
+                      : "pt-3 sm:pt-4 pb-3 sm:pb-4"
+                  } flex flex-col justify-start overflow-hidden relative transition-shadow duration-200 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)]`}
                 >
-                  {title}
-                </h3>
-              )}
-              {content && (
-                <div ref={contentRef} className="flex-1 overflow-hidden relative">
-                  <NoteContentRenderer
-                    content={content}
-                    isDark={isDark}
-                    variant="card"
-                    className={`text-[12.5px] font-normal leading-relaxed ${
-                      isDark ? "text-white/85" : "text-stone-700"
-                    }`}
-                  />
-                  {/* Subtle fade-out gradient at the bottom only when content actually overflows */}
-                  {isContentOverflowing && (
+                  {endsWithFullBleedBlock && (
                     <div
-                      style={{
-                        background: `linear-gradient(to bottom, transparent, ${noteColor})`,
-                      }}
-                      className="absolute bottom-0 left-0 right-0 h-5 pointer-events-none"
+                      style={{ backgroundColor: noteColor }}
+                      className="absolute inset-x-0 top-0 bottom-6 pointer-events-none"
                     />
                   )}
+                  {/* Pin button on text card */}
+                  <button
+                    type="button"
+                    onClick={handleTogglePin}
+                    aria-label={pinned ? "Unpin note" : "Pin note"}
+                    title={pinned ? "Unpin note" : "Pin note"}
+                    className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer ${
+                      pinned
+                        ? isDark
+                          ? "bg-white/25 text-white opacity-100"
+                          : "bg-black/12 text-stone-900 opacity-100"
+                        : isDark
+                        ? "bg-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/25"
+                        : "bg-black/[0.06] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/10"
+                    }`}
+                  >
+                    {pinned ? (
+                      <PushPin className="!text-[14px]" />
+                    ) : (
+                      <PushPinOutlined className="!text-[14px]" />
+                    )}
+                  </button>
+                  {endsWithFullBleedBlock ? (
+                    title && (
+                      <h3
+                        className={`relative z-10 text-[14.5px] font-bold leading-snug tracking-tight pt-3 sm:pt-4 mb-1.5 flex-shrink-0 px-3 sm:px-4 pr-10 ${
+                          isDark ? "text-white" : "text-stone-900"
+                        }`}
+                      >
+                        {title}
+                      </h3>
+                    )
+                  ) : (
+                    title && (
+                      <h3
+                        className={`text-[14.5px] font-bold leading-snug tracking-tight mb-1.5 flex-shrink-0 px-3 sm:px-4 pr-10 ${
+                          isDark ? "text-white" : "text-stone-900"
+                        }`}
+                      >
+                        {title}
+                      </h3>
+                    )
+                  )}
+                  {content && (
+                    <div
+                      ref={contentRef}
+                      className={`flex-1 overflow-hidden relative z-10 flex flex-col ${
+                        endsWithFullBleedBlock && !title ? "pt-3 sm:pt-4" : ""
+                      }`}
+                    >
+                      <NoteContentRenderer
+                        content={content}
+                        isDark={isDark}
+                        variant="card"
+                        bleedBlocks
+                        bleedNoteColor={
+                          endsWithFullBleedBlock ? noteColor : undefined
+                        }
+                        className={`text-[12.5px] font-normal leading-relaxed ${
+                          isDark ? "text-white/85" : "text-stone-700"
+                        }`}
+                      />
+                      {/* Subtle fade-out gradient at the bottom when content overflows */}
+                      {isContentOverflowing &&
+                        (endsWithFullBleedBlock ? (
+                          <div
+                            style={
+                              {
+                                "--note-tint": noteColor,
+                              } as React.CSSProperties
+                            }
+                            className={`absolute bottom-0 left-0 right-0 h-6 pointer-events-none ${
+                              isDark
+                                ? "bg-gradient-to-b from-transparent to-[color-mix(in_srgb,var(--note-tint)_75%,black)] dark:to-[color-mix(in_srgb,var(--note-tint)_60%,black)]"
+                                : "bg-gradient-to-b from-transparent to-[color-mix(in_srgb,var(--note-tint)_40%,white)] dark:to-[color-mix(in_srgb,var(--note-tint)_14%,#1c1917)]"
+                            }`}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              background: `linear-gradient(to bottom, transparent, ${noteColor})`,
+                            }}
+                            className="absolute bottom-0 left-0 right-0 h-5 pointer-events-none"
+                          />
+                        ))}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
 
-            {/* Note metadata below text card */}
-            {renderFooter()}
-          </div>
+                {/* Note metadata below text card */}
+                {renderFooter()}
+              </div>
+            );
+          })()
         )}
       </div>
     );

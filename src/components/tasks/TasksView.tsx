@@ -100,10 +100,10 @@ function getThisWeekRemainingDays(): { day: string; dateStr: string }[] {
     const d = new Date(now);
     d.setDate(now.getDate() + i);
     const dayName = dayNames[(mondayIndex + i) % 7];
-    const isTomorrow = i === 1;
-    const label = isTomorrow
-      ? `Tomorrow (${dayName})`
-      : `${dayName} (${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })})`;
+    const label = `${dayName} (${d.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+    })})`;
 
     result.push({
       day: dayName,
@@ -699,15 +699,15 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
             : "bg-white dark:bg-stone-800 border-stone-300 dark:border-stone-700 hover:border-stone-400 dark:hover:border-stone-600 text-stone-800 dark:text-stone-200"
         }`}
       >
-        <AccessTimeOutlined className="!text-[15px] text-stone-400 dark:text-stone-500 shrink-0 -translate-y-px" />
-        <span>{value || placeholder}</span>
+        <AccessTimeOutlined className="!text-[15px] text-stone-400 dark:text-stone-500 shrink-0" />
+        <span className="leading-none">{value || placeholder}</span>
         {allowClear && value && (
           <span
             onClick={handleClear}
-            className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 text-sm ml-0.5 cursor-pointer"
+            className="inline-flex items-center justify-center text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 ml-0.5 shrink-0 transition-colors cursor-pointer"
             title="Clear time"
           >
-            ×
+            <Close className="!text-[13px]" />
           </span>
         )}
       </button>
@@ -1114,6 +1114,7 @@ interface ModernDatePickerProps {
   value: string;
   onChange: (dateDisplay: string) => void;
   disabled?: boolean;
+  onEnable?: () => void;
   minDate?: Date;
   fullWidthOnMobile?: boolean;
 }
@@ -1122,6 +1123,7 @@ const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
   value,
   onChange,
   disabled = false,
+  onEnable,
   minDate,
   fullWidthOnMobile = false,
 }) => {
@@ -1213,20 +1215,29 @@ const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
     >
       <button
         type="button"
-        disabled={disabled}
-        onClick={() => setIsOpen(!isOpen)}
-        className={`h-9 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all shadow-xs cursor-pointer select-none ${
+        disabled={disabled && !onEnable}
+        onClick={() => {
+          if (disabled) {
+            onEnable?.();
+            setIsOpen(true);
+            return;
+          }
+          setIsOpen(!isOpen);
+        }}
+        className={`h-9 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all shadow-xs select-none ${
           fullWidthOnMobile ? "w-full sm:w-auto justify-center" : ""
         } ${
           disabled
-            ? "opacity-30 cursor-not-allowed bg-stone-100 dark:bg-stone-800/40 border-stone-200 dark:border-stone-800 text-stone-400"
+            ? onEnable
+              ? "opacity-45 hover:opacity-85 cursor-pointer bg-stone-100 dark:bg-stone-800/40 border-stone-200 dark:border-stone-800 text-stone-500 dark:text-stone-400"
+              : "opacity-30 cursor-not-allowed bg-stone-100 dark:bg-stone-800/40 border-stone-200 dark:border-stone-800 text-stone-400"
             : isOpen
-            ? "bg-white dark:bg-stone-800 border-stone-400 dark:border-stone-500 ring-2 ring-stone-400/20 text-stone-900 dark:text-stone-100"
-            : "bg-white dark:bg-stone-800 border-stone-300 dark:border-stone-700 hover:border-stone-400 dark:hover:border-stone-600 text-stone-800 dark:text-stone-200"
+            ? "cursor-pointer bg-white dark:bg-stone-800 border-stone-400 dark:border-stone-500 ring-2 ring-stone-400/20 text-stone-900 dark:text-stone-100"
+            : "cursor-pointer bg-white dark:bg-stone-800 border-stone-300 dark:border-stone-700 hover:border-stone-400 dark:hover:border-stone-600 text-stone-800 dark:text-stone-200"
         }`}
       >
         <CalendarMonthOutlined className="!text-[15px] text-stone-400 dark:text-stone-500 shrink-0" />
-        <span>{value || "Pick date"}</span>
+        <span className="leading-none">{value || "Pick date"}</span>
       </button>
 
       {isOpen && !disabled && (
@@ -2088,7 +2099,7 @@ const TasksView: React.FC = () => {
       id="view-tasks"
       role="tabpanel"
       aria-labelledby="tab-tasks"
-      className="w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-1 sm:pt-3 pb-24"
+      className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-24"
     >
       {/* Top Header: Title & Week Calendar Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6 mb-5 sm:mb-9">
@@ -2097,7 +2108,7 @@ const TasksView: React.FC = () => {
         </h1>
 
         {/* 7-Day Week Strip */}
-        <div className="grid grid-cols-7 gap-1 sm:gap-1.5 w-full sm:w-auto lg:w-[440px] shrink-0 py-1">
+        <div className="flex sm:grid sm:grid-cols-7 gap-2 sm:gap-1.5 w-full sm:w-auto lg:w-[440px] shrink-0 py-1 overflow-x-auto no-scrollbar">
           {weekDays.map((item) => {
             const isSelected = selectedDate === item.date;
             return (
@@ -2105,7 +2116,7 @@ const TasksView: React.FC = () => {
                 key={item.date}
                 type="button"
                 onClick={() => handleSelectDay(item.date)}
-                className={`flex flex-col items-center justify-center min-w-0 sm:min-w-[52px] py-1.5 sm:py-2 px-1 sm:px-2 rounded-xl border transition-all select-none cursor-pointer ${
+                className={`flex flex-col items-center justify-center flex-1 min-w-[56px] sm:min-w-[52px] py-2.5 sm:py-2 px-2 rounded-2xl sm:rounded-xl border transition-all select-none cursor-pointer ${
                   isSelected
                     ? "bg-[#1c1917] text-white border-[#1c1917] dark:bg-stone-100 dark:text-stone-950 dark:border-stone-100 shadow-sm"
                     : "bg-white/75 border-stone-200/80 text-stone-800 hover:bg-[#ebece5] hover:border-stone-300/90 dark:bg-[#1e231f]/75 dark:border-[#333c34] dark:text-stone-200 dark:hover:bg-[#272e28] dark:hover:border-[#465247]"
@@ -2142,7 +2153,7 @@ const TasksView: React.FC = () => {
       <div className="flex flex-col lg:flex-row gap-8 lg:gap-12 items-start">
         {/* Left Column: Task Sections Card with Rounded Background */}
         <div className="w-full lg:flex-1 min-w-0 flex flex-col">
-          <div className="rounded-[22px] sm:rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] p-3.5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
+          <div className="rounded-[22px] sm:rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] px-4 pt-5 pb-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
             {/* New Task Action / Inline Creator at the top of the card */}
             <div
               aria-hidden={isAdding}
@@ -2204,8 +2215,13 @@ const TasksView: React.FC = () => {
               }`}
             >
               <div className={isAdding && creatorSettled ? "overflow-visible" : "overflow-hidden"}>
-                <div className="p-3.5 sm:p-5 rounded-2xl bg-stone-50 dark:bg-[#181d19] border border-stone-200/80 dark:border-[#333c34] shadow-xs">
-                  <div className="flex items-center gap-2 sm:gap-2.5 mb-3 sm:mb-4">
+                <div className="rounded-2xl bg-white dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-700/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none transition-colors focus-within:border-stone-300 dark:focus-within:border-stone-600">
+                  {/* Title input row */}
+                  <div className="flex items-center gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3.5 sm:py-3">
+                    <span
+                      aria-hidden="true"
+                      className="w-[18px] h-[18px] rounded-[5px] border border-dashed border-stone-300 dark:border-stone-600 shrink-0"
+                    />
                     <input
                       ref={inputRef}
                       type="text"
@@ -2215,8 +2231,17 @@ const TasksView: React.FC = () => {
                       onChange={(e) => setNewTitle(e.target.value)}
                       onKeyDown={handleKeyDown}
                       placeholder="What needs to be done?"
-                      className="flex-1 min-w-0 h-11 bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700/80 rounded-xl px-4 text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 dark:focus:ring-stone-600 transition-all shadow-xs"
+                      className="flex-1 min-w-0 bg-transparent py-0 leading-none translate-y-[0.5px] text-[15px] font-medium text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
                     />
+                    <button
+                      type="button"
+                      tabIndex={isAdding ? 0 : -1}
+                      onClick={handleCreateTask}
+                      disabled={!newTitle.trim()}
+                      className="hidden sm:inline-flex h-8 px-3.5 items-center justify-center rounded-xl bg-[#18181b] hover:bg-[#27272a] text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs leading-none font-semibold whitespace-nowrap shrink-0 transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                    >
+                      Add Task
+                    </button>
                     <button
                       type="button"
                       tabIndex={isAdding ? 0 : -1}
@@ -2227,156 +2252,169 @@ const TasksView: React.FC = () => {
                         inputRef.current?.blur();
                       }}
                       aria-label="Close"
-                      className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0 bg-stone-200/70 dark:bg-stone-800 hover:bg-stone-300 dark:hover:bg-stone-700 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 transition-all active:scale-95 cursor-pointer"
+                      title="Cancel (Esc)"
+                      className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-stone-400 hover:text-stone-700 hover:bg-stone-200/70 dark:text-stone-500 dark:hover:text-stone-200 dark:hover:bg-stone-700/60 transition-colors cursor-pointer"
                     >
-                      <Close className="!text-[18px]" />
+                      <Close className="!text-[16px]" />
                     </button>
                   </div>
 
-                {/* Dynamic Pickers & Controls Row */}
-                <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
-                  {/* Section picker */}
-                  <SectionSwitch
-                    fullWidthOnMobile
-                    value={newSection}
-                    onChange={(secId) => {
-                      if (secId === "today" && todayTime) {
-                        const p = parseTimeString(todayTime);
-                        const now = new Date();
-                        const nowMin = now.getHours() * 60 + now.getMinutes();
-                        if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
-                          setTodayTime(getDefaultTimeForToday());
+                  {/* Dynamic Pickers & Controls Footer */}
+                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-2 px-3.5 sm:px-5 py-3 sm:py-2.5 border-t border-stone-100 dark:border-stone-800 bg-stone-50/75 dark:bg-stone-800/35 rounded-b-2xl text-xs">
+                    {/* Section picker */}
+                    <SectionSwitch
+                      fullWidthOnMobile
+                      value={newSection}
+                      onChange={(secId) => {
+                        if (secId === "today" && todayTime) {
+                          const p = parseTimeString(todayTime);
+                          const now = new Date();
+                          const nowMin = now.getHours() * 60 + now.getMinutes();
+                          if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
+                            setTodayTime(getDefaultTimeForToday());
+                          }
                         }
-                      }
-                      setNewSection(secId);
-                    }}
-                  />
+                        setNewSection(secId);
+                      }}
+                    />
 
-                  <SectionInputsTransition
-                    section={newSection}
-                    fullWidthOnMobile
-                    panels={{
-                      today: (
-                        <div className="flex items-center whitespace-nowrap">
-                          <ModernTimePicker
-                            value={todayTime}
-                            onChange={(t) => setTodayTime(t)}
-                            placeholder="Add time"
-                            allowClear={true}
-                            isToday={true}
-                          />
-                        </div>
-                      ),
-                      this_week: (
-                        <div className="flex flex-wrap items-center gap-2 whitespace-nowrap w-full sm:w-auto">
-                          <ModernDayPicker
-                            value={weekDay}
-                            onChange={(day) => setWeekDay(day)}
-                            options={remainingDays}
-                            fullWidthOnMobile
-                          />
-                          <ModernTimePicker
-                            value={weekTime}
-                            onChange={(t) => setWeekTime(t)}
-                            placeholder="Add time"
-                            allowClear={true}
-                            fullWidthOnMobile
-                          />
-                        </div>
-                      ),
-                      later: (
-                        <div className="flex flex-wrap items-center gap-2 whitespace-nowrap w-full sm:w-auto">
-                          <ModernDatePicker
-                            value={laterDate}
-                            disabled={isNoDate}
-                            fullWidthOnMobile
-                            onChange={(d) => {
-                              setLaterDate(d);
-                              setIsNoDate(false);
-                              const todayStr = new Date().toLocaleDateString("en-US", {
-                                month: "short",
-                                day: "numeric",
-                              });
-                              if (d.trim() === todayStr && laterTime) {
-                                const p = parseTimeString(laterTime);
-                                const now = new Date();
-                                const nowMin = now.getHours() * 60 + now.getMinutes();
-                                if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
-                                  const earliest = getEarliestValidTime(p.is24h);
-                                  const newTime = p.is24h
-                                    ? `${String(earliest.hour).padStart(2, "0")}:${earliest.minute}`
-                                    : `${earliest.hour}:${earliest.minute} ${earliest.period}`;
-                                  setLaterTime(newTime);
-                                }
-                              }
-                            }}
-                          />
-
-                          <SectionInputSlot active={!isNoDate} activeClassName="flex-1 sm:flex-none">
+                    <SectionInputsTransition
+                      section={newSection}
+                      fullWidthOnMobile
+                      panels={{
+                        today: (
+                          <div className="flex items-center whitespace-nowrap">
                             <ModernTimePicker
-                              value={laterTime}
-                              onChange={(t) => setLaterTime(t)}
+                              value={todayTime}
+                              onChange={(t) => setTodayTime(t)}
                               placeholder="Add time"
                               allowClear={true}
-                              isToday={isLaterToday}
+                              isToday={true}
+                            />
+                          </div>
+                        ),
+                        this_week: (
+                          <div className="flex flex-wrap items-center gap-2 whitespace-nowrap w-full sm:w-auto">
+                            <ModernDayPicker
+                              value={weekDay}
+                              onChange={(day) => setWeekDay(day)}
+                              options={remainingDays}
                               fullWidthOnMobile
                             />
-                          </SectionInputSlot>
+                            <ModernTimePicker
+                              value={weekTime}
+                              onChange={(t) => setWeekTime(t)}
+                              placeholder="Add time"
+                              allowClear={true}
+                              fullWidthOnMobile
+                            />
+                          </div>
+                        ),
+                        later: (
+                          <div className="flex flex-wrap items-center gap-2 whitespace-nowrap w-full sm:w-auto">
+                            <ModernDatePicker
+                              value={laterDate}
+                              disabled={isNoDate}
+                              onEnable={() => setIsNoDate(false)}
+                              fullWidthOnMobile
+                              onChange={(d) => {
+                                setLaterDate(d);
+                                setIsNoDate(false);
+                                const todayStr = new Date().toLocaleDateString("en-US", {
+                                  month: "short",
+                                  day: "numeric",
+                                });
+                                if (d.trim() === todayStr && laterTime) {
+                                  const p = parseTimeString(laterTime);
+                                  const now = new Date();
+                                  const nowMin = now.getHours() * 60 + now.getMinutes();
+                                  if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
+                                    const earliest = getEarliestValidTime(p.is24h);
+                                    const newTime = p.is24h
+                                      ? `${String(earliest.hour).padStart(2, "0")}:${earliest.minute}`
+                                      : `${earliest.hour}:${earliest.minute} ${earliest.period}`;
+                                    setLaterTime(newTime);
+                                  }
+                                }
+                              }}
+                            />
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsNoDate(!isNoDate);
-                              if (!isNoDate) setLaterTime("");
-                            }}
-                            className={`h-9 px-3 rounded-xl text-xs font-medium transition-colors border cursor-pointer flex-1 sm:flex-none text-center ${
-                              isNoDate
-                                ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
-                                : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
-                            }`}
-                          >
-                            No date
-                          </button>
-                        </div>
-                      ),
-                    }}
-                  />
+                            <SectionInputSlot active={!isNoDate} activeClassName="flex-1 sm:flex-none">
+                              <ModernTimePicker
+                                value={laterTime}
+                                onChange={(t) => setLaterTime(t)}
+                                placeholder="Add time"
+                                allowClear={true}
+                                isToday={isLaterToday}
+                                fullWidthOnMobile
+                              />
+                            </SectionInputSlot>
 
-                  {/* Tag quick input */}
-                  <input
-                    type="text"
-                    disabled={!isAdding}
-                    tabIndex={isAdding ? 0 : -1}
-                    value={newTag}
-                    onChange={(e) => setNewTag(e.target.value)}
-                    placeholder="#tag"
-                    className="h-9 px-3 flex-1 min-w-[80px] sm:flex-none sm:w-24 rounded-xl bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 shadow-xs"
-                  />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsNoDate(!isNoDate);
+                                if (!isNoDate) setLaterTime("");
+                              }}
+                              className={`h-9 px-3 inline-flex items-center justify-center rounded-xl text-xs leading-none font-medium transition-colors border cursor-pointer flex-1 sm:flex-none text-center ${
+                                isNoDate
+                                  ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
+                                  : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-200/80 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
+                              }`}
+                            >
+                              No date
+                            </button>
+                          </div>
+                        ),
+                      }}
+                    />
 
-                  <button
-                    type="button"
-                    onClick={handleCreateTask}
-                    disabled={!newTitle.trim()}
-                    className="h-9 px-4 rounded-xl bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs font-semibold whitespace-nowrap shrink-0 sm:ml-auto shadow-xs transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                  >
-                    Add Task
-                  </button>
-                </div>
+                    {/* Tag quick input */}
+                    <div className="h-9 px-3 flex-1 min-w-[90px] flex items-center rounded-xl bg-white dark:bg-stone-900/70 border border-stone-200/80 dark:border-stone-700/70 focus-within:border-stone-400 dark:focus-within:border-stone-500 transition-colors">
+                      <input
+                        type="text"
+                        disabled={!isAdding}
+                        tabIndex={isAdding ? 0 : -1}
+                        value={newTag}
+                        onChange={(e) => setNewTag(e.target.value)}
+                        placeholder="#tag"
+                        className="w-full bg-transparent text-xs leading-normal -translate-y-[1px] text-stone-800 dark:text-stone-200 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+                      />
+                    </div>
 
-                <TagSuggestionStrip
-                  suggestions={newTaskGemini.suggestions}
-                  loading={newTaskGemini.loading}
-                  error={newTaskGemini.error}
-                  needsApiKey={newTaskGemini.needsApiKey}
-                  disabled={newTaskGemini.disabled}
-                  tone="neutral"
-                  compact
-                  onSelectTag={(suggested) =>
-                    setNewTag((prev) => appendTagToString(prev, suggested))
-                  }
-                  onRefresh={newTaskGemini.refresh}
-                  onOpenSettings={() => setGeminiSettingsOpen(true)}
-                />
+                    {/* Mobile Add Task CTA */}
+                    <button
+                      type="button"
+                      tabIndex={isAdding ? 0 : -1}
+                      onClick={handleCreateTask}
+                      disabled={!newTitle.trim()}
+                      className="sm:hidden w-full h-10 inline-flex items-center justify-center rounded-xl bg-[#18181b] hover:bg-[#27272a] text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-[13px] leading-none font-semibold transition-all active:scale-[0.99] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                    >
+                      Add Task
+                    </button>
+                  </div>
+
+                  {(newTaskGemini.suggestions.length > 0 ||
+                    newTaskGemini.loading ||
+                    newTaskGemini.error ||
+                    newTaskGemini.needsApiKey) && (
+                    <div className="px-4 sm:px-5 pb-2.5 bg-stone-50/75 dark:bg-stone-800/35 rounded-b-2xl">
+                      <TagSuggestionStrip
+                        suggestions={newTaskGemini.suggestions}
+                        loading={newTaskGemini.loading}
+                        error={newTaskGemini.error}
+                        needsApiKey={newTaskGemini.needsApiKey}
+                        disabled={newTaskGemini.disabled}
+                        tone="neutral"
+                        compact
+                        onSelectTag={(suggested) =>
+                          setNewTag((prev) => appendTagToString(prev, suggested))
+                        }
+                        onRefresh={newTaskGemini.refresh}
+                        onOpenSettings={() => setGeminiSettingsOpen(true)}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -2584,7 +2622,7 @@ const TasksView: React.FC = () => {
           onClose={() => setEditingTask(null)}
           PaperProps={{
             className:
-              "!rounded-[28px] !p-0 !bg-white dark:!bg-[#1c1917] !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[560px] w-full select-none !overflow-visible",
+              "!m-4 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white dark:!bg-[#1c1917] !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[560px] w-full select-none !overflow-visible",
           }}
         >
           <div className="p-5 sm:p-6 flex flex-col">
@@ -2624,10 +2662,11 @@ const TasksView: React.FC = () => {
             </div>
 
             {/* Pickers & Controls */}
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs mb-6">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs mb-4 sm:mb-5">
               {/* Section picker */}
               <SectionSwitch
                 variant="modal"
+                fullWidthOnMobile
                 value={editSection}
                 onChange={(secId) => {
                   if (secId === "today" && editTodayTime) {
@@ -2644,6 +2683,7 @@ const TasksView: React.FC = () => {
 
               <SectionInputsTransition
                 section={editSection}
+                fullWidthOnMobile
                 panels={{
                   today: (
                     <div className="flex items-center whitespace-nowrap">
@@ -2657,37 +2697,42 @@ const TasksView: React.FC = () => {
                     </div>
                   ),
                   this_week: (
-                    <div className="flex items-center gap-2.5 whitespace-nowrap">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 whitespace-nowrap w-full sm:w-auto">
                       <ModernDayPicker
                         value={editWeekDay}
                         onChange={(day) => setEditWeekDay(day)}
                         options={remainingDays}
+                        fullWidthOnMobile
                       />
                       <ModernTimePicker
                         value={editWeekTime}
                         onChange={(t) => setEditWeekTime(t)}
                         placeholder="Add time"
                         allowClear={true}
+                        fullWidthOnMobile
                       />
                     </div>
                   ),
                   later: (
-                    <div className="flex items-center gap-2.5 whitespace-nowrap">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 whitespace-nowrap w-full sm:w-auto">
                       <ModernDatePicker
                         value={editLaterDate}
                         disabled={editIsNoDate}
+                        onEnable={() => setEditIsNoDate(false)}
+                        fullWidthOnMobile
                         onChange={(d) => {
                           setEditLaterDate(d);
                           setEditIsNoDate(false);
                         }}
                       />
-                      <SectionInputSlot active={!editIsNoDate} collapseMarginClass="-ml-2.5">
+                      <SectionInputSlot active={!editIsNoDate} collapseMarginClass="sm:-ml-2.5" activeClassName="flex-1 sm:flex-none">
                         <ModernTimePicker
                           value={editLaterTime}
                           onChange={(t) => setEditLaterTime(t)}
                           placeholder="Add time"
                           allowClear={true}
                           isToday={isEditLaterToday}
+                          fullWidthOnMobile
                         />
                       </SectionInputSlot>
                       <button
@@ -2696,7 +2741,7 @@ const TasksView: React.FC = () => {
                           setEditIsNoDate(!editIsNoDate);
                           if (!editIsNoDate) setEditLaterTime("");
                         }}
-                        className={`h-9 px-3 rounded-xl text-xs font-medium transition-colors border cursor-pointer ${
+                        className={`h-9 px-3 inline-flex items-center justify-center rounded-xl text-xs leading-none font-medium transition-colors border cursor-pointer flex-1 sm:flex-none text-center ${
                           editIsNoDate
                             ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
                             : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
@@ -2715,7 +2760,7 @@ const TasksView: React.FC = () => {
                 value={editTag}
                 onChange={(e) => setEditTag(e.target.value)}
                 placeholder="#tag"
-                className="h-9 px-3.5 w-24 sm:w-28 rounded-xl bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 shadow-xs"
+                className="h-9 px-3.5 flex-1 min-w-[90px] sm:flex-none sm:w-28 rounded-xl bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 shadow-xs"
               />
             </div>
 
@@ -2735,7 +2780,7 @@ const TasksView: React.FC = () => {
             />
 
             {/* Dialog Footer Actions */}
-            <div className="flex items-center justify-between pt-3 border-t border-stone-100 dark:border-stone-800/80">
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 dark:border-stone-800/80">
               <button
                 type="button"
                 onClick={() => {
@@ -2743,17 +2788,17 @@ const TasksView: React.FC = () => {
                     setDeletingTask({ id: editingTask.id, title: editingTask.title });
                   }
                 }}
-                className="h-9 px-3 rounded-xl text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center gap-1.5 cursor-pointer"
+                className="h-9 px-2.5 sm:px-3 rounded-xl text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <DeleteOutline className="!text-[17px]" />
                 <span>Delete task</span>
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingTask(null)}
-                  className="h-9 px-4 rounded-xl text-xs font-semibold text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+                  className="h-9 px-3 sm:px-4 rounded-xl text-xs font-semibold text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -2761,7 +2806,7 @@ const TasksView: React.FC = () => {
                   type="button"
                   onClick={handleSaveEdit}
                   disabled={!editTitle.trim()}
-                  className="h-9 px-5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs font-semibold shadow-xs transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  className="h-9 px-4 sm:px-5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs font-semibold shadow-xs transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap cursor-pointer"
                 >
                   Save changes
                 </button>

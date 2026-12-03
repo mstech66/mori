@@ -1159,7 +1159,7 @@ const NoteModal: React.FC = () => {
               placeholder={
                 type === "photo"
                   ? "Write a description or details for this photo"
-                  : "Take a note, or type \\ for a code block"
+                  : "Take a note, or type / to insert checklist, code, or table"
               }
             />
           </div>

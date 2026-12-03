@@ -5,12 +5,18 @@ export type TableData = {
   rows: string[][];
 };
 
+export type ChecklistItem = {
+  checked: boolean;
+  text: string;
+};
+
 export type NoteContentSegment =
   | { type: "text"; value: string }
   | { type: "link"; value: string; href: string }
   | { type: "inline-code"; value: string; raw?: string }
   | { type: "code-block"; language: string; code: string }
-  | { type: "table"; headers: string[]; rows: string[][] };
+  | { type: "table"; headers: string[]; rows: string[][] }
+  | { type: "checklist"; items: ChecklistItem[] };
 
 // Matches fenced code blocks: ```lang\n...\n```
 // Supports optional language identifier and CRLF/LF line endings.
@@ -111,8 +117,10 @@ export function normalizeTableData(
   };
 }
 
+const CHECKLIST_LINE_REGEX = /^\s*[-*]\s+\[([ xX])\]\s?(.*)$/;
+
 /**
- * Splits a non-code-block chunk into Markdown table segments and inline-parsed text.
+ * Splits a non-code-block chunk into Markdown table, checklist, and inline-parsed text segments.
  */
 function parseNonCodeContent(text: string): NoteContentSegment[] {
   if (!text) return [];
@@ -121,9 +129,9 @@ function parseNonCodeContent(text: string): NoteContentSegment[] {
   const segments: NoteContentSegment[] = [];
   let textLines: string[] = [];
 
-  const flushTextLines = (hasFollowingTable: boolean) => {
+  const flushTextLines = (hasFollowingBlock: boolean) => {
     if (textLines.length === 0) return;
-    const joined = textLines.join("\n") + (hasFollowingTable ? "\n" : "");
+    const joined = textLines.join("\n") + (hasFollowingBlock ? "\n" : "");
     segments.push(...parseInlineSegments(joined));
     textLines = [];
   };
@@ -147,6 +155,24 @@ function parseNonCodeContent(text: string): NoteContentSegment[] {
         type: "table",
         headers: normalized.headers,
         rows: normalized.rows,
+      });
+      i = j - 1;
+    } else if (CHECKLIST_LINE_REGEX.test(lines[i])) {
+      flushTextLines(true);
+      const items: ChecklistItem[] = [];
+      let j = i;
+      while (j < lines.length) {
+        const m = lines[j].match(CHECKLIST_LINE_REGEX);
+        if (!m) break;
+        items.push({
+          checked: m[1].toLowerCase() === "x",
+          text: m[2] ?? "",
+        });
+        j += 1;
+      }
+      segments.push({
+        type: "checklist",
+        items,
       });
       i = j - 1;
     } else {
@@ -213,10 +239,17 @@ export function hasCodeContent(text: string): boolean {
   );
 }
 
+export type NoteChecklistItem = {
+  id: string;
+  checked: boolean;
+  text: string;
+};
+
 export type NoteBlock =
   | { id: string; type: "text"; text: string }
   | { id: string; type: "code"; language: string; code: string }
-  | { id: string; type: "table"; headers: string[]; rows: string[][] };
+  | { id: string; type: "table"; headers: string[]; rows: string[][] }
+  | { id: string; type: "checklist"; items: NoteChecklistItem[] };
 
 let blockCounter = 0;
 export function createBlockId(): string {
@@ -264,6 +297,17 @@ export function parseContentToBlocks(content: string): NoteBlock[] {
         type: "table",
         headers: seg.headers,
         rows: seg.rows,
+      });
+    } else if (seg.type === "checklist") {
+      flushText(true);
+      blocks.push({
+        id: createBlockId(),
+        type: "checklist",
+        items: seg.items.map((item) => ({
+          id: createBlockId(),
+          checked: item.checked,
+          text: item.text,
+        })),
       });
     } else if (seg.type === "inline-code") {
       textBuffer += seg.raw ?? `\`${seg.value}\``;
@@ -318,6 +362,13 @@ export function serializeBlocksToContent(blocks: NoteBlock[]): string {
       parts.push(`\`\`\`${block.language}\n${block.code}\n\`\`\``);
     } else if (block.type === "table") {
       parts.push(serializeTableToMarkdown(block.headers, block.rows));
+    } else if (block.type === "checklist") {
+      const lines = block.items.map(
+        (item) => `- [${item.checked ? "x" : " "}] ${item.text}`
+      );
+      if (lines.length > 0) {
+        parts.push(lines.join("\n"));
+      }
     } else if (block.text.length > 0) {
       parts.push(block.text);
     }

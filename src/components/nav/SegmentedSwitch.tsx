@@ -1,11 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActiveTab, viewActions } from "@/store/View";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 
 interface SegmentedSwitchProps {
   className?: string;
+  initialTab?: ActiveTab;
   onTabChange?: (tab: ActiveTab) => void;
 }
 
@@ -17,14 +18,33 @@ const TABS: { id: ActiveTab; label: string; path: string }[] = [
 
 const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
   className = "",
+  initialTab,
   onTabChange,
 }) => {
   const dispatch = useAppDispatch();
-  const activeTab = useAppSelector((state) => state.view.activeTab);
+  const storeActiveTab = useAppSelector((state) => state.view.activeTab);
+  const syncedInitialRef = useRef(false);
+  useEffect(() => {
+    syncedInitialRef.current = true;
+  }, []);
+  const activeTab = syncedInitialRef.current
+    ? storeActiveTab
+    : initialTab ?? storeActiveTab;
   const activeIndex = Math.max(
     0,
     TABS.findIndex((t) => t.id === activeTab)
   );
+
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startIndex: number;
+    pillWidth: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const [dragIndexOffset, setDragIndexOffset] = useState<number | null>(null);
 
   const handleSelect = (tab: ActiveTab, targetPath: string) => {
     if (tab === activeTab) return;
@@ -38,24 +58,108 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
     }
   };
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    const track = trackRef.current;
+    if (!track) return;
+
+    const rect = track.getBoundingClientRect();
+    const innerWidth = Math.max(1, rect.width - 8);
+    const pillWidth = innerWidth / TABS.length;
+
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startIndex: activeIndex,
+      pillWidth,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = dragStateRef.current;
+    if (!state || e.pointerId !== state.pointerId) return;
+
+    const dx = e.clientX - state.startX;
+    if (!state.moved) {
+      if (Math.abs(dx) < 5) return;
+      state.moved = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+
+    const nextOffset = Math.max(
+      0,
+      Math.min(TABS.length - 1, state.startIndex + dx / state.pillWidth)
+    );
+    setDragIndexOffset(nextOffset);
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = dragStateRef.current;
+    if (!state || e.pointerId !== state.pointerId) return;
+
+    if (state.moved) {
+      const dx = e.clientX - state.startX;
+      const finalOffset = Math.max(
+        0,
+        Math.min(TABS.length - 1, state.startIndex + dx / state.pillWidth)
+      );
+      const targetIndex = Math.round(finalOffset);
+      const targetTab = TABS[targetIndex];
+      if (targetTab) {
+        handleSelect(targetTab.id, targetTab.path);
+      }
+
+      suppressClickRef.current = true;
+      requestAnimationFrame(() => {
+        suppressClickRef.current = false;
+      });
+
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    }
+
+    dragStateRef.current = null;
+    setDragIndexOffset(null);
+  };
+
+  const isDragging = dragIndexOffset !== null;
+  const visualIndex = isDragging ? dragIndexOffset : activeIndex;
+  const highlightedIndex = isDragging
+    ? Math.round(dragIndexOffset)
+    : activeIndex;
+
   return (
     <div
+      ref={trackRef}
       role="tablist"
       aria-label="View switcher"
-      className={`relative inline-flex items-center h-9 sm:h-auto rounded-full bg-[#ebece5] dark:bg-stone-800/80 p-1 border border-stone-300/40 dark:border-stone-700/50 select-none shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] ${className}`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
+      className={`relative flex-1 max-w-[236px] sm:flex-initial sm:max-w-none inline-flex items-center rounded-full bg-[#ebece5] dark:bg-stone-800/80 p-1 border border-stone-300/40 dark:border-stone-700/50 select-none touch-none shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] ${
+        isDragging ? "cursor-grabbing" : ""
+      } ${className}`}
     >
       {/* Smooth sliding pill indicator */}
       <span
         aria-hidden="true"
-        className="absolute top-1 bottom-1 w-[calc((100%-8px)/3)] rounded-full bg-white dark:bg-stone-700 shadow-[0_1px_3px_rgba(0,0,0,0.1),0_1px_2px_rgba(0,0,0,0.06)] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform pointer-events-none"
+        className={`absolute top-1 bottom-1 w-[calc((100%-8px)/3)] rounded-full bg-white dark:bg-stone-700 shadow-[0_1px_3px_rgba(0,0,0,0.1),0_1px_2px_rgba(0,0,0,0.06)] will-change-transform pointer-events-none ${
+          isDragging
+            ? "transition-none scale-[1.02]"
+            : "transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+        }`}
         style={{
           left: "4px",
-          transform: `translateX(${activeIndex * 100}%)`,
+          transform: `translateX(${visualIndex * 100}%)`,
         }}
       />
 
-      {TABS.map((tab) => {
+      {TABS.map((tab, tabIdx) => {
         const isSelected = activeTab === tab.id;
+        const isHighlighted = highlightedIndex === tabIdx;
         return (
           <button
             key={tab.id}
@@ -65,9 +169,14 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
             aria-selected={isSelected}
             aria-controls={`view-${tab.id}`}
             tabIndex={isSelected ? 0 : -1}
-            onClick={() => handleSelect(tab.id, tab.path)}
-            className={`relative z-10 flex-1 px-2.5 sm:px-5 py-1 sm:py-1.5 min-w-[52px] sm:min-w-[70px] text-center text-xs sm:text-sm font-medium rounded-full cursor-pointer transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
-              isSelected
+            onClick={() => {
+              if (suppressClickRef.current) return;
+              handleSelect(tab.id, tab.path);
+            }}
+            className={`relative z-10 flex-1 px-3 sm:px-5 py-2 sm:py-1.5 min-w-0 sm:min-w-[70px] text-center text-[13px] sm:text-sm font-medium rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
+              isDragging ? "cursor-grabbing" : "cursor-pointer"
+            } ${
+              isHighlighted
                 ? "font-semibold text-stone-900 dark:text-stone-100"
                 : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
             }`}

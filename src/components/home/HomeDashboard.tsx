@@ -2,7 +2,6 @@
 
 import React, { useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowForward, Check, Add } from "@mui/icons-material";
-import { Zoom } from "@mui/material";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import {
   DEFAULT_TAGS,
@@ -440,7 +439,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       id="view-home"
       role="tabpanel"
       aria-labelledby="tab-home"
-      className="w-full max-w-[1280px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-1 sm:pt-3 pb-20"
+      className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-20"
     >
       {/* Header Row: Date & Summary Counts */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 sm:gap-2 mb-4 sm:mb-5">
@@ -459,7 +458,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       {/* Quick Capture Bar */}
       <form
         onSubmit={handleCaptureSubmit}
-        className="w-full rounded-[16px] sm:rounded-[18px] bg-white dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800 px-3.5 sm:px-5 py-2 sm:py-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 shadow-[0_1px_3px_rgba(0,0,0,0.03)] mb-5 sm:mb-7 focus-within:border-stone-300 dark:focus-within:border-stone-700 transition-colors"
+        className="w-full rounded-full bg-white dark:bg-stone-900 border border-stone-200/75 dark:border-stone-800 shadow-[0_2px_10px_rgba(0,0,0,0.035)] dark:shadow-none flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 mb-5 sm:mb-7 transition-shadow focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] focus-within:border-stone-300 dark:focus-within:border-stone-700"
       >
         <input
           type="text"
@@ -467,10 +466,10 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           onChange={(e) => setCaptureInput(e.target.value)}
           placeholder='Add a task or note... e.g. "call bank fri 11am"'
           aria-label="Quick capture task or note"
-          className="flex-1 min-w-0 bg-transparent text-[14px] sm:text-[14.5px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 outline-none"
+          className="flex-1 min-w-0 bg-transparent text-[14.5px] sm:text-[15px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
         />
 
-        <div className="flex items-center gap-2 sm:gap-2.5 ml-auto shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {captureInput.trim().length > 0 && (
             <button
               type="button"
@@ -487,10 +486,13 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               <span aria-hidden="true" className="text-[11px]">
                 ✦
               </span>
-              <span>
+              <span className="hidden sm:inline">
                 {captureMode === "task"
                   ? `Task · ${parsed.previewMeta}`
                   : `Note${parsed.tags.length > 0 ? ` · ${parsed.tags.join(" ")}` : " · Board"}`}
+              </span>
+              <span className="sm:hidden">
+                {captureMode === "task" ? "Task" : "Note"}
               </span>
             </button>
           )}
@@ -498,7 +500,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           <button
             type="submit"
             disabled={!captureInput.trim()}
-            className="px-4 sm:px-5 py-1.5 sm:py-2 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-900 text-[13px] sm:text-[13.5px] font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="rounded-full bg-[#18181b] hover:bg-[#27272a] dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 px-4 sm:px-5 py-2 sm:py-2.5 text-[13.5px] sm:text-[14px] font-medium inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
             Add
           </button>
@@ -657,7 +659,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                     type="button"
                     onClick={() => dispatch(noteActions.setSelectedTag(tag))}
                     aria-pressed={isSelected}
-                    className={`shrink-0 px-3.5 py-1 rounded-full text-[12.5px] font-medium tracking-tight transition-colors duration-150 cursor-pointer select-none ${
+                    className={`shrink-0 inline-flex items-center justify-center h-7 px-3.5 rounded-full text-[12.5px] leading-none font-medium tracking-tight transition-colors duration-150 cursor-pointer select-none ${
                       isSelected
                         ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900"
                         : "bg-[#e5e7e0] text-stone-800 hover:bg-[#dcdfd6] dark:bg-stone-800/80 dark:text-stone-300 dark:hover:bg-stone-700/90"
@@ -701,15 +703,19 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
             <div className="flex items-start gap-2.5 sm:gap-4">
               {columns.map((columnItems, colIndex) => (
                 <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-2.5 sm:gap-4">
-                  {columnItems.map((item) => {
+                  {columnItems.map((item, rowIndex) => {
                     const { note } = item;
+                    const dropDelayMs = Math.min(rowIndex * 80 + colIndex * 45, 700);
                     return (
                       <div
                         key={item.key}
                         data-masonry-key={item.key}
                         ref={registerItem(item.key)}
                       >
-                        <Zoom in={true} timeout={260}>
+                        <div
+                          className="animate-mori-card-drop"
+                          style={{ animationDelay: `${dropDelayMs}ms` }}
+                        >
                           <Note
                             id={note.id}
                             title={note.title}
@@ -726,7 +732,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                             createdAt={note.createdAt}
                             updatedAt={note.updatedAt}
                           />
-                        </Zoom>
+                        </div>
                       </div>
                     );
                   })}

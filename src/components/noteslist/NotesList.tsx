@@ -2,7 +2,6 @@
 
 import React, { useMemo, useState } from "react";
 import { Add } from "@mui/icons-material";
-import { Zoom } from "@mui/material";
 import { modalActions } from "@/store/Modal";
 import { noteActions, noteHasTag, NoteItem, getNoteImages } from "@/store/Note";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
@@ -131,7 +130,7 @@ const NotesList: React.FC = () => {
   const { columns, registerItem } = useMasonryColumns(masonryItems, columnCount);
 
   return (
-    <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-3.5 sm:px-6 lg:px-8 pb-16">
+    <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-0 pb-16">
       {/* Search & Ask AI Bar */}
       <NotesSearchAsk
         query={searchQuery}
@@ -146,7 +145,7 @@ const NotesList: React.FC = () => {
       <div className="flex items-start gap-2.5 sm:gap-4">
         {columns.map((columnItems, colIndex) => (
           <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-2.5 sm:gap-4">
-            {columnItems.map((item) => {
+            {columnItems.map((item, rowIndex) => {
               if (item.kind === "new") {
                 return (
                   <div
@@ -218,13 +217,17 @@ const NotesList: React.FC = () => {
               }
 
               const { note } = item;
+              const dropDelayMs = Math.min(rowIndex * 80 + colIndex * 45, 700);
               return (
                 <div
                   key={item.key}
                   data-masonry-key={item.key}
                   ref={registerItem(item.key)}
                 >
-                  <Zoom in={true} timeout={300}>
+                  <div
+                    className="animate-mori-card-drop"
+                    style={{ animationDelay: `${dropDelayMs}ms` }}
+                  >
                     <Note
                       id={note.id}
                       title={note.title}
@@ -241,7 +244,7 @@ const NotesList: React.FC = () => {
                       createdAt={note.createdAt}
                       updatedAt={note.updatedAt}
                     />
-                  </Zoom>
+                  </div>
                 </div>
               );
             })}
