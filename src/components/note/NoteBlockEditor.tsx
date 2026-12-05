@@ -1737,7 +1737,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
               <div className="relative grid w-full">
                 <div
                   aria-hidden="true"
-                  className={`col-start-1 row-start-1 z-20 pointer-events-none w-full text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words p-0 m-0 ${
+                  className={`col-start-1 row-start-1 z-20 pointer-events-none w-full text-base sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words p-0 m-0 ${
                     isDark ? "text-white/95" : "text-stone-800"
                   }`}
                 >
@@ -1821,7 +1821,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       ? 5
                       : Math.max(1, block.text.split("\n").length)
                   }
-                  className={`col-start-1 row-start-1 z-10 w-full h-full resize-none overflow-hidden bg-transparent outline-none border-0 p-0 m-0 text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words text-transparent ${
+                  className={`col-start-1 row-start-1 z-10 w-full h-full resize-none overflow-hidden bg-transparent outline-none border-0 p-0 m-0 text-base sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words text-transparent ${
                     isDark
                       ? "caret-white placeholder:text-white/40 selection:bg-white/25"
                       : "caret-stone-900 placeholder:text-stone-500/60 selection:bg-stone-900/15"

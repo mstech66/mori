@@ -846,7 +846,7 @@ const NoteModal: React.FC = () => {
                           }
                         }}
                         placeholder="Paste image link and press Enter..."
-                        className={`!w-full !text-xs !rounded-xl !px-3 !py-1.5 border transition-all ${
+                        className={`!w-full !text-base sm:!text-xs !rounded-xl !px-3 !py-1.5 border transition-all ${
                           isDark
                             ? "!bg-black/20 !text-white border-white/20 placeholder:!text-white/50"
                             : "!bg-black/[0.04] !text-stone-900 border-black/10 placeholder:!text-stone-500"
@@ -1071,7 +1071,7 @@ const NoteModal: React.FC = () => {
                       }
                     }}
                     placeholder="Paste image link (https://...) and press Enter"
-                    className={`!w-full !text-xs !rounded-xl !px-3 !py-2 border transition-all ${
+                    className={`!w-full !text-base sm:!text-xs !rounded-xl !px-3 !py-2 border transition-all ${
                       isDark
                         ? "!bg-black/20 !text-white border-white/20 placeholder:!text-white/50"
                         : "!bg-black/[0.04] !text-stone-900 border-black/10 placeholder:!text-stone-500"
@@ -1105,7 +1105,12 @@ const NoteModal: React.FC = () => {
                 }
               }}
               placeholder={type === "photo" ? "Photo Title" : "Title"}
-              autoFocus={!isUpdating && type === "text"}
+              autoFocus={
+                !isUpdating &&
+                type === "text" &&
+                typeof window !== "undefined" &&
+                window.matchMedia("(pointer: fine)").matches
+              }
               className={`!w-full !text-2xl sm:!text-[26px] !font-bold !tracking-tight ${
                 isDark
                   ? "!text-white placeholder:!text-white/45"
@@ -1210,13 +1215,13 @@ const NoteModal: React.FC = () => {
                     e.preventDefault();
                   }
                 }}
-                className={`!text-xs !w-full flex-1 !p-0 ${
+                className={`!text-base sm:!text-xs !w-full flex-1 !p-0 ${
                   isDark
                     ? "!text-white placeholder:!text-white/40"
                     : "!text-stone-800 placeholder:!text-stone-400"
                 }`}
                 inputProps={{
-                  className: "!p-0 !m-0 !leading-[20px] !text-xs",
+                  className: "!p-0 !m-0 !leading-[20px] !text-base sm:!text-xs",
                   style: { padding: 0, margin: 0, lineHeight: "20px" },
                 }}
               />

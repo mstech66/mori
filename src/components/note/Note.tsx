@@ -238,10 +238,10 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                 onClick={handleTogglePin}
                 aria-label={pinned ? "Unpin note" : "Pin note"}
                 title={pinned ? "Unpin note" : "Pin note"}
-                className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer ${
+                className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full items-center justify-center transition-all duration-150 cursor-pointer ${
                   pinned
-                    ? "bg-stone-900/85 text-white shadow-sm opacity-100"
-                    : "bg-white/85 dark:bg-stone-900/80 text-stone-700 dark:text-stone-200 shadow-sm opacity-0 group-hover:opacity-100 hover:scale-105"
+                    ? "flex bg-stone-900/85 text-white shadow-sm opacity-100"
+                    : "hidden [@media(hover:hover)]:flex bg-white/85 dark:bg-stone-900/80 text-stone-700 dark:text-stone-200 shadow-sm opacity-0 group-hover:opacity-100 hover:scale-105"
                 }`}
               >
                 {pinned ? (
@@ -373,14 +373,14 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                     onClick={handleTogglePin}
                     aria-label={pinned ? "Unpin note" : "Pin note"}
                     title={pinned ? "Unpin note" : "Pin note"}
-                    className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer ${
+                    className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full items-center justify-center transition-all duration-150 cursor-pointer ${
                       pinned
                         ? isDark
-                          ? "bg-white/25 text-white opacity-100"
-                          : "bg-black/12 text-stone-900 opacity-100"
+                          ? "flex bg-white/25 text-white opacity-100"
+                          : "flex bg-black/12 text-stone-900 opacity-100"
                         : isDark
-                        ? "bg-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/25"
-                        : "bg-black/[0.06] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/10"
+                        ? "hidden [@media(hover:hover)]:flex bg-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/25"
+                        : "hidden [@media(hover:hover)]:flex bg-black/[0.06] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/10"
                     }`}
                   >
                     {pinned ? (

@@ -2289,7 +2289,7 @@ const TasksView: React.FC = () => {
                       onChange={(e) => setNewTitle(e.target.value)}
                       onKeyDown={handleKeyDown}
                       placeholder="What needs to be done?"
-                      className="flex-1 min-w-0 bg-transparent py-0 leading-none translate-y-[0.5px] text-[15px] font-medium text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+                      className="flex-1 min-w-0 bg-transparent py-0 leading-none translate-y-[0.5px] text-base sm:text-[15px] font-medium text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
                     />
                     <button
                       type="button"
@@ -2437,7 +2437,7 @@ const TasksView: React.FC = () => {
                         value={newTag}
                         onChange={(e) => setNewTag(e.target.value)}
                         placeholder="#tag"
-                        className="w-full bg-transparent text-xs leading-normal -translate-y-[1px] text-stone-800 dark:text-stone-200 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+                        className="w-full bg-transparent text-base sm:text-xs leading-normal -translate-y-[1px] text-stone-800 dark:text-stone-200 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
                       />
                     </div>
 
@@ -2716,8 +2716,11 @@ const TasksView: React.FC = () => {
                   }
                 }}
                 placeholder="What needs to be done?"
-                autoFocus
-                className="w-full h-11 bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl px-4 text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 dark:focus:ring-stone-600 transition-all"
+                autoFocus={
+                  typeof window !== "undefined" &&
+                  window.matchMedia("(pointer: fine)").matches
+                }
+                className="w-full h-11 bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl px-4 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 dark:focus:ring-stone-600 transition-all"
               />
             </div>
 
@@ -2821,7 +2824,7 @@ const TasksView: React.FC = () => {
                 value={editTag}
                 onChange={(e) => setEditTag(e.target.value)}
                 placeholder="#tag"
-                className="h-9 px-3.5 w-full sm:w-28 rounded-xl bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 shadow-xs"
+                className="h-9 px-3.5 w-full sm:w-28 rounded-xl bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-base sm:text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 shadow-xs"
               />
             </div>
 
