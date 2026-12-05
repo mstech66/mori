@@ -23,6 +23,7 @@ export interface PersistedState {
   notes?: NotesState;
   theme?: ThemeState;
   tasks?: TaskState;
+  alwaysOpenNotesFullscreen?: boolean;
 }
 
 // Track last persisted references so unchanged slices/notes are not rewritten
@@ -30,6 +31,7 @@ let lastSavedNotes: NoteItem[] | null = null;
 let lastSavedSelectedTag: string | undefined;
 let lastSavedTheme: ThemeState | undefined;
 let lastSavedTasks: TaskState | undefined;
+let lastSavedAlwaysOpenFullscreen: boolean | undefined;
 
 // ---------------------------------------------------------------------------
 // Load — called once at store creation to rehydrate Redux
@@ -43,11 +45,18 @@ export async function loadPersistedState(): Promise<PersistedState | undefined> 
   if (typeof window === "undefined") return undefined;
 
   try {
-    const [storedNotes, storedTheme, storedSelectedTag, storedTasks] = await Promise.all([
+    const [
+      storedNotes,
+      storedTheme,
+      storedSelectedTag,
+      storedTasks,
+      storedAlwaysOpenFullscreen,
+    ] = await Promise.all([
       guestNotes.getAll(),
       appState.get<ThemeState>("theme"),
       appState.get<string>("selectedTag"),
       appState.get<TaskState>("tasks"),
+      appState.get<boolean>("alwaysOpenNotesFullscreen"),
     ]);
 
     // Normalize legacy notes (imageUrl → images array) and sort newest-first
@@ -93,11 +102,13 @@ export async function loadPersistedState(): Promise<PersistedState | undefined> 
     lastSavedSelectedTag = hydratedNotes.selectedTag;
     lastSavedTheme = hydratedTheme;
     lastSavedTasks = storedTasks;
+    lastSavedAlwaysOpenFullscreen = storedAlwaysOpenFullscreen;
 
     return {
       notes: hydratedNotes,
       theme: hydratedTheme,
       tasks: storedTasks,
+      alwaysOpenNotesFullscreen: storedAlwaysOpenFullscreen,
     };
   } catch (error) {
     console.warn("[Mori] Failed to load persisted state from IndexedDB:", error);
@@ -176,6 +187,20 @@ export async function savePersistedState(state: PersistedState): Promise<void> {
       promises.push(appState.set("tasks", state.tasks));
     }
 
+    // Persist note fullscreen preference if changed
+    if (
+      state.alwaysOpenNotesFullscreen !== undefined &&
+      state.alwaysOpenNotesFullscreen !== lastSavedAlwaysOpenFullscreen
+    ) {
+      lastSavedAlwaysOpenFullscreen = state.alwaysOpenNotesFullscreen;
+      promises.push(
+        appState.set(
+          "alwaysOpenNotesFullscreen",
+          state.alwaysOpenNotesFullscreen
+        )
+      );
+    }
+
     if (promises.length > 0) {
       await Promise.all(promises);
     }
@@ -184,6 +209,7 @@ export async function savePersistedState(state: PersistedState): Promise<void> {
     lastSavedSelectedTag = undefined;
     lastSavedTheme = undefined;
     lastSavedTasks = undefined;
+    lastSavedAlwaysOpenFullscreen = undefined;
     console.warn("[Mori] Failed to save state to IndexedDB:", error);
   }
 }

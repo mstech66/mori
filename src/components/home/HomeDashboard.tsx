@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowForward, Check, Add } from "@mui/icons-material";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import {
@@ -27,6 +27,7 @@ import {
   sortTodayTasks,
 } from "@/lib/dateTime";
 import Note from "@/components/note/Note";
+import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 import {
   MasonryItemInput,
   useMasonryColumns,
@@ -207,6 +208,19 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
   const [captureInput, setCaptureInput] = useState("");
   const [captureMode, setCaptureMode] = useState<CaptureMode>("task");
+  const captureTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const syncHeight = () => {
+      const el = captureTextareaRef.current;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+    };
+    syncHeight();
+    window.addEventListener("resize", syncHeight);
+    return () => window.removeEventListener("resize", syncHeight);
+  }, [captureInput]);
 
   const currentDate = new Date();
   const todayKey = `${currentDate.getFullYear()}-${currentDate.getMonth()}-${currentDate.getDate()}`;
@@ -347,8 +361,8 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
   const parsed = useMemo(() => parseQuickCapture(captureInput), [captureInput]);
 
-  const handleCaptureSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCaptureSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
     const trimmed = captureInput.trim();
     if (!trimmed) return;
 
@@ -439,15 +453,15 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       id="view-home"
       role="tabpanel"
       aria-labelledby="tab-home"
-      className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-20"
+      className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-24"
     >
       {/* Header Row: Date & Summary Counts */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 sm:gap-2 mb-4 sm:mb-5">
-        <h1 className="text-[26px] sm:text-[36px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 sm:gap-2 mb-5 sm:mb-5">
+        <h1 className="text-[28px] sm:text-[36px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none">
           {headerDateLabel}
         </h1>
         {mounted && (
-          <p className="text-[12.5px] sm:text-[13px] font-medium text-stone-500 dark:text-stone-400 select-none">
+          <p className="text-[13px] font-medium text-stone-500 dark:text-stone-400 select-none">
             {pendingTodayCount} {pendingTodayCount === 1 ? "task" : "tasks"} left today
             {" · "}
             {notes.length} {notes.length === 1 ? "note" : "notes"} on your board
@@ -458,15 +472,22 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       {/* Quick Capture Bar */}
       <form
         onSubmit={handleCaptureSubmit}
-        className="w-full rounded-full bg-white dark:bg-stone-900 border border-stone-200/75 dark:border-stone-800 shadow-[0_2px_10px_rgba(0,0,0,0.035)] dark:shadow-none flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 mb-5 sm:mb-7 transition-shadow focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] focus-within:border-stone-300 dark:focus-within:border-stone-700"
+        className="w-full rounded-[24px] bg-white dark:bg-stone-900 border border-stone-200/75 dark:border-stone-800 shadow-[0_2px_10px_rgba(0,0,0,0.035)] dark:shadow-none flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 mb-6 sm:mb-7 transition-shadow focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] focus-within:border-stone-300 dark:focus-within:border-stone-700"
       >
-        <input
-          type="text"
+        <textarea
+          ref={captureTextareaRef}
+          rows={1}
           value={captureInput}
           onChange={(e) => setCaptureInput(e.target.value)}
-          placeholder='Add a task or note... e.g. "call bank fri 11am"'
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              handleCaptureSubmit();
+            }
+          }}
+          placeholder="Add a task or note..."
           aria-label="Quick capture task or note"
-          className="flex-1 min-w-0 bg-transparent text-[14.5px] sm:text-[15px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+          className="flex-1 min-w-0 resize-none overflow-y-auto max-h-[120px] bg-transparent py-1.5 text-[14.5px] sm:text-[15px] leading-snug text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
         />
 
         <div className="flex items-center gap-2 shrink-0">
@@ -508,11 +529,11 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       </form>
 
       {/* Main Two-Column Content */}
-      <div className="flex flex-col lg:flex-row items-start gap-5 sm:gap-7">
+      <div className="flex flex-col lg:flex-row items-start gap-7">
         {/* Left Column: Today Tasks Card */}
         <section
           aria-label="Today's tasks"
-          className="w-full lg:w-[340px] xl:w-[360px] shrink-0 bg-white dark:bg-stone-900/90 rounded-[20px] sm:rounded-[22px] border border-stone-200/75 dark:border-stone-800 p-4 sm:p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
+          className="w-full lg:w-[340px] xl:w-[360px] shrink-0 bg-white dark:bg-stone-900/90 rounded-[22px] border border-stone-200/75 dark:border-stone-800 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
         >
           {/* Card Header */}
           <div className="flex items-center justify-between">
@@ -548,18 +569,26 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               {todayCardTasks.map((task) => {
                 const isPastDue =
                   isTaskOverdue(task, currentDate) && !task.completed;
-                const completedLabel = task.completedAt
-                  ? `Done ${formatUserTime(new Date(task.completedAt))}`
-                  : "Done";
+                const completedDate = task.completedAt
+                  ? new Date(task.completedAt)
+                  : null;
+                const completedLabel =
+                  completedDate && !Number.isNaN(completedDate.getTime())
+                    ? `Done ${formatUserTime(completedDate)}`
+                    : "Done";
 
                 return (
                   <div
                     key={task.id}
-                    className="py-3 flex items-start gap-3 select-none"
+                    className="py-3.5 sm:py-3 flex items-start gap-3.5 sm:gap-3 select-none"
                   >
                     <button
+                      ref={attachHapticRef}
                       type="button"
-                      onClick={() => dispatch(taskActions.toggleTask(task.id))}
+                      onClick={() => {
+                        triggerHaptic(task.completed ? "light" : "success");
+                        dispatch(taskActions.toggleTask(task.id));
+                      }}
                       role="checkbox"
                       aria-checked={task.completed}
                       aria-label={`Mark "${task.title}" as ${
@@ -632,8 +661,12 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
           {/* Footer: All tasks -> */}
           <button
+            ref={attachHapticRef}
             type="button"
-            onClick={() => onNavigateTab("tasks")}
+            onClick={() => {
+              triggerHaptic("light");
+              onNavigateTab("tasks");
+            }}
             className="w-full flex items-center justify-between pt-3.5 mt-1 border-t border-stone-100 dark:border-stone-800/80 text-[13px] font-semibold text-stone-800 dark:text-stone-200 hover:text-stone-950 dark:hover:text-white transition-colors cursor-pointer group"
           >
             <span>All tasks</span>
@@ -644,20 +677,24 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         {/* Right Column: Board Masonry */}
         <section aria-label="Board notes" className="flex-1 min-w-0 w-full">
           {/* Board Header & Filter Chips */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 mb-3.5 sm:mb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <h2 className="text-[18px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
               Board
             </h2>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 -mx-3.5 px-3.5 sm:mx-0 sm:px-0 sm:max-w-full">
+            <div className="flex items-center gap-2 sm:gap-1.5 overflow-x-auto no-scrollbar py-0.5 -mx-5 px-5 sm:mx-0 sm:px-0 sm:max-w-full">
               {displayTags.map((tag) => {
                 const isSelected =
                   currentSelectedTag.toLowerCase() === tag.toLowerCase();
                 return (
                   <button
                     key={tag}
+                    ref={attachHapticRef}
                     type="button"
-                    onClick={() => dispatch(noteActions.setSelectedTag(tag))}
+                    onClick={() => {
+                      triggerHaptic("light");
+                      dispatch(noteActions.setSelectedTag(tag));
+                    }}
                     aria-pressed={isSelected}
                     className={`shrink-0 inline-flex items-center justify-center h-7 px-3.5 rounded-full text-[12.5px] leading-none font-medium tracking-tight transition-colors duration-150 cursor-pointer select-none ${
                       isSelected
@@ -700,9 +737,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               )}
             </div>
           ) : (
-            <div className="flex items-start gap-2.5 sm:gap-4">
+            <div className="flex items-start gap-3 sm:gap-4">
               {columns.map((columnItems, colIndex) => (
-                <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-2.5 sm:gap-4">
+                <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
                   {columnItems.map((item, rowIndex) => {
                     const { note } = item;
                     const dropDelayMs = Math.min(rowIndex * 80 + colIndex * 45, 700);

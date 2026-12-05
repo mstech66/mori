@@ -73,19 +73,19 @@ const TagSuggestionStrip: React.FC<TagSuggestionStripProps> = ({
 
   return (
     <div
-      className={`flex flex-wrap items-center gap-1.5 min-h-[26px] animate-mori-fade-up ${
-        compact ? "pt-1.5" : "pt-2"
+      className={`flex flex-wrap items-center gap-2 min-h-[28px] animate-mori-fade-up ${
+        compact ? "pt-0 pb-3.5" : "pt-3 pb-2"
       }`}
     >
       <span
-        className={`inline-flex items-center gap-1 text-[11px] font-medium select-none transition-opacity duration-200 ${labelClass}`}
+        className={`inline-flex items-center gap-1.5 text-[11px] font-medium select-none transition-opacity duration-200 ${labelClass}`}
       >
         <AutoAwesome
           className={`!text-[13px] transition-transform duration-300 ${
             loading ? "animate-pulse scale-110" : ""
           }`}
         />
-        <span>{loading ? "Suggesting" : "Gemini:"}</span>
+        <span>{loading ? "Suggesting" : "Suggested:"}</span>
       </span>
 
       {loading && suggestions.length === 0 && !suggestedTitle && (
@@ -110,7 +110,7 @@ const TagSuggestionStrip: React.FC<TagSuggestionStripProps> = ({
           onClick={onOpenSettings}
           className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition-all duration-200 ease-out active:scale-95 cursor-pointer animate-mori-fade-up ${chipClass}`}
         >
-          Add personal Gemini key for live tags
+          Add API key for live tags
         </button>
       )}
 
@@ -157,7 +157,7 @@ const TagSuggestionStrip: React.FC<TagSuggestionStripProps> = ({
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          aria-label="Refresh Gemini tag suggestions"
+          aria-label="Refresh tag suggestions"
           title="Refresh suggestions"
           className={`p-1 rounded-full transition-all duration-200 cursor-pointer disabled:opacity-40 ${mutedBtnClass}`}
         >

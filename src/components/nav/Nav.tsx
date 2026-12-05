@@ -126,15 +126,15 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
 
 
   return (
-    <nav className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-4 sm:py-6 flex items-center justify-between gap-3 sm:gap-2">
-      <span className="inline-flex items-center h-10 sm:h-9 text-xl sm:text-2xl font-bold leading-none tracking-tight text-stone-900 dark:text-stone-100 select-none shrink-0">
+    <nav className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-5 pb-4 sm:py-6 flex items-center justify-between gap-3 sm:gap-2">
+      <span className="inline-flex items-center h-9 text-xl sm:text-2xl font-bold leading-none tracking-tight text-stone-900 dark:text-stone-100 select-none shrink-0">
         mori
       </span>
 
-      {/* Notes & Tasks Switch */}
+      {/* Notes & Tasks Switch (floating bottom dock on mobile, inline on sm+) */}
       <SegmentedSwitch
         initialTab={initialTab}
-        className="sm:ml-6 sm:mr-auto"
+        className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 sm:relative sm:bottom-auto sm:left-auto sm:translate-x-0 sm:ml-6 sm:mr-auto"
       />
 
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">

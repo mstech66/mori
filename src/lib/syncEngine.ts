@@ -43,6 +43,9 @@ let isApplyingRemote = false;
 let lastSyncedNotes: NoteItem[] | null = null;
 let lastSyncedTasks: TaskItem[] | null = null;
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
+let inFlightPush: Promise<void> | null = null;
+const inFlightNoteIds = new Set<string>();
+const inFlightTaskIds = new Set<string>();
 let unsubscribeStore: (() => void) | null = null;
 let focusHandler: (() => void) | null = null;
 
@@ -187,7 +190,65 @@ export async function syncLocalToCloud(
   return result;
 }
 
+function getDirtyIds<T>(
+  current: T[],
+  synced: T[] | null,
+  inFlight: Set<string>,
+  getId: (item: T) => string
+): Set<string> {
+  const dirty = new Set<string>(inFlight);
+  if (!synced) return dirty;
+
+  const syncedMap = new Map(synced.map((item) => [getId(item), item]));
+  const currentMap = new Map(current.map((item) => [getId(item), item]));
+
+  for (const [id, curr] of currentMap) {
+    if (syncedMap.get(id) !== curr) {
+      dirty.add(id);
+    }
+  }
+  for (const id of syncedMap.keys()) {
+    if (!currentMap.has(id)) {
+      dirty.add(id);
+    }
+  }
+  return dirty;
+}
+
+function buildReconciledSnapshot<T>(
+  prevItems: T[],
+  currentItems: T[],
+  failedIds: Set<string>,
+  getId: (item: T) => string
+): T[] {
+  if (failedIds.size === 0) return currentItems;
+  const prevMap = new Map(prevItems.map((item) => [getId(item), item]));
+  const currMap = new Map(currentItems.map((item) => [getId(item), item]));
+  const next: T[] = [];
+
+  for (const curr of currentItems) {
+    const id = getId(curr);
+    if (!failedIds.has(id)) {
+      next.push(curr);
+    } else {
+      const prev = prevMap.get(id);
+      if (prev) next.push(prev);
+    }
+  }
+  for (const prev of prevItems) {
+    const id = getId(prev);
+    if (!currMap.has(id) && failedIds.has(id)) {
+      next.push(prev);
+    }
+  }
+  return next;
+}
+
 async function pullAndReconcile(userId: string): Promise<void> {
+  if (activeUserId !== userId) return;
+
+  // Flush any pending or in-flight local pushes before pulling remote state
+  await flushPendingPush();
   if (activeUserId !== userId) return;
 
   const meta = await syncMeta.get(userId);
@@ -213,21 +274,58 @@ async function pullAndReconcile(userId: string): Promise<void> {
     taskPull.tasks.filter((t) => Boolean(t.deletedAt)).map((t) => t.id)
   );
 
+  // Read fresh Redux state AFTER awaits so edits made during the fetch are never lost
   const currentNotes = store.getState().notes.notes;
   const currentTasks = store.getState().tasks.tasks;
 
+  const dirtyNoteIds = getDirtyIds(
+    currentNotes,
+    lastSyncedNotes,
+    inFlightNoteIds,
+    (n) => String(n.id)
+  );
+  const dirtyTaskIds = getDirtyIds(
+    currentTasks,
+    lastSyncedTasks,
+    inFlightTaskIds,
+    (t) => t.id
+  );
+
   const mergedNotesMap = new Map<string, NoteItem>();
+  const baselineNotesMap = new Map<string, NoteItem>();
+  let hasUnsyncedNotes = dirtyNoteIds.size > 0;
+
   for (const n of currentNotes) {
-    if (!deletedNoteIds.has(String(n.id))) {
-      mergedNotesMap.set(String(n.id), n);
+    const idStr = String(n.id);
+    if (!deletedNoteIds.has(idStr) || dirtyNoteIds.has(idStr)) {
+      mergedNotesMap.set(idStr, n);
+      if (lastSyncedNotes && !dirtyNoteIds.has(idStr)) {
+        baselineNotesMap.set(idStr, n);
+      }
     }
   }
+  const remoteNoteIds = new Set<string>();
   for (const rn of activeRemoteNotes) {
     const idStr = String(rn.id);
+    remoteNoteIds.add(idStr);
     const local = mergedNotesMap.get(idStr);
     const remoteItem = toNoteItem(rn);
+    baselineNotesMap.set(idStr, remoteItem);
+
+    if (dirtyNoteIds.has(idStr)) {
+      continue;
+    }
     if (!local || (remoteItem.updatedAt ?? 0) >= (local.updatedAt ?? 0)) {
       mergedNotesMap.set(idStr, remoteItem);
+    } else {
+      // Kept local note is strictly newer than remote; keep baseline at remote so it pushes
+      hasUnsyncedNotes = true;
+    }
+  }
+  for (const n of mergedNotesMap.values()) {
+    if (!remoteNoteIds.has(String(n.id))) {
+      hasUnsyncedNotes = true;
+      break;
     }
   }
 
@@ -237,13 +335,35 @@ async function pullAndReconcile(userId: string): Promise<void> {
   );
 
   const mergedTasksMap = new Map<string, TaskItem>();
+  const baselineTasksMap = new Map<string, TaskItem>();
+  let hasUnsyncedTasks = dirtyTaskIds.size > 0;
+
   for (const t of currentTasks) {
-    if (!deletedTaskIds.has(t.id)) {
+    if (!deletedTaskIds.has(t.id) || dirtyTaskIds.has(t.id)) {
       mergedTasksMap.set(t.id, t);
     }
   }
+  const remoteTaskIds = new Set<string>();
   for (const rt of activeRemoteTasks) {
-    mergedTasksMap.set(rt.id, toTaskItem(rt));
+    remoteTaskIds.add(rt.id);
+    const local = mergedTasksMap.get(rt.id);
+    const remoteItem = toTaskItem(rt);
+    baselineTasksMap.set(rt.id, remoteItem);
+
+    if (dirtyTaskIds.has(rt.id)) {
+      continue;
+    }
+    if (!local || (remoteItem.updatedAt ?? 0) >= (local.updatedAt ?? 0)) {
+      mergedTasksMap.set(rt.id, remoteItem);
+    } else {
+      hasUnsyncedTasks = true;
+    }
+  }
+  for (const t of mergedTasksMap.values()) {
+    if (!remoteTaskIds.has(t.id)) {
+      hasUnsyncedTasks = true;
+      break;
+    }
   }
   const nextTasks = Array.from(mergedTasksMap.values());
 
@@ -251,10 +371,19 @@ async function pullAndReconcile(userId: string): Promise<void> {
   try {
     store.dispatch(noteActions.hydrate({ notes: nextNotes }));
     store.dispatch(taskActions.hydrateTasks({ tasks: nextTasks }));
-    lastSyncedNotes = store.getState().notes.notes;
-    lastSyncedTasks = store.getState().tasks.tasks;
+    lastSyncedNotes = hasUnsyncedNotes
+      ? Array.from(baselineNotesMap.values())
+      : store.getState().notes.notes;
+    lastSyncedTasks = hasUnsyncedTasks
+      ? Array.from(baselineTasksMap.values())
+      : store.getState().tasks.tasks;
   } finally {
     isApplyingRemote = false;
+  }
+
+  // If any local changes were preserved over remote, schedule a push
+  if (hasUnsyncedNotes || hasUnsyncedTasks) {
+    schedulePush();
   }
 
   await Promise.all([
@@ -267,18 +396,32 @@ async function pullAndReconcile(userId: string): Promise<void> {
   ]);
 }
 
+let onlineHandler: (() => void) | null = null;
+
+function schedulePush() {
+  if (!activeUserId) return;
+  if (pushTimer !== null) {
+    clearTimeout(pushTimer);
+  }
+  pushTimer = setTimeout(() => {
+    void flushPendingPush();
+  }, 600);
+}
+
 async function pushNoteChanges(
   userId: string,
   prevNotes: NoteItem[],
   currentNotes: NoteItem[]
-): Promise<void> {
+): Promise<Set<string>> {
   const prevMap = new Map(prevNotes.map((n) => [String(n.id), n]));
   const currMap = new Map(currentNotes.map((n) => [String(n.id), n]));
+  const failedIds = new Set<string>();
 
   // Deleted notes
   for (const prev of prevNotes) {
     const idStr = String(prev.id);
     if (!currMap.has(idStr)) {
+      inFlightNoteIds.add(idStr);
       const mutationId = await enqueueDelete(userId, prev.id);
       try {
         const res = await fetch(`/api/notes/${encodeURIComponent(idStr)}`, {
@@ -286,9 +429,14 @@ async function pushNoteChanges(
         });
         if (res.ok || res.status === 404) {
           await acknowledgeMutation(mutationId);
+        } else {
+          failedIds.add(idStr);
         }
       } catch (err) {
+        failedIds.add(idStr);
         console.warn("[Mori Sync] Failed to delete note in cloud:", err);
+      } finally {
+        inFlightNoteIds.delete(idStr);
       }
     }
   }
@@ -299,6 +447,7 @@ async function pushNoteChanges(
     const prev = prevMap.get(idStr);
 
     if (!prev) {
+      inFlightNoteIds.add(idStr);
       const mutationId = await enqueueCreate(userId, curr);
       try {
         const { images, imageMeta } = await resolveNoteImagesForCloud(curr.images);
@@ -309,11 +458,17 @@ async function pushNoteChanges(
         });
         if (res.ok) {
           await acknowledgeMutation(mutationId);
+        } else {
+          failedIds.add(idStr);
         }
       } catch (err) {
+        failedIds.add(idStr);
         console.warn("[Mori Sync] Failed to create note in cloud:", err);
+      } finally {
+        inFlightNoteIds.delete(idStr);
       }
     } else if (prev !== curr) {
+      inFlightNoteIds.add(idStr);
       const mutationId = await enqueueUpdate(userId, curr, 1);
       try {
         const { images, imageMeta } = await resolveNoteImagesForCloud(curr.images);
@@ -331,33 +486,50 @@ async function pushNoteChanges(
           });
           if (createRes.ok) {
             await acknowledgeMutation(mutationId);
+          } else {
+            failedIds.add(idStr);
           }
         } else if (res.ok) {
           await acknowledgeMutation(mutationId);
+        } else {
+          failedIds.add(idStr);
         }
       } catch (err) {
+        failedIds.add(idStr);
         console.warn("[Mori Sync] Failed to update note in cloud:", err);
+      } finally {
+        inFlightNoteIds.delete(idStr);
       }
     }
   }
+
+  return failedIds;
 }
 
 async function pushTaskChanges(
   prevTasks: TaskItem[],
   currentTasks: TaskItem[]
-): Promise<void> {
+): Promise<Set<string>> {
   const prevMap = new Map(prevTasks.map((t) => [t.id, t]));
   const currMap = new Map(currentTasks.map((t) => [t.id, t]));
+  const failedIds = new Set<string>();
 
   // Deleted tasks
   for (const prev of prevTasks) {
     if (!currMap.has(prev.id)) {
+      inFlightTaskIds.add(prev.id);
       try {
-        await fetch(`/api/tasks/${encodeURIComponent(prev.id)}`, {
+        const res = await fetch(`/api/tasks/${encodeURIComponent(prev.id)}`, {
           method: "DELETE",
         });
+        if (!res.ok && res.status !== 404) {
+          failedIds.add(prev.id);
+        }
       } catch (err) {
+        failedIds.add(prev.id);
         console.warn("[Mori Sync] Failed to delete task in cloud:", err);
+      } finally {
+        inFlightTaskIds.delete(prev.id);
       }
     }
   }
@@ -368,16 +540,24 @@ async function pushTaskChanges(
     const mutationId = generateMutationId();
 
     if (!prev) {
+      inFlightTaskIds.add(curr.id);
       try {
-        await fetch("/api/tasks", {
+        const res = await fetch("/api/tasks", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...curr, mutationId }),
         });
+        if (!res.ok) {
+          failedIds.add(curr.id);
+        }
       } catch (err) {
+        failedIds.add(curr.id);
         console.warn("[Mori Sync] Failed to create task in cloud:", err);
+      } finally {
+        inFlightTaskIds.delete(curr.id);
       }
     } else if (prev !== curr) {
+      inFlightTaskIds.add(curr.id);
       try {
         const res = await fetch(`/api/tasks/${encodeURIComponent(curr.id)}`, {
           method: "PUT",
@@ -385,24 +565,39 @@ async function pushTaskChanges(
           body: JSON.stringify({ ...curr, mutationId }),
         });
         if (res.status === 404) {
-          await fetch("/api/tasks", {
+          const createRes = await fetch("/api/tasks", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ...curr, mutationId }),
           });
+          if (!createRes.ok) {
+            failedIds.add(curr.id);
+          }
+        } else if (!res.ok) {
+          failedIds.add(curr.id);
         }
       } catch (err) {
+        failedIds.add(curr.id);
         console.warn("[Mori Sync] Failed to update task in cloud:", err);
+      } finally {
+        inFlightTaskIds.delete(curr.id);
       }
     }
   }
+
+  return failedIds;
 }
 
-function flushPendingPush() {
+async function flushPendingPush(): Promise<void> {
   if (pushTimer !== null) {
     clearTimeout(pushTimer);
     pushTimer = null;
   }
+
+  if (inFlightPush) {
+    await inFlightPush;
+  }
+
   const userId = activeUserId;
   if (!userId || isApplyingRemote) return;
 
@@ -410,30 +605,66 @@ function flushPendingPush() {
   const currentNotes = state.notes.notes;
   const currentTasks = state.tasks.tasks;
 
-  const pushes: Promise<void>[] = [];
+  const hasNoteChanges = Boolean(lastSyncedNotes && currentNotes !== lastSyncedNotes);
+  const hasTaskChanges = Boolean(lastSyncedTasks && currentTasks !== lastSyncedTasks);
 
-  if (lastSyncedNotes && currentNotes !== lastSyncedNotes) {
-    const prev = lastSyncedNotes;
-    lastSyncedNotes = currentNotes;
-    pushes.push(pushNoteChanges(userId, prev, currentNotes));
-  }
+  if (!hasNoteChanges && !hasTaskChanges) return;
 
-  if (lastSyncedTasks && currentTasks !== lastSyncedTasks) {
-    const prev = lastSyncedTasks;
-    lastSyncedTasks = currentTasks;
-    pushes.push(pushTaskChanges(prev, currentTasks));
-  }
+  const prevNotes = lastSyncedNotes;
+  const prevTasks = lastSyncedTasks;
 
-  if (pushes.length > 0) {
+  const run = async () => {
     emitSyncStatus("syncing");
-    void Promise.all(pushes)
-      .then(() => {
-        if (activeUserId === userId) emitSyncStatus("synced");
-      })
-      .catch(() => {
-        if (activeUserId === userId) emitSyncStatus("error");
-      });
-  }
+    try {
+      const [failedNoteIds, failedTaskIds] = await Promise.all([
+        hasNoteChanges && prevNotes
+          ? pushNoteChanges(userId, prevNotes, currentNotes)
+          : Promise.resolve(new Set<string>()),
+        hasTaskChanges && prevTasks
+          ? pushTaskChanges(prevTasks, currentTasks)
+          : Promise.resolve(new Set<string>()),
+      ]);
+
+      if (activeUserId !== userId) return;
+
+      if (hasNoteChanges && prevNotes) {
+        lastSyncedNotes = buildReconciledSnapshot(
+          prevNotes,
+          currentNotes,
+          failedNoteIds,
+          (n) => String(n.id)
+        );
+      }
+      if (hasTaskChanges && prevTasks) {
+        lastSyncedTasks = buildReconciledSnapshot(
+          prevTasks,
+          currentTasks,
+          failedTaskIds,
+          (t) => t.id
+        );
+      }
+
+      const hadFailures = failedNoteIds.size > 0 || failedTaskIds.size > 0;
+      emitSyncStatus(hadFailures ? "error" : "synced");
+
+      // If more local edits happened while this push was in-flight, schedule another push
+      const latest = store.getState();
+      if (
+        !hadFailures &&
+        ((lastSyncedNotes && latest.notes.notes !== lastSyncedNotes) ||
+          (lastSyncedTasks && latest.tasks.tasks !== lastSyncedTasks))
+      ) {
+        schedulePush();
+      }
+    } catch {
+      if (activeUserId === userId) emitSyncStatus("error");
+    }
+  };
+
+  inFlightPush = run().finally(() => {
+    inFlightPush = null;
+  });
+  await inFlightPush;
 }
 
 /**
@@ -485,10 +716,7 @@ export async function startCloudSync(userId: string): Promise<void> {
     ) {
       return;
     }
-    if (pushTimer !== null) {
-      clearTimeout(pushTimer);
-    }
-    pushTimer = setTimeout(flushPendingPush, 600);
+    schedulePush();
   });
 
   // 4. Re-sync when window regains focus
@@ -506,6 +734,34 @@ export async function startCloudSync(userId: string): Promise<void> {
     }
   };
   window.addEventListener("focus", focusHandler);
+
+  // 5. Retry pending pushes when connectivity returns
+  onlineHandler = () => {
+    if (activeUserId === userId) {
+      void flushPendingPush();
+    }
+  };
+  window.addEventListener("online", onlineHandler);
+}
+
+/**
+ * Manually triggers a cloud sync (flushes pending local changes and pulls remote state).
+ * Returns true if an authenticated user sync ran, or false in guest/local mode.
+ */
+export async function triggerManualSync(): Promise<boolean> {
+  const userId = activeUserId;
+  if (!userId) return false;
+
+  emitSyncStatus("syncing");
+  try {
+    await pullAndReconcile(userId);
+    if (activeUserId === userId) emitSyncStatus("synced");
+    return true;
+  } catch (err) {
+    console.warn("[Mori Sync] Manual pull failed:", err);
+    if (activeUserId === userId) emitSyncStatus("error");
+    throw err;
+  }
 }
 
 /**
@@ -515,6 +771,9 @@ export function stopCloudSync(): void {
   activeUserId = null;
   lastSyncedNotes = null;
   lastSyncedTasks = null;
+  inFlightPush = null;
+  inFlightNoteIds.clear();
+  inFlightTaskIds.clear();
   emitSyncStatus("idle");
   if (pushTimer !== null) {
     clearTimeout(pushTimer);
@@ -527,5 +786,9 @@ export function stopCloudSync(): void {
   if (focusHandler) {
     window.removeEventListener("focus", focusHandler);
     focusHandler = null;
+  }
+  if (onlineHandler) {
+    window.removeEventListener("online", onlineHandler);
+    onlineHandler = null;
   }
 }

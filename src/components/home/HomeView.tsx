@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef } from "react";
 import Nav from "@/components/nav/Nav";
+import PullToReload from "@/components/nav/PullToReload";
 import HomeDashboard from "@/components/home/HomeDashboard";
 import NotesList from "@/components/noteslist/NotesList";
 import TasksView from "@/components/tasks/TasksView";
@@ -144,6 +145,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
 
   return (
     <main className="min-h-screen flex flex-col w-full">
+      <PullToReload />
       <Nav initialTab={initialTab} />
       <div className="relative flex-1 w-full">
         {/* Home view panel */}

@@ -41,102 +41,113 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const existing = await prisma.note.findUnique({
-    where: { userId_id: { userId: user.id, id } },
-    include: noteInclude,
-  });
-
-  if (!existing || existing.deletedAt !== null) {
-    return NextResponse.json({ error: "Note not found" }, { status: 404 });
-  }
-
-  if (body.mutationId && existing.lastMutationId === body.mutationId) {
-    return NextResponse.json({
-      note: serializeNote(existing),
-      version: existing.version,
-      syncCursor: Number(existing.syncCursor),
+  try {
+    const existing = await prisma.note.findUnique({
+      where: { userId_id: { userId: user.id, id } },
+      include: noteInclude,
     });
-  }
 
-  let removedUrls: string[] = [];
+    if (!existing || existing.deletedAt !== null) {
+      return NextResponse.json({ error: "Note not found" }, { status: 404 });
+    }
 
-  const result = await prisma.$transaction(async (tx) => {
-    const whereClause =
-      typeof body.baseVersion === "number"
-        ? {
-            userId: user.id,
+    if (body.mutationId && existing.lastMutationId === body.mutationId) {
+      return NextResponse.json({
+        note: serializeNote(existing),
+        version: existing.version,
+        syncCursor: Number(existing.syncCursor),
+      });
+    }
+
+    let removedUrls: string[] = [];
+
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const whereClause =
+          typeof body.baseVersion === "number"
+            ? {
+                userId: user.id,
+                id,
+                version: body.baseVersion,
+                deletedAt: null,
+              }
+            : {
+                userId: user.id,
+                id,
+                deletedAt: null,
+              };
+
+        const updatedCount = await tx.note.updateMany({
+          where: whereClause,
+          data: {
+            title: body.title ?? null,
+            content: body.content ?? null,
+            color: body.color ?? "#ffffff",
+            type: body.type === "photo" ? "photo" : "text",
+            version: { increment: 1 },
+            lastMutationId: body.mutationId ?? null,
+          },
+        });
+
+        if (updatedCount.count === 0) {
+          return null;
+        }
+
+        if (body.tag !== undefined) {
+          await syncNoteTags(tx, user.id, id, body.tag);
+        }
+        if (body.images !== undefined) {
+          removedUrls = await syncNoteImages(
+            tx,
+            user.id,
             id,
-            version: body.baseVersion,
-            deletedAt: null,
-          }
-        : {
-            userId: user.id,
-            id,
-            deletedAt: null,
-          };
+            body.images,
+            body.imageMeta
+          );
+        }
 
-    const updatedCount = await tx.note.updateMany({
-      where: whereClause,
-      data: {
-        title: body.title ?? null,
-        content: body.content ?? null,
-        color: body.color ?? "#ffffff",
-        type: body.type === "photo" ? "photo" : "text",
-        version: { increment: 1 },
-        lastMutationId: body.mutationId ?? null,
+        return tx.note.findUniqueOrThrow({
+          where: { userId_id: { userId: user.id, id } },
+          include: noteInclude,
+        });
       },
-    });
+      { maxWait: 10000, timeout: 15000 }
+    );
 
-    if (updatedCount.count === 0) {
-      return null;
+    if (removedUrls.length > 0) {
+      await deleteImageKitUrls(removedUrls, user.id);
     }
 
-    if (body.tag !== undefined) {
-      await syncNoteTags(tx, user.id, id, body.tag);
-    }
-    if (body.images !== undefined) {
-      removedUrls = await syncNoteImages(
-        tx,
-        user.id,
-        id,
-        body.images,
-        body.imageMeta
+    if (!result) {
+      const latest = await prisma.note.findUnique({
+        where: { userId_id: { userId: user.id, id } },
+        include: noteInclude,
+      });
+      if (!latest || latest.deletedAt !== null) {
+        return NextResponse.json({ error: "Note not found" }, { status: 404 });
+      }
+      return NextResponse.json(
+        {
+          error: "Conflict",
+          serverVersion: latest.version,
+          note: serializeNote(latest),
+        },
+        { status: 409 }
       );
     }
 
-    return tx.note.findUniqueOrThrow({
-      where: { userId_id: { userId: user.id, id } },
-      include: noteInclude,
+    return NextResponse.json({
+      note: serializeNote(result),
+      version: result.version,
+      syncCursor: Number(result.syncCursor),
     });
-  });
-
-  if (removedUrls.length > 0) {
-    await deleteImageKitUrls(removedUrls, user.id);
-  }
-
-  if (!result) {
-    const latest = await prisma.note.findUnique({
-      where: { userId_id: { userId: user.id, id } },
-      include: noteInclude,
-    });
-    if (!latest || latest.deletedAt !== null) {
-      return NextResponse.json({ error: "Note not found" }, { status: 404 });
-    }
+  } catch (err) {
+    console.error(`[PUT /api/notes/${id}] Failed:`, err);
     return NextResponse.json(
-      {
-        error: "Conflict",
-        serverVersion: latest.version,
-        note: serializeNote(latest),
-      },
-      { status: 409 }
+      { error: "Failed to update note" },
+      { status: 500 }
     );
   }
-
-  return NextResponse.json({
-    note: serializeNote(result),
-    version: result.version,
-    syncCursor: Number(result.syncCursor),
-  });
 }
 
 /**

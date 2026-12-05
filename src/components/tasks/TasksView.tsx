@@ -42,6 +42,7 @@ import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
 import TaskSummaryCard from "@/components/tasks/TaskSummaryCard";
 import { appendTagToString, parseTagList } from "@/lib/geminiClient";
 import { useGeminiSuggestions } from "@/lib/useGeminiSuggestions";
+import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 
 function parseTimeString(timeStr: string): {
   hour: number;
@@ -191,7 +192,7 @@ const SmoothNumber: React.FC<{
         onBlur={onBlur}
         onWheel={onWheel}
         autoFocus
-        className="h-9 w-12 text-center text-[26px] font-mono font-medium text-stone-900 dark:text-stone-100 bg-transparent rounded outline-none ring-1 ring-stone-400 dark:ring-[#526356]"
+        className="h-9 w-12 text-center text-[26px] font-sans font-semibold tabular-nums text-stone-900 dark:text-stone-100 bg-transparent rounded outline-none ring-1 ring-stone-400 dark:ring-[#526356]"
       />
     );
   }
@@ -200,7 +201,7 @@ const SmoothNumber: React.FC<{
     <div
       onClick={onStartEdit}
       onWheel={onWheel}
-      className="relative h-9 w-12 overflow-hidden flex items-center justify-center font-mono text-[26px] font-medium tabular-nums text-stone-900 dark:text-stone-100 cursor-pointer hover:bg-stone-100/50 dark:hover:bg-[#2b332c] rounded transition-colors select-none"
+      className="relative h-9 w-12 overflow-hidden flex items-center justify-center font-sans text-[26px] font-semibold tabular-nums text-stone-900 dark:text-stone-100 cursor-pointer hover:bg-stone-100/50 dark:hover:bg-[#2b332c] rounded transition-colors select-none"
       title="Click to type, scroll to change"
     >
       {prevVal !== null && (
@@ -434,12 +435,13 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
   };
 
   const startAutoRepeat = (action: () => void) => {
+    stopAutoRepeat();
     action();
     timerRef.current = setTimeout(() => {
       intervalRef.current = setInterval(() => {
         action();
-      }, 90);
-    }, 320);
+      }, 160);
+    }, 450);
   };
 
   // Check which actions are enabled
@@ -756,11 +758,13 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
                 <button
                   type="button"
                   disabled={!canHourUp}
-                  onMouseDown={() => startAutoRepeat(handleHourUp)}
-                  onMouseUp={stopAutoRepeat}
-                  onMouseLeave={stopAutoRepeat}
-                  onTouchStart={() => startAutoRepeat(handleHourUp)}
-                  onTouchEnd={stopAutoRepeat}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === "mouse" && e.button !== 0) return;
+                    startAutoRepeat(handleHourUp);
+                  }}
+                  onPointerUp={stopAutoRepeat}
+                  onPointerLeave={stopAutoRepeat}
+                  onPointerCancel={stopAutoRepeat}
                   className={`w-12 h-7.5 rounded-lg flex items-center justify-center transition-all ${
                     !canHourUp
                       ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600"
@@ -815,11 +819,13 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
                 <button
                   type="button"
                   disabled={!canHourDown}
-                  onMouseDown={() => startAutoRepeat(handleHourDown)}
-                  onMouseUp={stopAutoRepeat}
-                  onMouseLeave={stopAutoRepeat}
-                  onTouchStart={() => startAutoRepeat(handleHourDown)}
-                  onTouchEnd={stopAutoRepeat}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === "mouse" && e.button !== 0) return;
+                    startAutoRepeat(handleHourDown);
+                  }}
+                  onPointerUp={stopAutoRepeat}
+                  onPointerLeave={stopAutoRepeat}
+                  onPointerCancel={stopAutoRepeat}
                   className={`w-12 h-7.5 rounded-lg flex items-center justify-center transition-all ${
                     !canHourDown
                       ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600"
@@ -844,11 +850,14 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
                 <button
                   type="button"
                   disabled={!canMinuteUp}
-                  onMouseDown={(e) => startAutoRepeat(() => handleMinuteUp(e.shiftKey))}
-                  onMouseUp={stopAutoRepeat}
-                  onMouseLeave={stopAutoRepeat}
-                  onTouchStart={() => startAutoRepeat(() => handleMinuteUp(false))}
-                  onTouchEnd={stopAutoRepeat}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === "mouse" && e.button !== 0) return;
+                    const shift = e.shiftKey;
+                    startAutoRepeat(() => handleMinuteUp(shift));
+                  }}
+                  onPointerUp={stopAutoRepeat}
+                  onPointerLeave={stopAutoRepeat}
+                  onPointerCancel={stopAutoRepeat}
                   className={`w-12 h-7.5 rounded-lg flex items-center justify-center transition-all ${
                     !canMinuteUp
                       ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600"
@@ -902,11 +911,14 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
                 <button
                   type="button"
                   disabled={!canMinuteDown}
-                  onMouseDown={(e) => startAutoRepeat(() => handleMinuteDown(e.shiftKey))}
-                  onMouseUp={stopAutoRepeat}
-                  onMouseLeave={stopAutoRepeat}
-                  onTouchStart={() => startAutoRepeat(() => handleMinuteDown(false))}
-                  onTouchEnd={stopAutoRepeat}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === "mouse" && e.button !== 0) return;
+                    const shift = e.shiftKey;
+                    startAutoRepeat(() => handleMinuteDown(shift));
+                  }}
+                  onPointerUp={stopAutoRepeat}
+                  onPointerLeave={stopAutoRepeat}
+                  onPointerCancel={stopAutoRepeat}
                   className={`w-12 h-7.5 rounded-lg flex items-center justify-center transition-all ${
                     !canMinuteDown
                       ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600"
@@ -1460,10 +1472,9 @@ const SectionInputsTransition: React.FC<{
   const prevSectionRef = useRef<TaskSection>(section);
   const isFirstMountRef = useRef(true);
   const timerRef = useRef<number | null>(null);
-  const [exitingSection, setExitingSection] = useState<TaskSection | null>(null);
+  const rafRef = useRef<number | null>(null);
 
-  const expandFullWidthOnMobile =
-    fullWidthOnMobile && (section === "this_week" || section === "later");
+  const expandFullWidthOnMobile = fullWidthOnMobile;
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -1484,61 +1495,87 @@ const SectionInputsTransition: React.FC<{
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
 
     const dir = (SECTION_ORDER[section] ?? 0) >= (SECTION_ORDER[prevSection] ?? 0) ? 1 : -1;
     const exitingPanel = panelRefs.current[prevSection] ?? null;
-    setExitingSection(prevSection);
+
+    // Reset any stale inline styles on other panels from interrupted transitions
+    for (const { id } of SECTION_OPTIONS) {
+      if (id !== section && id !== prevSection) {
+        const p = panelRefs.current[id];
+        if (p) {
+          p.style.transition = "";
+          p.style.opacity = "";
+          p.style.transform = "";
+          p.style.visibility = "";
+        }
+      }
+    }
+
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
+    const animateWidth = !fullWidthOnMobile || !isMobile;
 
     // Snapshot current visual dimensions before measuring target
     const startRect = container.getBoundingClientRect();
 
     // Measure target dimensions at natural layout
     container.style.transition = "none";
-    container.style.width = "auto";
+    if (animateWidth) {
+      container.style.width = "auto";
+    }
     container.style.height = "auto";
     activePanel.style.minWidth = "";
     const targetRect = container.getBoundingClientRect();
 
     // Lock starting dimensions and clip during transition
-    container.style.width = `${startRect.width}px`;
+    if (animateWidth) {
+      container.style.width = `${startRect.width}px`;
+      activePanel.style.minWidth = `${targetRect.width}px`;
+    }
     container.style.height = `${startRect.height}px`;
     container.style.overflow = "hidden";
 
-    // Prevent inner flex-wrap items from re-wrapping mid-width transition
-    activePanel.style.minWidth = `${targetRect.width}px`;
     activePanel.style.transition = "none";
     activePanel.style.opacity = "0";
-    activePanel.style.transform = `translateX(${dir * 10}px)`;
+    activePanel.style.transform = `translate3d(${dir * 8}px, 0, 0)`;
 
     if (exitingPanel) {
+      exitingPanel.style.visibility = "visible";
       exitingPanel.style.transition = "none";
       exitingPanel.style.opacity = "1";
-      exitingPanel.style.transform = "translateX(0px)";
+      exitingPanel.style.transform = "translate3d(0, 0, 0)";
     }
 
-    // Force reflow so starting styles are committed
-    void container.offsetWidth;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const containerTransition = animateWidth
+        ? `width ${TRANSITION_MS}ms ${EASE_OUT_EXPO}, height ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`
+        : `height ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`;
+      const panelTransition = `opacity ${TRANSITION_MS}ms ${EASE_OUT_EXPO}, transform ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`;
 
-    const containerTransition = `width ${TRANSITION_MS}ms ${EASE_OUT_EXPO}, height ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`;
-    const panelTransition = `opacity ${TRANSITION_MS}ms ${EASE_OUT_EXPO}, transform ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`;
+      container.style.transition = containerTransition;
+      if (animateWidth) {
+        container.style.width = `${targetRect.width}px`;
+      }
+      container.style.height = `${targetRect.height}px`;
 
-    container.style.transition = containerTransition;
-    container.style.width = `${targetRect.width}px`;
-    container.style.height = `${targetRect.height}px`;
+      activePanel.style.transition = panelTransition;
+      activePanel.style.opacity = "1";
+      activePanel.style.transform = "translate3d(0, 0, 0)";
 
-    activePanel.style.transition = panelTransition;
-    activePanel.style.opacity = "1";
-    activePanel.style.transform = "translateX(0px)";
-
-    if (exitingPanel) {
-      exitingPanel.style.transition = `opacity 180ms ${EASE_OUT_EXPO}, transform ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`;
-      exitingPanel.style.opacity = "0";
-      exitingPanel.style.transform = `translateX(${-dir * 10}px)`;
-    }
+      if (exitingPanel) {
+        exitingPanel.style.transition = `opacity 160ms ${EASE_OUT_EXPO}, transform ${TRANSITION_MS}ms ${EASE_OUT_EXPO}`;
+        exitingPanel.style.opacity = "0";
+        exitingPanel.style.transform = `translate3d(${-dir * 8}px, 0, 0)`;
+      }
+    });
 
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
-      setExitingSection(null);
       if (containerRef.current) {
         containerRef.current.style.transition = "";
         containerRef.current.style.width = "";
@@ -1555,14 +1592,18 @@ const SectionInputsTransition: React.FC<{
         exitingPanel.style.transition = "";
         exitingPanel.style.opacity = "";
         exitingPanel.style.transform = "";
+        exitingPanel.style.visibility = "";
       }
-    }, TRANSITION_MS + 20);
-  }, [section]);
+    }, TRANSITION_MS + 30);
+  }, [section, fullWidthOnMobile]);
 
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
+      }
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
       }
     };
   }, []);
@@ -1574,7 +1615,6 @@ const SectionInputsTransition: React.FC<{
     >
       {SECTION_OPTIONS.map(({ id }) => {
         const isActive = id === section;
-        const isExiting = id === exitingSection;
         return (
           <div
             key={id}
@@ -1584,10 +1624,10 @@ const SectionInputsTransition: React.FC<{
             aria-hidden={!isActive}
             className={
               isActive
-                ? "relative z-20"
-                : isExiting
-                  ? "absolute top-0 left-0 z-10 pointer-events-none"
-                  : "absolute top-0 left-0 z-0 opacity-0 pointer-events-none invisible"
+                ? `relative z-20 ${fullWidthOnMobile ? "w-full sm:w-auto" : ""}`
+                : `absolute top-0 left-0 z-10 opacity-0 pointer-events-none invisible ${
+                    fullWidthOnMobile ? "w-full sm:w-auto" : ""
+                  }`
             }
           >
             {panels[id]}
@@ -1945,6 +1985,7 @@ const TasksView: React.FC = () => {
 
   const handleConfirmDeleteTask = () => {
     if (deletingTask) {
+      triggerHaptic("heavy");
       dispatch(taskActions.deleteTask(deletingTask.id));
       if (editingTask && editingTask.id === deletingTask.id) {
         setEditingTask(null);
@@ -2016,8 +2057,23 @@ const TasksView: React.FC = () => {
 
   // Group and sort tasks by section
   const overdueTasks = useMemo(
-    () => activeTasks.filter((t) => t.section === "overdue").sort(sortOverdueTasks),
+    () =>
+      activeTasks
+        .filter((t) => t.section === "overdue" && !t.completed)
+        .sort(sortOverdueTasks),
     [activeTasks]
+  );
+  const completedTasks = useMemo(
+    () =>
+      [
+        ...activeTasks.filter((t) => t.section === "overdue" && t.completed),
+        ...pastCompletedTasks,
+      ].sort(
+        (a, b) =>
+          (getTaskCompletedTimestamp(b) ?? 0) -
+          (getTaskCompletedTimestamp(a) ?? 0)
+      ),
+    [activeTasks, pastCompletedTasks]
   );
   const todayTasks = useMemo(
     () => activeTasks.filter((t) => t.section === "today").sort(sortTodayTasks),
@@ -2031,9 +2087,11 @@ const TasksView: React.FC = () => {
     () => activeTasks.filter((t) => t.section === "later").sort(sortLaterTasks),
     [activeTasks]
   );
-  const hasAnyTasks = activeTasks.length > 0 || pastCompletedTasks.length > 0;
+  const hasAnyTasks = activeTasks.length > 0 || completedTasks.length > 0;
 
   const handleToggle = (id: string) => {
+    const task = tasks.find((t) => t.id === id);
+    triggerHaptic(task?.completed ? "light" : "success");
     dispatch(taskActions.toggleTask(id));
   };
 
@@ -2099,16 +2157,16 @@ const TasksView: React.FC = () => {
       id="view-tasks"
       role="tabpanel"
       aria-labelledby="tab-tasks"
-      className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-24"
+      className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-24"
     >
       {/* Top Header: Title & Week Calendar Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6 mb-5 sm:mb-9">
-        <h1 className="text-[26px] sm:text-4xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 select-none">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6 mb-6 sm:mb-9">
+        <h1 className="text-[28px] sm:text-4xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 select-none">
           Tasks
         </h1>
 
         {/* 7-Day Week Strip */}
-        <div className="flex sm:grid sm:grid-cols-7 gap-2 sm:gap-1.5 w-full sm:w-auto lg:w-[440px] shrink-0 py-1 overflow-x-auto no-scrollbar">
+        <div className="flex sm:grid sm:grid-cols-7 gap-2.5 sm:gap-1.5 w-full sm:w-auto lg:w-[440px] shrink-0 py-1 overflow-x-auto no-scrollbar">
           {weekDays.map((item) => {
             const isSelected = selectedDate === item.date;
             return (
@@ -2153,7 +2211,7 @@ const TasksView: React.FC = () => {
       <div className="flex flex-col lg:flex-row gap-8 lg:gap-12 items-start">
         {/* Left Column: Task Sections Card with Rounded Background */}
         <div className="w-full lg:flex-1 min-w-0 flex flex-col">
-          <div className="rounded-[22px] sm:rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] px-4 pt-5 pb-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
+          <div className="rounded-[22px] sm:rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
             {/* New Task Action / Inline Creator at the top of the card */}
             <div
               aria-hidden={isAdding}
@@ -2283,13 +2341,14 @@ const TasksView: React.FC = () => {
                       fullWidthOnMobile
                       panels={{
                         today: (
-                          <div className="flex items-center whitespace-nowrap">
+                          <div className="flex items-center whitespace-nowrap w-full sm:w-auto">
                             <ModernTimePicker
                               value={todayTime}
                               onChange={(t) => setTodayTime(t)}
                               placeholder="Add time"
                               allowClear={true}
                               isToday={true}
+                              fullWidthOnMobile
                             />
                           </div>
                         ),
@@ -2481,7 +2540,7 @@ const TasksView: React.FC = () => {
                   </p>
                 )}
 
-                {(weekTasks.length > 0 || laterTasks.length > 0 || pastCompletedTasks.length > 0) && (
+                {(weekTasks.length > 0 || laterTasks.length > 0 || completedTasks.length > 0) && (
                   <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
                 )}
               </div>
@@ -2512,7 +2571,7 @@ const TasksView: React.FC = () => {
                   ))}
                 </div>
 
-                {(laterTasks.length > 0 || pastCompletedTasks.length > 0) && (
+                {(laterTasks.length > 0 || completedTasks.length > 0) && (
                   <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
                 )}
               </div>
@@ -2543,14 +2602,14 @@ const TasksView: React.FC = () => {
                   ))}
                 </div>
 
-                {pastCompletedTasks.length > 0 && (
+                {completedTasks.length > 0 && (
                   <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
                 )}
               </div>
             )}
 
-            {/* Section 5: COMPLETED (past days, collapsed by default) */}
-            {pastCompletedTasks.length > 0 && (
+            {/* Section 5: COMPLETED (past days + completed overdue, collapsed by default) */}
+            {completedTasks.length > 0 && (
               <div>
                 <button
                   type="button"
@@ -2562,7 +2621,7 @@ const TasksView: React.FC = () => {
                     COMPLETED
                   </span>
                   <span className="text-[11px] font-semibold text-stone-400 dark:text-stone-500">
-                    {pastCompletedTasks.length}
+                    {completedTasks.length}
                   </span>
                   <ChevronRight
                     className={`!text-[15px] text-stone-400 dark:text-stone-500 transition-transform duration-150 ${
@@ -2573,7 +2632,7 @@ const TasksView: React.FC = () => {
 
                 {showCompleted && (
                   <div className="flex flex-col gap-3.5">
-                    {pastCompletedTasks.map((task) => (
+                    {completedTasks.map((task) => (
                       <TaskRow
                         key={task.id}
                         task={task}
@@ -2621,8 +2680,9 @@ const TasksView: React.FC = () => {
           open={Boolean(editingTask)}
           onClose={() => setEditingTask(null)}
           PaperProps={{
+            elevation: 0,
             className:
-              "!m-4 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white dark:!bg-[#1c1917] !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[560px] w-full select-none !overflow-visible",
+              "!m-4 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white dark:!bg-[#1b1f1c] !bg-none !border !border-stone-200 dark:!border-[#2f3830] shadow-2xl max-w-[560px] w-full select-none !overflow-visible",
           }}
         >
           <div className="p-5 sm:p-6 flex flex-col">
@@ -2662,7 +2722,7 @@ const TasksView: React.FC = () => {
             </div>
 
             {/* Pickers & Controls */}
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs mb-4 sm:mb-5">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs mb-3.5">
               {/* Section picker */}
               <SectionSwitch
                 variant="modal"
@@ -2686,13 +2746,14 @@ const TasksView: React.FC = () => {
                 fullWidthOnMobile
                 panels={{
                   today: (
-                    <div className="flex items-center whitespace-nowrap">
+                    <div className="flex items-center whitespace-nowrap w-full sm:w-auto">
                       <ModernTimePicker
                         value={editTodayTime}
                         onChange={(t) => setEditTodayTime(t)}
                         placeholder="Add time"
                         allowClear={true}
                         isToday={true}
+                        fullWidthOnMobile
                       />
                     </div>
                   ),
@@ -2760,7 +2821,7 @@ const TasksView: React.FC = () => {
                 value={editTag}
                 onChange={(e) => setEditTag(e.target.value)}
                 placeholder="#tag"
-                className="h-9 px-3.5 flex-1 min-w-[90px] sm:flex-none sm:w-28 rounded-xl bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 shadow-xs"
+                className="h-9 px-3.5 w-full sm:w-28 rounded-xl bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 shadow-xs"
               />
             </div>
 
@@ -2821,8 +2882,9 @@ const TasksView: React.FC = () => {
         open={Boolean(deletingTask)}
         onClose={() => setDeletingTask(null)}
         PaperProps={{
+          elevation: 0,
           className:
-            "!rounded-[24px] !p-0 !bg-white dark:!bg-[#1c1917] !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[340px] w-full select-none",
+            "!rounded-[24px] !p-0 !bg-white dark:!bg-[#1b1f1c] !bg-none !border !border-stone-200 dark:!border-[#2f3830] shadow-2xl max-w-[340px] w-full select-none",
         }}
       >
         <div className="p-5 flex flex-col">
@@ -2844,6 +2906,7 @@ const TasksView: React.FC = () => {
               Cancel
             </button>
             <button
+              ref={attachHapticRef}
               type="button"
               onClick={handleConfirmDeleteTask}
               className="px-4 py-2 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-700 text-white shadow-xs transition-colors cursor-pointer"
@@ -2893,6 +2956,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
       <div className="flex items-center gap-3.5 min-w-0">
         {/* Custom Checkbox */}
         <button
+          ref={attachHapticRef}
           type="button"
           onClick={onToggle}
           role="checkbox"

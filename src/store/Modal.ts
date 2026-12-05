@@ -20,11 +20,13 @@ export interface ModalData {
 export interface ModalState {
   open: boolean;
   data: ModalData;
+  alwaysOpenFullscreen: boolean;
 }
 
 const initialState: ModalState = {
   open: false,
   data: {},
+  alwaysOpenFullscreen: false,
 };
 
 const modal = createSlice({
@@ -37,6 +39,9 @@ const modal = createSlice({
     },
     hideModal(state) {
       state.open = false;
+    },
+    setAlwaysOpenFullscreen(state, action: PayloadAction<boolean>) {
+      state.alwaysOpenFullscreen = action.payload;
     },
   },
 });

@@ -14,6 +14,8 @@ import {
   LightModeOutlined,
   DarkModeOutlined,
   ContrastOutlined,
+  OpenInFull,
+  VibrationOutlined,
 } from "@mui/icons-material";
 import DialogTransition from "@/components/modal/DialogTransition";
 import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
@@ -22,7 +24,13 @@ import { countPending } from "@/lib/syncQueue";
 import { guestNotes, syncMeta, userNotes } from "@/lib/db";
 import { stopCloudSync, syncLocalToCloud } from "@/lib/syncEngine";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
+import { modalActions } from "@/store/Modal";
 import { themeActions, ThemeMode } from "@/store/Theme";
+import {
+  attachHapticRef,
+  triggerHaptic,
+  useHapticsPreference,
+} from "@/lib/haptics";
 
 interface ProfileData {
   user: {
@@ -79,6 +87,10 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   const router = useRouter();
   const dispatch = useAppDispatch();
   const themeMode = useAppSelector((s) => s.theme.mode);
+  const alwaysOpenFullscreen = useAppSelector(
+    (s) => s.modal.alwaysOpenFullscreen
+  );
+  const [hapticsEnabled, setHapticsEnabled] = useHapticsPreference();
   const localNotes = useAppSelector((s) => s.notes.notes);
   const localTasks = useAppSelector((s) => s.tasks.tasks);
 
@@ -232,14 +244,16 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
       open={open}
       onClose={onClose}
       TransitionComponent={DialogTransition}
+      scroll="paper"
       maxWidth="sm"
       fullWidth
       PaperProps={{
         elevation: 0,
         className:
-          "!rounded-[28px] !p-6 sm:!p-7 !max-w-[480px] border border-stone-200/80 dark:border-stone-800 !bg-[#f9f9f5] dark:!bg-stone-900 shadow-2xl",
+          "!rounded-[28px] !p-0 !max-w-[480px] !overflow-hidden flex flex-col !max-h-[calc(100dvh-2rem)] border border-stone-200/80 dark:border-stone-800 !bg-[#f9f9f5] dark:!bg-stone-900 shadow-2xl",
       }}
     >
+      <div className="overflow-y-auto mori-scrollbar p-6 sm:p-7">
       {/* Header */}
       <div className="flex items-center justify-between gap-4 mb-6">
         <div className="flex items-center gap-3.5 min-w-0">
@@ -393,10 +407,14 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
             return (
               <button
                 key={id}
+                ref={attachHapticRef}
                 type="button"
                 role="radio"
                 aria-checked={active}
-                onClick={() => dispatch(themeActions.setThemeMode(id))}
+                onClick={() => {
+                  triggerHaptic("light");
+                  dispatch(themeActions.setThemeMode(id));
+                }}
                 className={`group rounded-2xl p-2 text-left transition-all cursor-pointer border ${
                   active
                     ? "bg-white dark:bg-stone-800 border-stone-900 dark:border-stone-200 ring-1 ring-stone-900/10 dark:ring-stone-200/20 shadow-sm"
@@ -429,6 +447,99 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
             );
           })}
         </div>
+      </div>
+
+      {/* Always open notes in full screen */}
+      <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-800/50 px-3.5 py-3 mb-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-stone-100 dark:bg-stone-700/70 text-stone-700 dark:text-stone-200 flex items-center justify-center shrink-0">
+            <OpenInFull className="!text-[17px]" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+              Full-screen notes
+            </div>
+            <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+              Always open notes in expanded view
+            </div>
+          </div>
+        </div>
+        <button
+          ref={attachHapticRef}
+          type="button"
+          role="switch"
+          aria-checked={alwaysOpenFullscreen}
+          aria-label="Always open notes in full screen"
+          onClick={() => {
+            triggerHaptic("light");
+            dispatch(modalActions.setAlwaysOpenFullscreen(!alwaysOpenFullscreen));
+          }}
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-stone-400/60 dark:focus:ring-stone-500 ${
+            alwaysOpenFullscreen
+              ? "bg-stone-900 dark:bg-stone-100"
+              : "bg-stone-200 dark:bg-stone-700"
+          }`}
+        >
+          <span
+            style={{
+              transform: alwaysOpenFullscreen
+                ? "translateX(20px)"
+                : "translateX(0px)",
+            }}
+            className={`pointer-events-none inline-block h-5 w-5 rounded-full shadow-sm transition-transform duration-200 ease-in-out ${
+              alwaysOpenFullscreen
+                ? "bg-white dark:bg-stone-900"
+                : "bg-white dark:bg-stone-300"
+            }`}
+          />
+        </button>
+      </div>
+
+      {/* Haptic feedback */}
+      <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-800/50 px-3.5 py-3 mb-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-stone-100 dark:bg-stone-700/70 text-stone-700 dark:text-stone-200 flex items-center justify-center shrink-0">
+            <VibrationOutlined className="!text-[17px]" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+              Haptic feedback
+            </div>
+            <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+              Tactile taps on supported mobile browsers
+            </div>
+          </div>
+        </div>
+        <button
+          ref={attachHapticRef}
+          type="button"
+          role="switch"
+          aria-checked={hapticsEnabled}
+          aria-label="Enable haptic feedback"
+          onClick={() => {
+            const next = !hapticsEnabled;
+            setHapticsEnabled(next);
+            if (next) triggerHaptic("light");
+          }}
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-stone-400/60 dark:focus:ring-stone-500 ${
+            hapticsEnabled
+              ? "bg-stone-900 dark:bg-stone-100"
+              : "bg-stone-200 dark:bg-stone-700"
+          }`}
+        >
+          <span
+            style={{
+              transform: hapticsEnabled
+                ? "translateX(20px)"
+                : "translateX(0px)",
+            }}
+            className={`pointer-events-none inline-block h-5 w-5 rounded-full shadow-sm transition-transform duration-200 ease-in-out ${
+              hapticsEnabled
+                ? "bg-white dark:bg-stone-900"
+                : "bg-white dark:bg-stone-300"
+            }`}
+          />
+        </button>
       </div>
 
       {/* Personal Gemini AI */}
@@ -564,6 +675,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
               : "Delete Account"}
           </span>
         </button>
+      </div>
       </div>
     </Dialog>
 

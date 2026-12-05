@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActiveTab, viewActions } from "@/store/View";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
+import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 
 interface SegmentedSwitchProps {
   className?: string;
@@ -48,6 +49,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
 
   const handleSelect = (tab: ActiveTab, targetPath: string) => {
     if (tab === activeTab) return;
+    triggerHaptic("light");
     dispatch(viewActions.setActiveTab(tab));
     onTabChange?.(tab);
 
@@ -139,7 +141,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      className={`relative flex-1 max-w-[236px] sm:flex-initial sm:max-w-none inline-flex items-center rounded-full bg-[#ebece5] dark:bg-stone-800/80 p-1 border border-stone-300/40 dark:border-stone-700/50 select-none touch-none shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] ${
+      className={`inline-flex items-center rounded-full bg-[#ebece5]/95 dark:bg-stone-800/90 backdrop-blur-md sm:backdrop-blur-none p-1 border border-stone-300/60 dark:border-stone-700/70 sm:border-stone-300/40 sm:dark:border-stone-700/50 select-none touch-none shadow-[0_10px_30px_rgba(0,0,0,0.18)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] sm:shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] sm:dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] ${
         isDragging ? "cursor-grabbing" : ""
       } ${className}`}
     >
@@ -163,6 +165,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
         return (
           <button
             key={tab.id}
+            ref={attachHapticRef}
             type="button"
             role="tab"
             id={`tab-${tab.id}`}
@@ -173,7 +176,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
               if (suppressClickRef.current) return;
               handleSelect(tab.id, tab.path);
             }}
-            className={`relative z-10 flex-1 px-3 sm:px-5 py-2 sm:py-1.5 min-w-0 sm:min-w-[70px] text-center text-[13px] sm:text-sm font-medium rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
+            className={`relative z-10 flex-1 px-3.5 sm:px-5 py-1.5 min-w-[60px] sm:min-w-[70px] text-center text-[13px] sm:text-sm font-medium rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
               isDragging ? "cursor-grabbing" : "cursor-pointer"
             } ${
               isHighlighted

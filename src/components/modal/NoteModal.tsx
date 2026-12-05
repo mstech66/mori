@@ -45,6 +45,7 @@ import {
   formatTimeString,
 } from "@/lib/dateTime";
 import { generateUuid } from "@/lib/id";
+import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 import { compressImageToWebP } from "@/lib/imageCompression";
 import { deleteFromImageKit, uploadToImageKit } from "@/lib/imageUpload";
 import {
@@ -117,6 +118,9 @@ const NoteModal: React.FC = () => {
 
   const open = useAppSelector((state) => state.modal.open);
   const data = useAppSelector((state) => state.modal.data);
+  const alwaysOpenFullscreen = useAppSelector(
+    (state) => state.modal.alwaysOpenFullscreen
+  );
 
   const [prevOpen, setPrevOpen] = useState(false);
   const [prevData, setPrevData] = useState(data);
@@ -134,7 +138,7 @@ const NoteModal: React.FC = () => {
   const [urlInputValue, setUrlInputValue] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isColorExpanded, setIsColorExpanded] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(alwaysOpenFullscreen);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [fullscreenIndex, setFullscreenIndex] = useState(0);
   const [imageWarning, setImageWarning] = useState<string>("");
@@ -171,7 +175,7 @@ const NoteModal: React.FC = () => {
     setUrlInputValue("");
     setConfirmDelete(false);
     setIsColorExpanded(false);
-    setIsExpanded(false);
+    setIsExpanded(alwaysOpenFullscreen);
     setFullscreenOpen(false);
     setFullscreenIndex(0);
     setImageWarning("");
@@ -454,9 +458,11 @@ const NoteModal: React.FC = () => {
 
   const deleteNoteHandler = () => {
     if (!confirmDelete) {
+      triggerHaptic("warning");
       setConfirmDelete(true);
       return;
     }
+    triggerHaptic("heavy");
     if (data.id !== undefined) {
       dispatch(noteActions.deleteNote({ id: data.id }));
     }
@@ -612,8 +618,12 @@ const NoteModal: React.FC = () => {
             </button>
 
             <button
+              ref={attachHapticRef}
               type="button"
-              onClick={() => setPinned((prev) => !prev)}
+              onClick={() => {
+                triggerHaptic("medium");
+                setPinned((prev) => !prev);
+              }}
               aria-label={pinned ? "Unpin note" : "Pin note"}
               title={pinned ? "Pinned to Home" : "Pin to Home"}
               className={`h-[34px] w-[34px] rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
@@ -683,8 +693,12 @@ const NoteModal: React.FC = () => {
                     return (
                       <button
                         key={c}
+                        ref={attachHapticRef}
                         type="button"
-                        onClick={() => setColor(c)}
+                        onClick={() => {
+                          triggerHaptic("light");
+                          setColor(c);
+                        }}
                         style={{ backgroundColor: c }}
                         aria-label={`Select color ${c}`}
                         className={`w-7 h-7 rounded-full flex items-center justify-center border transition-all duration-150 ease-out hover:scale-115 active:scale-95 ${
@@ -720,7 +734,7 @@ const NoteModal: React.FC = () => {
         >
           {/* Photo Section with smooth height, opacity and slide animation */}
           <div
-            className={`transition-all duration-300 ease-in-out overflow-hidden ${
+            className={`shrink-0 transition-all duration-300 ease-in-out overflow-hidden ${
               type === "photo"
                 ? "max-h-[460px] opacity-100 translate-y-0"
                 : "max-h-0 opacity-0 -translate-y-2 pointer-events-none"
@@ -1232,6 +1246,7 @@ const NoteModal: React.FC = () => {
         <div className="px-4 sm:px-6 pb-4 sm:pb-5 pt-2 flex items-center justify-between gap-2 w-full">
           {isUpdating ? (
             <Button
+              ref={attachHapticRef}
               variant="text"
               onClick={deleteNoteHandler}
               startIcon={<DeleteOutline className="!text-[17px] sm:!text-[18px]" />}

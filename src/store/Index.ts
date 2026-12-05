@@ -1,6 +1,6 @@
 import { configureStore } from "@reduxjs/toolkit";
 import notesReducer, { noteActions } from "./Note";
-import modalReducer from "./Modal";
+import modalReducer, { modalActions } from "./Modal";
 import themeReducer from "./Theme";
 import viewReducer from "./View";
 import tasksReducer, { taskActions } from "./Task";
@@ -37,6 +37,7 @@ if (typeof window !== "undefined") {
       notes: store.getState().notes,
       theme: store.getState().theme,
       tasks: store.getState().tasks,
+      alwaysOpenNotesFullscreen: store.getState().modal.alwaysOpenFullscreen,
     });
   };
 
@@ -44,7 +45,7 @@ if (typeof window !== "undefined") {
     if (saveTimer !== null) {
       clearTimeout(saveTimer);
     }
-    saveTimer = setTimeout(flushPersistence, 1000);
+    saveTimer = setTimeout(flushPersistence, 300);
   });
 
   window.addEventListener("pagehide", () => {
@@ -83,6 +84,13 @@ if (typeof window !== "undefined") {
       if (persisted.tasks) {
         // Restore tasks
         store.dispatch(taskActions.hydrateTasks(persisted.tasks));
+      }
+      if (typeof persisted.alwaysOpenNotesFullscreen === "boolean") {
+        store.dispatch(
+          modalActions.setAlwaysOpenFullscreen(
+            persisted.alwaysOpenNotesFullscreen
+          )
+        );
       }
     }
   });

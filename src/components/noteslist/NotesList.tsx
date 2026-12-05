@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Add } from "@mui/icons-material";
 import { modalActions } from "@/store/Modal";
 import { noteActions, noteHasTag, NoteItem, getNoteImages } from "@/store/Note";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
+import { MORI_RELOAD_EVENT } from "@/lib/shortcuts";
 import { useMounted } from "@/lib/useMounted";
+import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 import NoteModal from "../modal/NoteModal";
 import Note from "../note/Note";
 import TagChips from "../tags/TagChips";
@@ -66,6 +68,15 @@ const NotesList: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
+  const [reloadAnimKey, setReloadAnimKey] = useState(0);
+
+  useEffect(() => {
+    const handleReload = () => {
+      setReloadAnimKey((k) => k + 1);
+    };
+    window.addEventListener(MORI_RELOAD_EVENT, handleReload);
+    return () => window.removeEventListener(MORI_RELOAD_EVENT, handleReload);
+  }, []);
 
   const addNoteHandler = () => {
     const defaultTag =
@@ -130,7 +141,7 @@ const NotesList: React.FC = () => {
   const { columns, registerItem } = useMasonryColumns(masonryItems, columnCount);
 
   return (
-    <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-0 pb-16">
+    <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-3 sm:pt-0 pb-20">
       {/* Search & Ask AI Bar */}
       <NotesSearchAsk
         query={searchQuery}
@@ -142,9 +153,9 @@ const NotesList: React.FC = () => {
       {/* Tag Navigation Chips */}
       <TagChips />
 
-      <div className="flex items-start gap-2.5 sm:gap-4">
+      <div className="flex items-start gap-3 sm:gap-4">
         {columns.map((columnItems, colIndex) => (
-          <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-2.5 sm:gap-4">
+          <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
             {columnItems.map((item, rowIndex) => {
               if (item.kind === "new") {
                 return (
@@ -154,8 +165,12 @@ const NotesList: React.FC = () => {
                     ref={registerItem(item.key)}
                   >
                     <button
+                      ref={attachHapticRef}
                       type="button"
-                      onClick={addNoteHandler}
+                      onClick={() => {
+                        triggerHaptic("light");
+                        addNoteHandler();
+                      }}
                       aria-label="Create new note"
                       title="New note (N)"
                       className="relative w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 hover:bg-[#e4e5dd] dark:hover:bg-stone-800/60 hover:border-stone-400 dark:hover:border-stone-500 transition-all duration-200 cursor-pointer flex flex-col items-center justify-center group focus:outline-none focus:ring-2 focus:ring-stone-400"
@@ -225,6 +240,7 @@ const NotesList: React.FC = () => {
                   ref={registerItem(item.key)}
                 >
                   <div
+                    key={reloadAnimKey}
                     className="animate-mori-card-drop"
                     style={{ animationDelay: `${dropDelayMs}ms` }}
                   >

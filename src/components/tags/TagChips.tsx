@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { noteActions, DEFAULT_TAGS, normalizeTag } from "@/store/Note";
 import { useMounted } from "@/lib/useMounted";
+import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 
 const TagChips: React.FC = () => {
   const dispatch = useAppDispatch();
@@ -67,6 +68,7 @@ const TagChips: React.FC = () => {
   }, [notes]);
 
   const handleSelectTag = (tag: string) => {
+    triggerHaptic("light");
     dispatch(noteActions.setSelectedTag(tag));
   };
 
@@ -82,6 +84,7 @@ const TagChips: React.FC = () => {
         return (
           <button
             key={tag}
+            ref={attachHapticRef}
             type="button"
             onClick={() => handleSelectTag(tag)}
             aria-pressed={isSelected}

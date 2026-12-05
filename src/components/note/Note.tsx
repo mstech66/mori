@@ -17,6 +17,12 @@ import {
   formatUserTime,
 } from "@/lib/dateTime";
 import NoteContentRenderer from "./NoteContentRenderer";
+import {
+  attachHapticRef,
+  mergeRefs,
+  triggerHaptic,
+  useHapticRef,
+} from "@/lib/haptics";
 
 export interface NoteProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, "id" | "title" | "content"> {
@@ -79,6 +85,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
     ref
   ) => {
     const dispatch = useAppDispatch();
+    const cardHapticRef = useHapticRef<HTMLDivElement>();
     const [imageError, setImageError] = useState(false);
     const contentRef = useRef<HTMLDivElement>(null);
     const [isContentOverflowing, setIsContentOverflowing] = useState(false);
@@ -103,6 +110,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
     const isDark = isDarkColor(noteColor);
 
     const noteClickHandler = () => {
+      triggerHaptic("light");
       dispatch(
         modalActions.showModal({
           data: {
@@ -203,12 +211,13 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
 
     const handleTogglePin = (e: React.MouseEvent) => {
       e.stopPropagation();
+      triggerHaptic("medium");
       dispatch(noteActions.togglePinNote({ id }));
     };
 
     return (
       <div
-        ref={ref}
+        ref={mergeRefs(ref, cardHapticRef)}
         onClick={noteClickHandler}
         className={`group cursor-pointer select-none ${
           className || ""
@@ -224,11 +233,12 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
             >
               {/* Pin button on photo card */}
               <button
+                ref={attachHapticRef}
                 type="button"
                 onClick={handleTogglePin}
                 aria-label={pinned ? "Unpin note" : "Pin note"}
                 title={pinned ? "Unpin note" : "Pin note"}
-                className={`absolute top-2.5 left-2.5 z-20 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer ${
+                className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer ${
                   pinned
                     ? "bg-stone-900/85 text-white shadow-sm opacity-100"
                     : "bg-white/85 dark:bg-stone-900/80 text-stone-700 dark:text-stone-200 shadow-sm opacity-0 group-hover:opacity-100 hover:scale-105"
@@ -257,7 +267,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
 
                   {/* Multi-photo count pill */}
                   {noteImages.length > 1 && (
-                    <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/60 dark:bg-black/75 backdrop-blur-md text-white text-[11px] font-semibold flex items-center gap-1 shadow-sm select-none border border-white/15">
+                    <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/60 dark:bg-black/75 backdrop-blur-md text-white text-[11px] font-semibold flex items-center gap-1 shadow-sm select-none border border-white/15">
                       <CollectionsOutlined className="!text-[12px]" />
                       <span>{noteImages.length}</span>
                     </div>
@@ -358,6 +368,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                   )}
                   {/* Pin button on text card */}
                   <button
+                    ref={attachHapticRef}
                     type="button"
                     onClick={handleTogglePin}
                     aria-label={pinned ? "Unpin note" : "Pin note"}

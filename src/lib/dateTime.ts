@@ -375,6 +375,10 @@ export const formatCompletedDateLabel = (
     referenceDate.getDate() - 1
   ).getTime();
 
+  if (ts >= startOfToday) {
+    return "Today";
+  }
+
   if (ts >= startOfYesterday && ts < startOfToday) {
     return "Yesterday";
   }

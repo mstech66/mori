@@ -27,6 +27,7 @@ import {
   parseTableFromClipboard,
   TableData,
 } from "@/lib/noteContent";
+import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 
 export interface NoteBlockEditorHandle {
   focusFirst: () => void;
@@ -994,6 +995,10 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
     };
 
     const toggleChecklistItem = (blockIndex: number, itemIndex: number) => {
+      const targetBlock = blocks[blockIndex];
+      const targetItem =
+        targetBlock?.type === "checklist" ? targetBlock.items[itemIndex] : undefined;
+      triggerHaptic(targetItem?.checked ? "light" : "success");
       onChange(
         blocks.map((b, idx) => {
           if (idx !== blockIndex || b.type !== "checklist") return b;
@@ -1218,6 +1223,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                     className="group/item flex items-center gap-2.5"
                   >
                     <button
+                      ref={attachHapticRef}
                       type="button"
                       onClick={() => toggleChecklistItem(index, itemIdx)}
                       aria-label={

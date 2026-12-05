@@ -1,5 +1,6 @@
 export const MORI_FOCUS_NOTES_SEARCH_EVENT = "mori:focus-notes-search";
 export const MORI_NEW_TASK_EVENT = "mori:new-task";
+export const MORI_RELOAD_EVENT = "mori:reload";
 
 /**
  * Returns true when the event target is an editable field where single-key
