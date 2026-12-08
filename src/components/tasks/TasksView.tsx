@@ -40,9 +40,12 @@ import {
 import TagSuggestionStrip from "@/components/ai/TagSuggestionStrip";
 import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
 import TaskSummaryCard from "@/components/tasks/TaskSummaryCard";
-import { appendTagToString, parseTagList } from "@/lib/geminiClient";
+import { TaskCheckbox } from "@/components/tasks/TaskCheckbox";
+import { appendTagToString, formatTagInput, parseTagList } from "@/lib/geminiClient";
 import { useGeminiSuggestions } from "@/lib/useGeminiSuggestions";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
+import { playPencilScribbleSound } from "@/lib/sounds";
+import { ScribbleOverlay } from "@/components/tasks/ScribbleStrike";
 
 function parseTimeString(timeStr: string): {
   hour: number;
@@ -201,7 +204,7 @@ const SmoothNumber: React.FC<{
     <div
       onClick={onStartEdit}
       onWheel={onWheel}
-      className="relative h-9 w-12 overflow-hidden flex items-center justify-center font-sans text-[26px] font-semibold tabular-nums text-stone-900 dark:text-stone-100 cursor-pointer hover:bg-stone-100/50 dark:hover:bg-[#2b332c] rounded transition-colors select-none"
+      className="relative h-9 w-12 overflow-hidden flex items-center justify-center font-sans text-[26px] font-semibold tabular-nums text-stone-900 dark:text-stone-100 cursor-pointer hover:bg-stone-100/50 dark:hover:bg-stone-800 rounded transition-colors select-none"
       title="Click to type, scroll to change"
     >
       {prevVal !== null && (
@@ -717,7 +720,7 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
       {isOpen && (
         <div
           style={{ left: -popoverShift }}
-          className="absolute top-full mt-1.5 z-50 w-[248px] rounded-2xl bg-white dark:bg-[#1e231f] border border-stone-200 dark:border-[#333c34] shadow-xl dark:shadow-2xl dark:shadow-black/70 p-3.5 select-none animate-fadeIn backdrop-blur-md"
+          className="absolute top-full mt-1.5 z-50 w-[248px] rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-xl dark:shadow-2xl dark:shadow-black/70 p-3.5 select-none animate-fadeIn backdrop-blur-md"
         >
           <style>{`
             @keyframes smoothNumUpIn {
@@ -741,7 +744,7 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
           {/* Top Arrow Pointer (matching screenshot) */}
           <div
             style={{ left: Math.min(220, 16 + popoverShift) }}
-            className="absolute -top-1.5 w-3 h-3 rotate-45 bg-white dark:bg-[#1e231f] border-t border-l border-stone-200 dark:border-[#333c34] rounded-tl-[2px]"
+            className="absolute -top-1.5 w-3 h-3 rotate-45 bg-white dark:bg-stone-900 border-t border-l border-stone-200 dark:border-stone-800 rounded-tl-[2px]"
           />
 
           {/* Header */}
@@ -935,7 +938,7 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
             </div>
 
             {/* Vertical Separator */}
-            <div className="w-px h-24 bg-stone-200 dark:bg-[#333c34] mx-3" />
+            <div className="w-px h-24 bg-stone-200 dark:bg-stone-800 mx-3" />
 
             {/* Right Format Column (AM / PM / 24 hr) */}
             <div className="flex flex-col gap-1.5 justify-center">
@@ -980,7 +983,7 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
           </div>
 
           {/* Footer */}
-          <div className="pt-2.5 mt-2.5 border-t border-stone-100 dark:border-[#2b332c] flex items-center justify-between">
+          <div className="pt-2.5 mt-2.5 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between">
             {allowClear && value ? (
               <button
                 type="button"
@@ -1087,7 +1090,7 @@ const ModernDayPicker: React.FC<ModernDayPickerProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 top-full mt-1.5 z-50 min-w-[190px] w-max rounded-2xl bg-white dark:bg-[#1e231f] border border-stone-200 dark:border-[#333c34] shadow-xl dark:shadow-2xl dark:shadow-black/70 p-1.5 select-none animate-fadeIn backdrop-blur-md">
+        <div className="absolute left-0 top-full mt-1.5 z-50 min-w-[190px] w-max rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-xl dark:shadow-2xl dark:shadow-black/70 p-1.5 select-none animate-fadeIn backdrop-blur-md">
           <div className="flex flex-col gap-0.5">
             {options.map((item) => {
               const isSelected = item.day === value;
@@ -1914,7 +1917,7 @@ const TasksView: React.FC = () => {
     setEditingTask(task);
     setEditTitle(task.title);
     setEditSection(task.section);
-    setEditTag(task.tags && task.tags.length > 0 ? task.tags.join(" ") : "");
+    setEditTag(task.tags && task.tags.length > 0 ? formatTagInput(task.tags.join(" ")) : "");
 
     if (task.section === "today") {
       const timeMatch = task.dueDisplay.match(/(\d{1,2}:\d{2}(?:\s*[APap][Mm])?)/);
@@ -2054,6 +2057,7 @@ const TasksView: React.FC = () => {
     [tasks, todayKey]
   );
   const [showCompleted, setShowCompleted] = useState(false);
+  const [mountTime] = useState(() => Date.now());
 
   // Group and sort tasks by section
   const overdueTasks = useMemo(
@@ -2092,6 +2096,9 @@ const TasksView: React.FC = () => {
   const handleToggle = (id: string) => {
     const task = tasks.find((t) => t.id === id);
     triggerHaptic(task?.completed ? "light" : "success");
+    if (!task?.completed) {
+      playPencilScribbleSound();
+    }
     dispatch(taskActions.toggleTask(id));
   };
 
@@ -2177,7 +2184,7 @@ const TasksView: React.FC = () => {
                 className={`flex flex-col items-center justify-center flex-1 min-w-[56px] sm:min-w-[52px] py-2.5 sm:py-2 px-2 rounded-2xl sm:rounded-xl border transition-all select-none cursor-pointer ${
                   isSelected
                     ? "bg-[#1c1917] text-white border-[#1c1917] dark:bg-stone-100 dark:text-stone-950 dark:border-stone-100 shadow-sm"
-                    : "bg-white/75 border-stone-200/80 text-stone-800 hover:bg-[#ebece5] hover:border-stone-300/90 dark:bg-[#1e231f]/75 dark:border-[#333c34] dark:text-stone-200 dark:hover:bg-[#272e28] dark:hover:border-[#465247]"
+                    : "bg-white/75 border-stone-200/80 text-stone-800 hover:bg-[#ebece5] hover:border-stone-300/90 dark:bg-stone-900/75 dark:border-stone-800 dark:text-stone-200 dark:hover:bg-stone-800/80 dark:hover:border-stone-700"
                 }`}
               >
                 <span
@@ -2211,7 +2218,7 @@ const TasksView: React.FC = () => {
       <div className="flex flex-col lg:flex-row gap-8 lg:gap-12 items-start">
         {/* Left Column: Task Sections Card with Rounded Background */}
         <div className="w-full lg:flex-1 min-w-0 flex flex-col">
-          <div className="rounded-[22px] sm:rounded-[28px] bg-white dark:bg-[#1e231f] border border-stone-200/80 dark:border-[#333c34] p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
+          <div className="rounded-[22px] sm:rounded-[28px] bg-white dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
             {/* New Task Action / Inline Creator at the top of the card */}
             <div
               aria-hidden={isAdding}
@@ -2273,7 +2280,7 @@ const TasksView: React.FC = () => {
               }`}
             >
               <div className={isAdding && creatorSettled ? "overflow-visible" : "overflow-hidden"}>
-                <div className="rounded-2xl bg-white dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-700/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none transition-colors focus-within:border-stone-300 dark:focus-within:border-stone-600">
+                <div className="rounded-2xl bg-white dark:bg-stone-950/35 border border-stone-200/80 dark:border-white/[0.07] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none transition-colors focus-within:border-stone-300 dark:focus-within:border-white/[0.12]">
                   {/* Title input row */}
                   <div className="flex items-center gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3.5 sm:py-3">
                     <span
@@ -2428,16 +2435,30 @@ const TasksView: React.FC = () => {
                       }}
                     />
 
-                    {/* Tag quick input */}
-                    <div className="h-9 px-3 flex-1 min-w-[90px] flex items-center rounded-xl bg-white dark:bg-stone-900/70 border border-stone-200/80 dark:border-stone-700/70 focus-within:border-stone-400 dark:focus-within:border-stone-500 transition-colors">
+                    {/* Tag quick input with inline suggestions */}
+                    <div className="h-9 px-3 flex-1 min-w-[160px] flex items-center gap-2 rounded-xl bg-white dark:bg-stone-900/70 border border-stone-200/80 dark:border-white/[0.08] focus-within:border-stone-400 dark:focus-within:border-white/[0.16] transition-colors overflow-hidden">
                       <input
                         type="text"
                         disabled={!isAdding}
                         tabIndex={isAdding ? 0 : -1}
                         value={newTag}
-                        onChange={(e) => setNewTag(e.target.value)}
+                        onChange={(e) => setNewTag(formatTagInput(e.target.value))}
                         placeholder="#tag"
-                        className="w-full bg-transparent text-base sm:text-xs leading-normal -translate-y-[1px] text-stone-800 dark:text-stone-200 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+                        className="flex-1 min-w-[48px] bg-transparent text-base sm:text-xs leading-normal -translate-y-[1px] text-stone-800 dark:text-stone-200 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+                      />
+                      <TagSuggestionStrip
+                        suggestions={newTaskGemini.suggestions}
+                        loading={newTaskGemini.loading}
+                        error={newTaskGemini.error}
+                        needsApiKey={newTaskGemini.needsApiKey}
+                        disabled={newTaskGemini.disabled}
+                        tone="neutral"
+                        inline
+                        onSelectTag={(suggested) =>
+                          setNewTag((prev) => appendTagToString(prev, suggested))
+                        }
+                        onRefresh={newTaskGemini.refresh}
+                        onOpenSettings={() => setGeminiSettingsOpen(true)}
                       />
                     </div>
 
@@ -2452,33 +2473,11 @@ const TasksView: React.FC = () => {
                       Add Task
                     </button>
                   </div>
-
-                  {(newTaskGemini.suggestions.length > 0 ||
-                    newTaskGemini.loading ||
-                    newTaskGemini.error ||
-                    newTaskGemini.needsApiKey) && (
-                    <div className="px-4 sm:px-5 pb-2.5 bg-stone-50/75 dark:bg-stone-800/35 rounded-b-2xl">
-                      <TagSuggestionStrip
-                        suggestions={newTaskGemini.suggestions}
-                        loading={newTaskGemini.loading}
-                        error={newTaskGemini.error}
-                        needsApiKey={newTaskGemini.needsApiKey}
-                        disabled={newTaskGemini.disabled}
-                        tone="neutral"
-                        compact
-                        onSelectTag={(suggested) =>
-                          setNewTag((prev) => appendTagToString(prev, suggested))
-                        }
-                        onRefresh={newTaskGemini.refresh}
-                        onOpenSettings={() => setGeminiSettingsOpen(true)}
-                      />
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
 
-            <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
+            <div className="border-b border-stone-100 dark:border-stone-800/80 my-5 sm:my-6" />
 
             {/* Section 1: OVERDUE */}
             {overdueTasks.length > 0 && (
@@ -2501,11 +2500,12 @@ const TasksView: React.FC = () => {
                       onEdit={() => handleStartEdit(task)}
                       onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
                       isOverdue={isTaskOverdue(task, currentDate)}
+                      isNew={typeof task.createdAt === "number" && task.createdAt > mountTime}
                     />
                   ))}
                 </div>
 
-                <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
+                <div className="border-b border-stone-100 dark:border-stone-800/80 my-5 sm:my-6" />
               </div>
             )}
 
@@ -2531,6 +2531,7 @@ const TasksView: React.FC = () => {
                         onEdit={() => handleStartEdit(task)}
                         onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
                         isOverdue={isTaskOverdue(task, currentDate)}
+                        isNew={typeof task.createdAt === "number" && task.createdAt > mountTime}
                       />
                     ))}
                   </div>
@@ -2541,7 +2542,7 @@ const TasksView: React.FC = () => {
                 )}
 
                 {(weekTasks.length > 0 || laterTasks.length > 0 || completedTasks.length > 0) && (
-                  <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
+                  <div className="border-b border-stone-100 dark:border-stone-800/80 my-5 sm:my-6" />
                 )}
               </div>
             )}
@@ -2567,12 +2568,13 @@ const TasksView: React.FC = () => {
                       onEdit={() => handleStartEdit(task)}
                       onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
                       isOverdue={isTaskOverdue(task, currentDate)}
+                      isNew={typeof task.createdAt === "number" && task.createdAt > mountTime}
                     />
                   ))}
                 </div>
 
                 {(laterTasks.length > 0 || completedTasks.length > 0) && (
-                  <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
+                  <div className="border-b border-stone-100 dark:border-stone-800/80 my-5 sm:my-6" />
                 )}
               </div>
             )}
@@ -2598,12 +2600,13 @@ const TasksView: React.FC = () => {
                       onEdit={() => handleStartEdit(task)}
                       onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
                       isOverdue={isTaskOverdue(task, currentDate)}
+                      isNew={typeof task.createdAt === "number" && task.createdAt > mountTime}
                     />
                   ))}
                 </div>
 
                 {completedTasks.length > 0 && (
-                  <div className="border-b border-stone-100 dark:border-[#2b332c] my-5 sm:my-6" />
+                  <div className="border-b border-stone-100 dark:border-stone-800/80 my-5 sm:my-6" />
                 )}
               </div>
             )}
@@ -2615,7 +2618,9 @@ const TasksView: React.FC = () => {
                   type="button"
                   onClick={() => setShowCompleted((prev) => !prev)}
                   aria-expanded={showCompleted}
-                  className="flex items-center gap-1.5 mb-3.5 group cursor-pointer select-none"
+                  className={`flex items-center gap-1.5 group cursor-pointer select-none transition-[margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    showCompleted ? "mb-3.5" : "mb-0"
+                  }`}
                 >
                   <span className="text-[11px] font-bold tracking-wider uppercase text-stone-500 group-hover:text-stone-800 dark:text-stone-400 dark:group-hover:text-stone-200 transition-colors">
                     COMPLETED
@@ -2624,26 +2629,35 @@ const TasksView: React.FC = () => {
                     {completedTasks.length}
                   </span>
                   <ChevronRight
-                    className={`!text-[15px] text-stone-400 dark:text-stone-500 transition-transform duration-150 ${
+                    className={`!text-[15px] text-stone-400 dark:text-stone-500 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       showCompleted ? "rotate-90" : ""
                     }`}
                   />
                 </button>
 
-                {showCompleted && (
-                  <div className="flex flex-col gap-3.5">
-                    {completedTasks.map((task) => (
-                      <TaskRow
-                        key={task.id}
-                        task={task}
-                        onToggle={() => handleToggle(task.id)}
-                        onEdit={() => handleStartEdit(task)}
-                        onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
-                        displayLabel={formatCompletedDateLabel(task, currentDate)}
-                      />
-                    ))}
+                <div
+                  aria-hidden={!showCompleted}
+                  className={`grid transition-[grid-template-rows,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    showCompleted
+                      ? "grid-rows-[1fr] opacity-100 translate-y-0"
+                      : "grid-rows-[0fr] opacity-0 -translate-y-1 pointer-events-none"
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div className="flex flex-col gap-3.5 pt-0.5">
+                      {completedTasks.map((task) => (
+                        <TaskRow
+                          key={task.id}
+                          task={task}
+                          onToggle={() => handleToggle(task.id)}
+                          onEdit={() => handleStartEdit(task)}
+                          onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
+                          displayLabel={formatCompletedDateLabel(task, currentDate)}
+                        />
+                      ))}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             )}
 
@@ -2682,7 +2696,7 @@ const TasksView: React.FC = () => {
           PaperProps={{
             elevation: 0,
             className:
-              "!m-4 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white dark:!bg-[#1b1f1c] !bg-none !border !border-stone-200 dark:!border-[#2f3830] shadow-2xl max-w-[560px] w-full select-none !overflow-visible",
+              "!m-4 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white dark:!bg-stone-900 !bg-none !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[560px] w-full select-none !overflow-visible",
           }}
         >
           <div className="p-5 sm:p-6 flex flex-col">
@@ -2725,123 +2739,126 @@ const TasksView: React.FC = () => {
             </div>
 
             {/* Pickers & Controls */}
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs mb-3.5">
-              {/* Section picker */}
-              <SectionSwitch
-                variant="modal"
-                fullWidthOnMobile
-                value={editSection}
-                onChange={(secId) => {
-                  if (secId === "today" && editTodayTime) {
-                    const p = parseTimeString(editTodayTime);
-                    const now = new Date();
-                    const nowMin = now.getHours() * 60 + now.getMinutes();
-                    if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
-                      setEditTodayTime(getDefaultTimeForToday());
+            <div className="flex flex-col gap-2.5 text-xs mb-4">
+              <div className="flex flex-wrap items-center sm:justify-between gap-2 sm:gap-2.5">
+                {/* Section picker */}
+                <SectionSwitch
+                  variant="modal"
+                  fullWidthOnMobile
+                  value={editSection}
+                  onChange={(secId) => {
+                    if (secId === "today" && editTodayTime) {
+                      const p = parseTimeString(editTodayTime);
+                      const now = new Date();
+                      const nowMin = now.getHours() * 60 + now.getMinutes();
+                      if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
+                        setEditTodayTime(getDefaultTimeForToday());
+                      }
                     }
-                  }
-                  setEditSection(secId);
-                }}
-              />
+                    setEditSection(secId);
+                  }}
+                />
 
-              <SectionInputsTransition
-                section={editSection}
-                fullWidthOnMobile
-                panels={{
-                  today: (
-                    <div className="flex items-center whitespace-nowrap w-full sm:w-auto">
-                      <ModernTimePicker
-                        value={editTodayTime}
-                        onChange={(t) => setEditTodayTime(t)}
-                        placeholder="Add time"
-                        allowClear={true}
-                        isToday={true}
-                        fullWidthOnMobile
-                      />
-                    </div>
-                  ),
-                  this_week: (
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 whitespace-nowrap w-full sm:w-auto">
-                      <ModernDayPicker
-                        value={editWeekDay}
-                        onChange={(day) => setEditWeekDay(day)}
-                        options={remainingDays}
-                        fullWidthOnMobile
-                      />
-                      <ModernTimePicker
-                        value={editWeekTime}
-                        onChange={(t) => setEditWeekTime(t)}
-                        placeholder="Add time"
-                        allowClear={true}
-                        fullWidthOnMobile
-                      />
-                    </div>
-                  ),
-                  later: (
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 whitespace-nowrap w-full sm:w-auto">
-                      <ModernDatePicker
-                        value={editLaterDate}
-                        disabled={editIsNoDate}
-                        onEnable={() => setEditIsNoDate(false)}
-                        fullWidthOnMobile
-                        onChange={(d) => {
-                          setEditLaterDate(d);
-                          setEditIsNoDate(false);
-                        }}
-                      />
-                      <SectionInputSlot active={!editIsNoDate} collapseMarginClass="sm:-ml-2.5" activeClassName="flex-1 sm:flex-none">
+                <SectionInputsTransition
+                  section={editSection}
+                  fullWidthOnMobile
+                  panels={{
+                    today: (
+                      <div className="flex items-center whitespace-nowrap w-full sm:w-auto">
                         <ModernTimePicker
-                          value={editLaterTime}
-                          onChange={(t) => setEditLaterTime(t)}
+                          value={editTodayTime}
+                          onChange={(t) => setEditTodayTime(t)}
                           placeholder="Add time"
                           allowClear={true}
-                          isToday={isEditLaterToday}
+                          isToday={true}
                           fullWidthOnMobile
                         />
-                      </SectionInputSlot>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditIsNoDate(!editIsNoDate);
-                          if (!editIsNoDate) setEditLaterTime("");
-                        }}
-                        className={`h-9 px-3 inline-flex items-center justify-center rounded-xl text-xs leading-none font-medium transition-colors border cursor-pointer flex-1 sm:flex-none text-center ${
-                          editIsNoDate
-                            ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
-                            : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
-                        }`}
-                      >
-                        No date
-                      </button>
-                    </div>
-                  ),
-                }}
-              />
+                      </div>
+                    ),
+                    this_week: (
+                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 whitespace-nowrap w-full sm:w-auto">
+                        <ModernDayPicker
+                          value={editWeekDay}
+                          onChange={(day) => setEditWeekDay(day)}
+                          options={remainingDays}
+                          fullWidthOnMobile
+                        />
+                        <ModernTimePicker
+                          value={editWeekTime}
+                          onChange={(t) => setEditWeekTime(t)}
+                          placeholder="Add time"
+                          allowClear={true}
+                          fullWidthOnMobile
+                        />
+                      </div>
+                    ),
+                    later: (
+                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 whitespace-nowrap w-full sm:w-auto">
+                        <ModernDatePicker
+                          value={editLaterDate}
+                          disabled={editIsNoDate}
+                          onEnable={() => setEditIsNoDate(false)}
+                          fullWidthOnMobile
+                          onChange={(d) => {
+                            setEditLaterDate(d);
+                            setEditIsNoDate(false);
+                          }}
+                        />
+                        <SectionInputSlot active={!editIsNoDate} collapseMarginClass="sm:-ml-2.5" activeClassName="flex-1 sm:flex-none">
+                          <ModernTimePicker
+                            value={editLaterTime}
+                            onChange={(t) => setEditLaterTime(t)}
+                            placeholder="Add time"
+                            allowClear={true}
+                            isToday={isEditLaterToday}
+                            fullWidthOnMobile
+                          />
+                        </SectionInputSlot>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditIsNoDate(!editIsNoDate);
+                            if (!editIsNoDate) setEditLaterTime("");
+                          }}
+                          className={`h-9 px-3 inline-flex items-center justify-center rounded-xl text-xs leading-none font-medium transition-colors border cursor-pointer flex-1 sm:flex-none text-center ${
+                            editIsNoDate
+                              ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
+                              : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
+                          }`}
+                        >
+                          No date
+                        </button>
+                      </div>
+                    ),
+                  }}
+                />
+              </div>
 
-              {/* Tag input */}
-              <input
-                type="text"
-                value={editTag}
-                onChange={(e) => setEditTag(e.target.value)}
-                placeholder="#tag"
-                className="h-9 px-3.5 w-full sm:w-28 rounded-xl bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-base sm:text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 shadow-xs"
-              />
+              {/* Full-width Tag input with inline suggestions */}
+              <div className="h-9 px-3 w-full flex items-center gap-2 rounded-xl bg-white dark:bg-stone-800/80 border border-stone-300 dark:border-stone-700/80 focus-within:ring-1 focus-within:ring-stone-400 dark:focus-within:ring-stone-600 shadow-xs overflow-hidden">
+                <input
+                  type="text"
+                  value={editTag}
+                  onChange={(e) => setEditTag(formatTagInput(e.target.value))}
+                  placeholder="#tag"
+                  className="flex-1 min-w-[60px] bg-transparent text-base sm:text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none"
+                />
+                <TagSuggestionStrip
+                  suggestions={editTaskGemini.suggestions}
+                  loading={editTaskGemini.loading}
+                  error={editTaskGemini.error}
+                  needsApiKey={editTaskGemini.needsApiKey}
+                  disabled={editTaskGemini.disabled}
+                  tone="neutral"
+                  inline
+                  onSelectTag={(suggested) =>
+                    setEditTag((prev) => appendTagToString(prev, suggested))
+                  }
+                  onRefresh={editTaskGemini.refresh}
+                  onOpenSettings={() => setGeminiSettingsOpen(true)}
+                />
+              </div>
             </div>
-
-            <TagSuggestionStrip
-              suggestions={editTaskGemini.suggestions}
-              loading={editTaskGemini.loading}
-              error={editTaskGemini.error}
-              needsApiKey={editTaskGemini.needsApiKey}
-              disabled={editTaskGemini.disabled}
-              tone="neutral"
-              compact
-              onSelectTag={(suggested) =>
-                setEditTag((prev) => appendTagToString(prev, suggested))
-              }
-              onRefresh={editTaskGemini.refresh}
-              onOpenSettings={() => setGeminiSettingsOpen(true)}
-            />
 
             {/* Dialog Footer Actions */}
             <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 dark:border-stone-800/80">
@@ -2887,7 +2904,7 @@ const TasksView: React.FC = () => {
         PaperProps={{
           elevation: 0,
           className:
-            "!rounded-[24px] !p-0 !bg-white dark:!bg-[#1b1f1c] !bg-none !border !border-stone-200 dark:!border-[#2f3830] shadow-2xl max-w-[340px] w-full select-none",
+            "!rounded-[24px] !p-0 !bg-white dark:!bg-stone-900 !bg-none !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[340px] w-full select-none",
         }}
       >
         <div className="p-5 flex flex-col">
@@ -2934,6 +2951,7 @@ interface TaskRowProps {
   onEdit: () => void;
   onDelete: () => void;
   isOverdue?: boolean;
+  isNew?: boolean;
   displayLabel?: string;
 }
 
@@ -2943,6 +2961,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
   onEdit,
   onDelete,
   isOverdue = false,
+  isNew = false,
   displayLabel,
 }) => {
   const isPastDue = isOverdue && !task.completed;
@@ -2950,6 +2969,8 @@ const TaskRow: React.FC<TaskRowProps> = ({
   return (
     <div
       className={`group flex items-center justify-between gap-4 select-none -mx-2.5 px-2.5 py-1.5 rounded-xl transition-all ${
+        isNew ? "animate-mori-task-enter" : ""
+      } ${
         isPastDue
           ? "bg-[#c85a32]/[0.05] dark:bg-[#f87171]/[0.08] border border-[#c85a32]/25 dark:border-[#f87171]/30 shadow-xs"
           : "border border-transparent hover:bg-stone-100/50 dark:hover:bg-stone-800/40"
@@ -2958,42 +2979,31 @@ const TaskRow: React.FC<TaskRowProps> = ({
       {/* Left: Checkbox & Task details */}
       <div className="flex items-center gap-3.5 min-w-0">
         {/* Custom Checkbox */}
-        <button
-          ref={attachHapticRef}
-          type="button"
-          onClick={onToggle}
-          role="checkbox"
-          aria-checked={task.completed}
-          className={`w-5 h-5 rounded-[6px] flex items-center justify-center transition-all duration-200 active:scale-90 cursor-pointer shrink-0 ${
-            task.completed
-              ? "bg-[#86efac] dark:bg-emerald-600/70 border border-emerald-400 dark:border-emerald-500 text-emerald-950 dark:text-emerald-50"
-              : isPastDue
-              ? "border-2 border-[#c85a32] dark:border-[#f87171] bg-[#c85a32]/10 dark:bg-[#f87171]/15 shadow-[0_0_0_2px_rgba(200,90,50,0.15)] dark:shadow-[0_0_0_2px_rgba(248,113,113,0.2)] hover:border-[#b04b25] dark:hover:border-[#ef4444]"
-              : "border border-stone-300 dark:border-stone-600 bg-transparent hover:border-stone-400 dark:hover:border-stone-500"
-          }`}
+        <TaskCheckbox
+          checked={task.completed}
+          onToggle={onToggle}
+          isPastDue={isPastDue}
           title={isPastDue ? "Task is past due - click to complete" : undefined}
-        >
-          <Check
-            className={`!text-[14px] stroke-[2.5] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              task.completed ? "scale-100 opacity-100" : "scale-50 opacity-0"
-            }`}
-          />
-        </button>
+        />
 
         {/* Content & Metadata */}
         <div className="min-w-0 flex flex-col">
           <div className="leading-snug">
             <span
               onClick={onToggle}
-              className={`inline text-[14px] leading-snug cursor-pointer bg-[linear-gradient(currentColor,currentColor)] bg-no-repeat bg-[position:0_54%] transition-[background-size,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              className={`relative inline-block max-w-full text-[14px] leading-snug cursor-pointer transition-colors duration-300 ${
                 task.completed
-                  ? "bg-[length:100%_1.5px] text-stone-400 dark:text-stone-500 font-medium"
+                  ? "text-stone-400 dark:text-stone-500 font-medium"
                   : isPastDue
-                  ? "bg-[length:0%_1.5px] text-stone-900 dark:text-stone-100 font-semibold"
-                  : "bg-[length:0%_1.5px] text-stone-900 dark:text-stone-100 font-medium"
+                  ? "text-stone-900 dark:text-stone-100 font-semibold"
+                  : "text-stone-900 dark:text-stone-100 font-medium"
               }`}
             >
               {task.title}
+              <ScribbleOverlay
+                struck={task.completed}
+                strokeClassName="text-stone-400 dark:text-stone-500"
+              />
             </span>
           </div>
 
@@ -3002,7 +3012,9 @@ const TaskRow: React.FC<TaskRowProps> = ({
             <div className="flex items-center gap-2 mt-0.5 text-[12px] text-stone-500 dark:text-stone-400 leading-none">
               {task.tags && task.tags.length > 0 && (
                 <span className="flex items-center gap-1.5 font-normal">
-                  {task.tags.join(" ")}
+                  {task.tags
+                    .map((t) => (t.startsWith("#") ? t : `#${t}`))
+                    .join(" ")}
                 </span>
               )}
               {task.sourceNote && (

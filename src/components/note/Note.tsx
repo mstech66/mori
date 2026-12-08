@@ -89,12 +89,27 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
     const [imageError, setImageError] = useState(false);
     const contentRef = useRef<HTMLDivElement>(null);
     const [isContentOverflowing, setIsContentOverflowing] = useState(false);
+    const [isOverflowingAtBleedBlock, setIsOverflowingAtBleedBlock] = useState(false);
 
     useEffect(() => {
       const el = contentRef.current;
       if (!el) return;
       const checkOverflow = () => {
-        setIsContentOverflowing(el.scrollHeight > el.clientHeight + 2);
+        const overflowing = el.scrollHeight > el.clientHeight + 2;
+        setIsContentOverflowing(overflowing);
+        if (overflowing) {
+          const elRect = el.getBoundingClientRect();
+          const bottomY = elRect.bottom - 4;
+          const hasBleedAtBottom = Array.from(
+            el.querySelectorAll("pre, table")
+          ).some((node) => {
+            const r = node.getBoundingClientRect();
+            return r.top <= bottomY && r.bottom >= bottomY;
+          });
+          setIsOverflowingAtBleedBlock(hasBleedAtBottom);
+        } else {
+          setIsOverflowingAtBleedBlock(false);
+        }
       };
       checkOverflow();
       if (typeof ResizeObserver === "undefined") return;
@@ -159,7 +174,13 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
       displayTime = createdAt ? formatUserTime(createdAt) : formatTimeString(time);
     }
 
-    const rawTags = tag ? tag.trim().split(/\s+/).filter(Boolean) : [];
+    const rawTags = tag
+      ? tag
+          .trim()
+          .split(/[\s,;]+/)
+          .filter(Boolean)
+          .map((t) => (t.startsWith("#") ? t : `#${t}`))
+      : [];
 
     const handleTagClick = (e: React.MouseEvent, clickedTagStr: string) => {
       e.stopPropagation();
@@ -229,7 +250,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
           <div>
             <div
               style={{ backgroundColor: noteColor }}
-              className="w-full rounded-[18px] overflow-hidden relative transition-shadow duration-200 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)] flex flex-col"
+              className="w-full rounded-[22px] sm:rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] dark:group-hover:border-white/[0.14] overflow-hidden relative transition-[box-shadow,border-color] duration-200 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.08),0_2px_6px_-1px_rgba(28,25,23,0.04)] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_0_rgba(255,255,255,0.1)] group-hover:shadow-[0_12px_28px_-6px_rgba(28,25,23,0.12),0_4px_10px_-2px_rgba(28,25,23,0.06)] dark:group-hover:shadow-[0_16px_34px_-6px_rgba(0,0,0,0.72),inset_0_1px_0_0_rgba(255,255,255,0.16)] flex flex-col"
             >
               {/* Pin button on photo card */}
               <button
@@ -347,25 +368,15 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
             return (
               <div>
                 <div
-                  style={
-                    endsWithFullBleedBlock
-                      ? undefined
-                      : { backgroundColor: noteColor }
-                  }
-                  className={`w-full min-h-[110px] max-h-[236px] rounded-[16px] sm:rounded-[18px] ${
+                  style={{ backgroundColor: noteColor }}
+                  className={`w-full min-h-[110px] max-h-[236px] rounded-[22px] sm:rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] dark:group-hover:border-white/[0.14] ${
                     endsWithFullBleedBlock
                       ? ""
                       : content
                       ? "pt-3 sm:pt-4"
                       : "pt-3 sm:pt-4 pb-3 sm:pb-4"
-                  } flex flex-col justify-start overflow-hidden relative transition-shadow duration-200 group-hover:shadow-[0_4px_14px_rgba(0,0,0,0.08)]`}
+                  } flex flex-col justify-start overflow-hidden relative transition-[box-shadow,border-color] duration-200 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.08),0_2px_6px_-1px_rgba(28,25,23,0.04)] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_0_rgba(255,255,255,0.1)] group-hover:shadow-[0_12px_28px_-6px_rgba(28,25,23,0.12),0_4px_10px_-2px_rgba(28,25,23,0.06)] dark:group-hover:shadow-[0_16px_34px_-6px_rgba(0,0,0,0.72),inset_0_1px_0_0_rgba(255,255,255,0.16)]`}
                 >
-                  {endsWithFullBleedBlock && (
-                    <div
-                      style={{ backgroundColor: noteColor }}
-                      className="absolute inset-x-0 top-0 bottom-6 pointer-events-none"
-                    />
-                  )}
                   {/* Pin button on text card */}
                   <button
                     ref={attachHapticRef}
@@ -431,7 +442,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                       />
                       {/* Subtle fade-out gradient at the bottom when content overflows */}
                       {isContentOverflowing &&
-                        (endsWithFullBleedBlock ? (
+                        (isOverflowingAtBleedBlock ? (
                           <div
                             style={
                               {

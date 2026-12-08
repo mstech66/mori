@@ -63,6 +63,16 @@ export function notifyGeminiConfigChanged(): void {
 }
 
 /**
+ * Ensures every tag token in a free-form input string begins with `#` while typing.
+ */
+export function formatTagInput(value: string): string {
+  if (!value) return "";
+  return value
+    .replace(/#{2,}/g, "#")
+    .replace(/(^|[\s,;]+)(?!#|[\s,;]|$)([^\s,;]+)/g, "$1#$2");
+}
+
+/**
  * Parses a space/comma-separated tag string into normalized `#tag` tokens.
  */
 export function parseTagList(tagString: string | undefined | null): string[] {

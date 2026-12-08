@@ -5,6 +5,15 @@ import AppProviders from "@/providers/AppProviders";
 export const metadata: Metadata = {
   title: "Mori",
   description: "Mori - Notes application built with Next.js and Tailwind CSS",
+  manifest: "/manifest.json",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/logo192.png", type: "image/png", sizes: "192x192" },
+      { url: "/logo512.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: [{ url: "/logo192.png", sizes: "192x192", type: "image/png" }],
+  },
 };
 
 export const viewport: Viewport = {

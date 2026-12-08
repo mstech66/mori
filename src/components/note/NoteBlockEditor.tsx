@@ -28,6 +28,9 @@ import {
   TableData,
 } from "@/lib/noteContent";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
+import { TaskCheckbox } from "@/components/tasks/TaskCheckbox";
+import { ScribbleOverlay } from "@/components/tasks/ScribbleStrike";
+import { playPencilScribbleSound } from "@/lib/sounds";
 
 export interface NoteBlockEditorHandle {
   focusFirst: () => void;
@@ -47,6 +50,90 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
     const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
     const tableCellRefs = useRef<Record<string, HTMLInputElement | null>>({});
     const checklistItemRefs = useRef<Record<string, HTMLInputElement | null>>({});
+    const blocksRef = useRef(blocks);
+    const onChangeRef = useRef(onChange);
+    const undoStackRef = useRef<NoteBlock[][]>([]);
+    const redoStackRef = useRef<NoteBlock[][]>([]);
+    const justDidStructuralEditRef = useRef(false);
+
+    useEffect(() => {
+      blocksRef.current = blocks;
+    }, [blocks]);
+
+    useEffect(() => {
+      onChangeRef.current = onChange;
+    }, [onChange]);
+
+    const cloneBlocks = (src: NoteBlock[]): NoteBlock[] =>
+      typeof structuredClone === "function"
+        ? structuredClone(src)
+        : (JSON.parse(JSON.stringify(src)) as NoteBlock[]);
+
+    const pushUndoSnapshot = (snapshot: NoteBlock[]) => {
+      undoStackRef.current = [
+        ...undoStackRef.current.slice(-29),
+        cloneBlocks(snapshot),
+      ];
+      redoStackRef.current = [];
+      justDidStructuralEditRef.current = true;
+    };
+
+    useEffect(() => {
+      const handleUndoRedoKeyDown = (e: KeyboardEvent) => {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+        const key = e.key.toLowerCase();
+        if (key !== "z" && key !== "y") return;
+
+        const activeEl = document.activeElement;
+        const isTextInputFocused =
+          activeEl instanceof HTMLInputElement ||
+          activeEl instanceof HTMLTextAreaElement ||
+          (activeEl instanceof HTMLElement && activeEl.isContentEditable);
+
+        if (key === "z" && !e.shiftKey) {
+          if (
+            undoStackRef.current.length > 0 &&
+            (justDidStructuralEditRef.current || !isTextInputFocused)
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            const prev = undoStackRef.current[undoStackRef.current.length - 1];
+            undoStackRef.current = undoStackRef.current.slice(0, -1);
+            redoStackRef.current = [
+              ...redoStackRef.current.slice(-29),
+              cloneBlocks(blocksRef.current),
+            ];
+            justDidStructuralEditRef.current = true;
+            onChangeRef.current(prev);
+          }
+          return;
+        }
+
+        if ((key === "z" && e.shiftKey) || key === "y") {
+          if (
+            redoStackRef.current.length > 0 &&
+            (justDidStructuralEditRef.current || !isTextInputFocused)
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            const next = redoStackRef.current[redoStackRef.current.length - 1];
+            redoStackRef.current = redoStackRef.current.slice(0, -1);
+            undoStackRef.current = [
+              ...undoStackRef.current.slice(-29),
+              cloneBlocks(blocksRef.current),
+            ];
+            justDidStructuralEditRef.current = true;
+            onChangeRef.current(next);
+          }
+        }
+      };
+
+      document.addEventListener("keydown", handleUndoRedoKeyDown, true);
+      return () => {
+        document.removeEventListener("keydown", handleUndoRedoKeyDown, true);
+      };
+    }, []);
+
     const activeBlockIdRef = useRef<string | null>(blocks[0]?.id ?? null);
     const [copiedBlockId, setCopiedBlockId] = useState<string | null>(null);
     const [activeTableCell, setActiveTableCell] = useState<{
@@ -142,6 +229,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
     ) => {
       const target = blocks[blockIndex];
       if (!target || target.type !== "text") return;
+      pushUndoSnapshot(blocks);
 
       const beforeRaw = target.text.slice(0, replaceFrom);
       const afterRaw = target.text.slice(replaceTo);
@@ -478,6 +566,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
     };
 
     const removeNonTextBlock = (blockIndex: number) => {
+      pushUndoSnapshot(blocks);
       const prev = blocks[blockIndex - 1];
       const next = blocks[blockIndex + 1];
       const nextBlocks = blocks.filter((_, idx) => idx !== blockIndex);
@@ -999,6 +1088,9 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       const targetItem =
         targetBlock?.type === "checklist" ? targetBlock.items[itemIndex] : undefined;
       triggerHaptic(targetItem?.checked ? "light" : "success");
+      if (!targetItem?.checked) {
+        playPencilScribbleSound();
+      }
       onChange(
         blocks.map((b, idx) => {
           if (idx !== blockIndex || b.type !== "checklist") return b;
@@ -1113,7 +1205,12 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
     const lastBlock = blocks[blocks.length - 1];
 
     return (
-      <div className="w-full min-h-[140px] space-y-2 pr-0.5">
+      <div
+        onInputCapture={() => {
+          justDidStructuralEditRef.current = false;
+        }}
+        className="w-full min-h-[140px] space-y-2 pr-0.5"
+      >
         {blocks.map((block, index) => {
           if (block.type === "code") {
             const isCopied = copiedBlockId === block.id;
@@ -1149,31 +1246,47 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                     <span />
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => handleCopyCode(block.id, block.code)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                      isCopied
-                        ? isDark
-                          ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
-                          : "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
-                        : isDark
-                        ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
-                        : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
-                    }`}
-                  >
-                    {isCopied ? (
-                      <>
-                        <Check className="!text-[13px]" />
-                        <span>Copied to clipboard</span>
-                      </>
-                    ) : (
-                      <>
-                        <ContentCopyOutlined className="!text-[13px]" />
-                        <span>Copy to clipboard</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCode(block.id, block.code)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        isCopied
+                          ? isDark
+                            ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
+                            : "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                          : isDark
+                          ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
+                          : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
+                      }`}
+                    >
+                      {isCopied ? (
+                        <>
+                          <Check className="!text-[13px]" />
+                          <span>Copied to clipboard</span>
+                        </>
+                      ) : (
+                        <>
+                          <ContentCopyOutlined className="!text-[13px]" />
+                          <span>Copy to clipboard</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => removeNonTextBlock(index)}
+                      aria-label="Delete code snippet"
+                      title="Delete code snippet"
+                      className={`w-7 h-7 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                        isDark
+                          ? "hover:bg-red-500/20 text-white/60 hover:text-red-200"
+                          : "hover:bg-red-500/10 text-stone-500 hover:text-red-700 dark:hover:bg-red-500/20 dark:text-stone-400 dark:hover:text-red-300"
+                      }`}
+                    >
+                      <DeleteOutline className="!text-[15px]" />
+                    </button>
+                  </div>
                 </div>
 
                 <textarea
@@ -1222,53 +1335,61 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                     key={item.id}
                     className="group/item flex items-center gap-2.5"
                   >
-                    <button
-                      ref={attachHapticRef}
-                      type="button"
-                      onClick={() => toggleChecklistItem(index, itemIdx)}
-                      aria-label={
+                    <TaskCheckbox
+                      checked={item.checked}
+                      onToggle={() => toggleChecklistItem(index, itemIdx)}
+                      onDarkSurface={isDark}
+                      tone="ink"
+                      size="sm"
+                      ariaLabel={
                         item.checked ? "Mark item unchecked" : "Mark item checked"
                       }
-                      aria-pressed={item.checked}
-                      className={`w-[18px] h-[18px] rounded-[5px] border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                        item.checked
-                          ? isDark
-                            ? "bg-white border-white text-stone-900"
-                            : "bg-stone-900 border-stone-900 text-white dark:bg-stone-100 dark:border-stone-100 dark:text-stone-900"
-                          : isDark
-                          ? "border-white/40 hover:border-white/75 bg-transparent"
-                          : "border-stone-700/45 hover:border-stone-900 bg-transparent"
-                      }`}
-                    >
-                      {item.checked && <Check className="!text-[12px]" />}
-                    </button>
-
-                    <input
-                      ref={(el) => {
-                        checklistItemRefs.current[item.id] = el;
-                      }}
-                      type="text"
-                      value={item.text}
-                      onFocus={() => {
-                        activeBlockIdRef.current = block.id;
-                      }}
-                      onChange={(e) =>
-                        updateChecklistItemText(index, itemIdx, e.target.value)
-                      }
-                      onKeyDown={(e) =>
-                        handleChecklistItemKeyDown(e, index, block, itemIdx)
-                      }
-                      placeholder="List item"
-                      className={`flex-1 min-w-0 bg-transparent outline-none border-0 p-0 text-sm sm:text-[15px] leading-relaxed ${
-                        item.checked
-                          ? isDark
-                            ? "line-through text-white/45 placeholder:text-white/30 caret-white"
-                            : "line-through text-stone-600/60 placeholder:text-stone-500/40 caret-stone-900"
-                          : isDark
-                          ? "text-white/95 placeholder:text-white/35 caret-white"
-                          : "text-stone-800 placeholder:text-stone-500/55 caret-stone-900"
-                      }`}
                     />
+
+                    <div className="relative flex-1 min-w-0 flex items-center">
+                      <input
+                        ref={(el) => {
+                          checklistItemRefs.current[item.id] = el;
+                        }}
+                        type="text"
+                        value={item.text}
+                        onFocus={() => {
+                          activeBlockIdRef.current = block.id;
+                        }}
+                        onChange={(e) =>
+                          updateChecklistItemText(index, itemIdx, e.target.value)
+                        }
+                        onKeyDown={(e) =>
+                          handleChecklistItemKeyDown(e, index, block, itemIdx)
+                        }
+                        placeholder="List item"
+                        className={`w-full bg-transparent outline-none border-0 p-0 text-sm sm:text-[15px] leading-[22px] h-[22px] transition-colors duration-300 ${
+                          item.checked
+                            ? isDark
+                              ? "text-white/45 placeholder:text-white/30 caret-white"
+                              : "text-stone-600/60 placeholder:text-stone-500/40 caret-stone-900"
+                            : isDark
+                            ? "text-white/95 placeholder:text-white/35 caret-white"
+                            : "text-stone-800 placeholder:text-stone-500/55 caret-stone-900"
+                        }`}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 left-0 max-w-full overflow-hidden whitespace-pre flex items-center text-sm sm:text-[15px] leading-[22px] select-none"
+                      >
+                        <span className="relative inline-block text-transparent">
+                          {item.text}
+                          {item.text.length > 0 && (
+                            <ScribbleOverlay
+                              struck={item.checked}
+                              strokeClassName={
+                                isDark ? "text-white/50" : "text-stone-700/65"
+                              }
+                            />
+                          )}
+                        </span>
+                      </span>
+                    </div>
 
                     <button
                       type="button"

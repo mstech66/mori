@@ -1,7 +1,13 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowForward, Check, Add } from "@mui/icons-material";
+import {
+  ArrowForward,
+  Add,
+  CheckCircleOutlineRounded,
+  ScheduleOutlined,
+  StickyNote2Outlined,
+} from "@mui/icons-material";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import {
   DEFAULT_TAGS,
@@ -15,6 +21,7 @@ import { modalActions } from "@/store/Modal";
 import { taskActions, TaskSection } from "@/store/Task";
 import { ActiveTab } from "@/store/View";
 import { useMounted } from "@/lib/useMounted";
+import { useSession } from "@/lib/auth-client";
 import { generateUuid } from "@/lib/id";
 import {
   formatUserDate,
@@ -27,6 +34,9 @@ import {
   sortTodayTasks,
 } from "@/lib/dateTime";
 import Note from "@/components/note/Note";
+import { TaskCheckbox } from "@/components/tasks/TaskCheckbox";
+import { ScribbleOverlay } from "@/components/tasks/ScribbleStrike";
+import { playPencilScribbleSound } from "@/lib/sounds";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 import {
   MasonryItemInput,
@@ -35,6 +45,48 @@ import {
 
 interface HomeDashboardProps {
   onNavigateTab: (tab: ActiveTab) => void;
+}
+
+function pickGreeting(firstName: string, rand: number): string {
+  const hour = new Date().getHours();
+  const namePart = firstName ? `, ${firstName}` : "";
+
+  const timeGreetings =
+    hour >= 5 && hour < 12
+      ? [
+          `Good morning${namePart}`,
+          `Fresh start today${namePart}`,
+          `Morning${namePart} — ready to roll?`,
+        ]
+      : hour >= 12 && hour < 17
+      ? [
+          `Good afternoon${namePart}`,
+          `Hope your day's flowing${namePart}`,
+          `Midday check-in${namePart}`,
+        ]
+      : hour >= 17 && hour < 22
+      ? [
+          `Good evening${namePart}`,
+          `Nice to see you${namePart}`,
+          `Winding down nicely${namePart}`,
+        ]
+      : [
+          `Late night thoughts${namePart}?`,
+          `Quiet hours${namePart}`,
+          `Burning the midnight oil${namePart}?`,
+        ];
+
+  const generalGreetings = [
+    `Welcome back${namePart}`,
+    `Good to see you${namePart}`,
+    `What's on your mind${namePart}?`,
+    `Ready when you are${namePart}`,
+    `Here's your space${namePart}`,
+  ];
+
+  const pool = [...timeGreetings, ...generalGreetings];
+  const index = Math.floor(rand * pool.length) % pool.length;
+  return pool[index];
 }
 
 type CaptureMode = "task" | "note";
@@ -202,11 +254,14 @@ type BoardGridItem = MasonryItemInput & { note: NoteItem };
 const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const dispatch = useAppDispatch();
   const mounted = useMounted();
+  const { data: session } = useSession();
+  const [greetingSeed] = useState(() => Math.random());
   const tasks = useAppSelector((state) => state.tasks.tasks);
   const notes = useAppSelector((state) => state.notes.notes);
   const selectedTag = useAppSelector((state) => state.notes.selectedTag) || "All";
 
   const [captureInput, setCaptureInput] = useState("");
+  const [mountTime] = useState(() => Date.now());
   const [captureMode, setCaptureMode] = useState<CaptureMode>("task");
   const captureTextareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -448,6 +503,10 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const displayTags = mounted ? boardTags : DEFAULT_TAGS.slice(0, 6);
   const currentSelectedTag = mounted ? selectedTag : "All";
 
+  const firstName = session?.user?.name?.trim().split(/\s+/)[0] || "";
+  const greeting =
+    mounted && session?.user ? pickGreeting(firstName, greetingSeed) : null;
+
   return (
     <div
       id="view-home"
@@ -457,22 +516,69 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
     >
       {/* Header Row: Date & Summary Counts */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 sm:gap-2 mb-5 sm:mb-5">
-        <h1 className="text-[28px] sm:text-[36px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none">
-          {headerDateLabel}
-        </h1>
+        <div>
+          {greeting && (
+            <p className="text-[13px] font-medium text-stone-500 dark:text-stone-400 mb-0.5 select-none animate-mori-fade-up">
+              {greeting}
+            </p>
+          )}
+          <h1 className="text-[28px] sm:text-[36px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none">
+            {headerDateLabel}
+          </h1>
+        </div>
         {mounted && (
-          <p className="text-[13px] font-medium text-stone-500 dark:text-stone-400 select-none">
-            {pendingTodayCount} {pendingTodayCount === 1 ? "task" : "tasks"} left today
-            {" · "}
-            {notes.length} {notes.length === 1 ? "note" : "notes"} on your board
-          </p>
+          <div className="flex flex-wrap items-center gap-2.5 sm:pb-1 select-none">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                onNavigateTab("tasks");
+              }}
+              className={`inline-flex items-center justify-center gap-2 h-8 px-3.5 rounded-full text-[12.5px] font-medium border cursor-pointer ${
+                pendingTodayCount === 0 && totalTodayCount > 0
+                  ? "bg-emerald-100/75 text-emerald-900 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/45"
+                  : pendingTodayCount > 0
+                  ? "bg-[#cbe5fa]/70 text-stone-800 border-sky-200/70 dark:bg-sky-950/40 dark:text-sky-200 dark:border-sky-800/45"
+                  : "bg-stone-200/60 text-stone-700 border-stone-300/60 dark:bg-stone-800/70 dark:text-stone-300 dark:border-stone-700/60"
+              }`}
+            >
+              {pendingTodayCount === 0 && totalTodayCount > 0 ? (
+                <CheckCircleOutlineRounded className="!text-[15px] opacity-85" />
+              ) : pendingTodayCount > 0 ? (
+                <ScheduleOutlined className="!text-[15px] opacity-85" />
+              ) : (
+                <CheckCircleOutlineRounded className="!text-[15px] opacity-85" />
+              )}
+              <span className="leading-none translate-y-[0.5px]">
+                {pendingTodayCount === 0 && totalTodayCount > 0
+                  ? "All caught up"
+                  : pendingTodayCount > 0
+                  ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left`
+                  : "Clear day"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                onNavigateTab("board");
+              }}
+              className="inline-flex items-center justify-center gap-2 h-8 px-3.5 rounded-full text-[12.5px] font-medium bg-[#fbe89d]/65 text-stone-800 border border-amber-200/70 dark:bg-amber-950/35 dark:text-amber-200 dark:border-amber-800/45 cursor-pointer"
+            >
+              <StickyNote2Outlined className="!text-[15px] opacity-85" />
+              <span className="leading-none translate-y-[0.5px]">
+                {notes.length} {notes.length === 1 ? "note" : "notes"}
+              </span>
+            </button>
+          </div>
         )}
       </div>
 
       {/* Quick Capture Bar */}
       <form
         onSubmit={handleCaptureSubmit}
-        className="w-full rounded-[24px] bg-white dark:bg-stone-900 border border-stone-200/75 dark:border-stone-800 shadow-[0_2px_10px_rgba(0,0,0,0.035)] dark:shadow-none flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 mb-6 sm:mb-7 transition-shadow focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] focus-within:border-stone-300 dark:focus-within:border-stone-700"
+        className="w-full rounded-[24px] bg-white dark:bg-stone-900 border border-stone-200/75 dark:border-stone-800 shadow-[0_2px_10px_rgba(0,0,0,0.035)] dark:shadow-none flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 mb-6 sm:mb-7 transition-shadow focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:focus-within:shadow-none"
       >
         <textarea
           ref={captureTextareaRef}
@@ -577,50 +683,54 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                     ? `Done ${formatUserTime(completedDate)}`
                     : "Done";
 
+                const isNew =
+                  typeof task.createdAt === "number" && task.createdAt > mountTime;
+
                 return (
                   <div
                     key={task.id}
-                    className="py-3.5 sm:py-3 flex items-start gap-3.5 sm:gap-3 select-none"
+                    className={`py-3.5 sm:py-3 flex items-start gap-3.5 sm:gap-3 select-none rounded-xl ${
+                      isNew ? "animate-mori-task-enter" : ""
+                    }`}
                   >
-                    <button
-                      ref={attachHapticRef}
-                      type="button"
-                      onClick={() => {
+                    <TaskCheckbox
+                      checked={task.completed}
+                      onToggle={() => {
                         triggerHaptic(task.completed ? "light" : "success");
+                        if (!task.completed) {
+                          playPencilScribbleSound();
+                        }
                         dispatch(taskActions.toggleTask(task.id));
                       }}
-                      role="checkbox"
-                      aria-checked={task.completed}
-                      aria-label={`Mark "${task.title}" as ${
+                      isPastDue={isPastDue}
+                      ariaLabel={`Mark "${task.title}" as ${
                         task.completed ? "incomplete" : "complete"
                       }`}
-                      className={`mt-0.5 w-5 h-5 rounded-[6px] flex items-center justify-center transition-all duration-200 active:scale-90 cursor-pointer shrink-0 ${
-                        task.completed
-                          ? "bg-[#86efac] dark:bg-emerald-600/70 border border-emerald-400 dark:border-emerald-500 text-emerald-950 dark:text-emerald-50"
-                          : isPastDue
-                          ? "border-2 border-[#c85a32] dark:border-[#f87171] bg-[#c85a32]/10 dark:bg-[#f87171]/15 hover:border-[#b04b25]"
-                          : "border border-stone-300 dark:border-stone-600 bg-transparent hover:border-stone-400 dark:hover:border-stone-500"
-                      }`}
-                    >
-                      <Check
-                        className={`!text-[14px] stroke-[2.5] transition-all duration-200 ${
-                          task.completed
-                            ? "scale-100 opacity-100"
-                            : "scale-50 opacity-0"
-                        }`}
-                      />
-                    </button>
+                      className="mt-0.5"
+                    />
 
                     <div className="min-w-0 flex-1">
-                      <p
-                        onClick={() => dispatch(taskActions.toggleTask(task.id))}
-                        className={`text-[13.5px] leading-snug cursor-pointer transition-colors ${
-                          task.completed
-                            ? "line-through text-stone-400 dark:text-stone-500 font-medium"
-                            : "text-stone-900 dark:text-stone-100 font-medium"
-                        }`}
-                      >
-                        {task.title}
+                      <p className="text-[13.5px] leading-snug">
+                        <span
+                          onClick={() => {
+                            triggerHaptic(task.completed ? "light" : "success");
+                            if (!task.completed) {
+                              playPencilScribbleSound();
+                            }
+                            dispatch(taskActions.toggleTask(task.id));
+                          }}
+                          className={`relative inline-block max-w-full cursor-pointer transition-colors duration-300 ${
+                            task.completed
+                              ? "text-stone-400 dark:text-stone-500 font-medium"
+                              : "text-stone-900 dark:text-stone-100 font-medium"
+                          }`}
+                        >
+                          {task.title}
+                          <ScribbleOverlay
+                            struck={task.completed}
+                            strokeClassName="text-stone-400 dark:text-stone-500"
+                          />
+                        </span>
                       </p>
 
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-tight">
@@ -638,7 +748,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
                         {task.tags && task.tags.length > 0 && (
                           <span className="text-stone-500 dark:text-stone-400">
-                            {task.tags.join(" ")}
+                            {task.tags
+                              .map((t) => (t.startsWith("#") ? t : `#${t}`))
+                              .join(" ")}
                           </span>
                         )}
 
@@ -702,7 +814,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                         : "bg-[#e5e7e0] text-stone-800 hover:bg-[#dcdfd6] dark:bg-stone-800/80 dark:text-stone-300 dark:hover:bg-stone-700/90"
                     }`}
                   >
-                    {tag}
+                    <span className="translate-y-[1.5px]">{tag}</span>
                   </button>
                 );
               })}

@@ -16,6 +16,9 @@ import {
   ContrastOutlined,
   OpenInFull,
   VibrationOutlined,
+  StickyNote2Outlined,
+  CheckCircleOutlineRounded,
+  LocalOfferOutlined,
 } from "@mui/icons-material";
 import DialogTransition from "@/components/modal/DialogTransition";
 import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
@@ -319,34 +322,37 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
       {/* Bento Stats & Storage */}
       <div className="mb-5 space-y-2.5">
         <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-2xl bg-[#fbe89d]/75 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-900/40 px-3 py-3 text-center">
-            <div className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-amber-100">
+          <div className="rounded-2xl bg-[#fbe89d]/75 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-900/40 px-3 py-3.5 text-center flex flex-col items-center">
+            <StickyNote2Outlined className="!text-[22px] text-stone-700/75 dark:text-amber-300/80 mb-1.5" />
+            <div className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-amber-100 leading-none">
               {profile?.stats.notes ?? localNotes.length}
             </div>
-            <div className="text-[11px] font-medium text-stone-700/80 dark:text-amber-300/80">
+            <div className="text-xs font-medium text-stone-700/85 dark:text-amber-300/85 mt-1 leading-none">
               Notes
             </div>
           </div>
-          <div className="rounded-2xl bg-[#cbe5fa]/75 dark:bg-sky-950/40 border border-sky-200/60 dark:border-sky-900/40 px-3 py-3 text-center">
-            <div className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-sky-100">
+          <div className="rounded-2xl bg-[#cbe5fa]/75 dark:bg-sky-950/40 border border-sky-200/60 dark:border-sky-900/40 px-3 py-3.5 text-center flex flex-col items-center">
+            <CheckCircleOutlineRounded className="!text-[22px] text-stone-700/75 dark:text-sky-300/80 mb-1.5" />
+            <div className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-sky-100 leading-none">
               {profile?.stats.tasks ?? localTasks.length}
             </div>
-            <div className="text-[11px] font-medium text-stone-700/80 dark:text-sky-300/80">
+            <div className="text-xs font-medium text-stone-700/85 dark:text-sky-300/85 mt-1 leading-none">
               Tasks
             </div>
           </div>
-          <div className="rounded-2xl bg-[#c4f99b]/70 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-900/40 px-3 py-3 text-center">
-            <div className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-emerald-100">
+          <div className="rounded-2xl bg-[#c4f99b]/70 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-900/40 px-3 py-3.5 text-center flex flex-col items-center">
+            <LocalOfferOutlined className="!text-[22px] text-stone-700/75 dark:text-emerald-300/80 mb-1.5" />
+            <div className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-emerald-100 leading-none">
               {profile?.stats.tags ?? 0}
             </div>
-            <div className="text-[11px] font-medium text-stone-700/80 dark:text-emerald-300/80">
+            <div className="text-xs font-medium text-stone-700/85 dark:text-emerald-300/85 mt-1 leading-none">
               Tags
             </div>
           </div>
         </div>
 
         <div className="rounded-2xl bg-white dark:bg-stone-800/50 border border-stone-200/70 dark:border-stone-800 px-3.5 py-2.5">
-          <div className="flex justify-between text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1.5">
+          <div className="flex justify-between text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
             <span>Image Storage</span>
             <span>
               {formatBytes(usedBytes)} / {formatBytes(quotaBytes)}
@@ -363,46 +369,25 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
 
       {/* Appearance Theme Cards */}
       <div className="mb-5">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-2 px-0.5">
+        <div className="text-[12.5px] font-semibold text-stone-700 dark:text-stone-300 mb-2 px-0.5">
           Appearance
         </div>
         <div
           role="radiogroup"
           aria-label="Theme preference"
-          className="grid grid-cols-3 gap-2.5"
+          className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-stone-100/90 dark:bg-stone-800/70 border border-stone-200/70 dark:border-stone-800"
         >
           {(
             [
-              {
-                id: "light",
-                label: "Light",
-                Icon: LightModeOutlined,
-                previewClass: "bg-[#f3f4ee] border-stone-200",
-                dotClass: "bg-[#fbe89d]",
-              },
-              {
-                id: "dark",
-                label: "Dark",
-                Icon: DarkModeOutlined,
-                previewClass: "bg-[#181a18] border-stone-700",
-                dotClass: "bg-indigo-400",
-              },
-              {
-                id: "system",
-                label: "System",
-                Icon: ContrastOutlined,
-                previewClass:
-                  "bg-[linear-gradient(135deg,#f3f4ee_50%,#181a18_50%)] border-stone-300 dark:border-stone-700",
-                dotClass: "bg-[#c4f99b]",
-              },
+              { id: "light", label: "Light", Icon: LightModeOutlined },
+              { id: "dark", label: "Dark", Icon: DarkModeOutlined },
+              { id: "system", label: "System", Icon: ContrastOutlined },
             ] as {
               id: ThemeMode;
               label: string;
               Icon: React.ElementType;
-              previewClass: string;
-              dotClass: string;
             }[]
-          ).map(({ id, label, Icon, previewClass, dotClass }) => {
+          ).map(({ id, label, Icon }) => {
             const active = themeMode === id;
             return (
               <button
@@ -415,34 +400,14 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                   triggerHaptic("light");
                   dispatch(themeActions.setThemeMode(id));
                 }}
-                className={`group rounded-2xl p-2 text-left transition-all cursor-pointer border ${
+                className={`h-9 rounded-xl flex items-center justify-center gap-1.5 text-[13px] transition-all cursor-pointer select-none ${
                   active
-                    ? "bg-white dark:bg-stone-800 border-stone-900 dark:border-stone-200 ring-1 ring-stone-900/10 dark:ring-stone-200/20 shadow-sm"
-                    : "bg-white/60 dark:bg-stone-800/40 border-stone-200/80 dark:border-stone-800 hover:bg-white dark:hover:bg-stone-800/80"
+                    ? "bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.4)]"
+                    : "text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 font-medium"
                 }`}
               >
-                <div
-                  className={`h-8 w-full rounded-xl border mb-2 flex items-center justify-between px-2 ${previewClass}`}
-                >
-                  <span className={`w-2.5 h-2.5 rounded-full ${dotClass}`} />
-                  {active && (
-                    <span className="w-4 h-4 rounded-full bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 flex items-center justify-center">
-                      <Check className="!text-[11px]" />
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 px-0.5">
-                  <Icon className="!text-[14px] text-stone-600 dark:text-stone-300" />
-                  <span
-                    className={`text-xs ${
-                      active
-                        ? "font-semibold text-stone-900 dark:text-stone-100"
-                        : "font-medium text-stone-600 dark:text-stone-400"
-                    }`}
-                  >
-                    {label}
-                  </span>
-                </div>
+                <Icon className="!text-[16px]" />
+                <span>{label}</span>
               </button>
             );
           })}

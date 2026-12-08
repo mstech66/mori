@@ -103,7 +103,21 @@ export default function AppProviders({ children }: AppProvidersProps) {
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    hydrationPromise.then(() => setHydrated(true));
+    let active = true;
+    const finish = () => {
+      if (active) setHydrated(true);
+    };
+
+    const fallbackTimer = setTimeout(finish, 1500);
+    hydrationPromise.catch(() => undefined).finally(() => {
+      clearTimeout(fallbackTimer);
+      finish();
+    });
+
+    return () => {
+      active = false;
+      clearTimeout(fallbackTimer);
+    };
   }, []);
 
   return (

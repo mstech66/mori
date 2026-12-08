@@ -35,7 +35,7 @@ import DialogTransition from "./DialogTransition";
 import FullscreenImageViewer from "./FullscreenImageViewer";
 import TagSuggestionStrip from "@/components/ai/TagSuggestionStrip";
 import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
-import { appendTagToString } from "@/lib/geminiClient";
+import { appendTagToString, formatTagInput, parseTagList } from "@/lib/geminiClient";
 import { useGeminiSuggestions } from "@/lib/useGeminiSuggestions";
 import {
   formatUserDate,
@@ -143,6 +143,7 @@ const NoteModal: React.FC = () => {
   const [fullscreenIndex, setFullscreenIndex] = useState(0);
   const [imageWarning, setImageWarning] = useState<string>("");
   const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
   const [blocks, setBlocks] = useState<NoteBlock[]>(() =>
     parseContentToBlocks("")
   );
@@ -168,7 +169,7 @@ const NoteModal: React.FC = () => {
     setType(isPhoto ? "photo" : "text");
     setColor(data.color || NOTE_COLORS[0]);
     setImages(loadedImages);
-    setTag(data.tag || "");
+    setTag(formatTagInput(data.tag || ""));
     setPinned(Boolean(data.pinned));
     setIsDragging(false);
     setShowUrlInput(false);
@@ -209,6 +210,20 @@ const NoteModal: React.FC = () => {
 
   const isUpdating = data.id !== undefined;
   const isDark = isDarkColor(color);
+
+  useEffect(() => {
+    if (!open || isUpdating || type !== "text") return;
+    if (
+      typeof window !== "undefined" &&
+      !window.matchMedia("(pointer: fine)").matches
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      titleInputRef.current?.focus();
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [open, isUpdating, type]);
 
   const createdDisplay =
     (data.createdAt
@@ -365,9 +380,8 @@ const NoteModal: React.FC = () => {
   };
 
   const normalizeModalTag = (raw?: string | null): string | undefined => {
-    const trimmed = (raw || "").trim();
-    if (!trimmed) return undefined;
-    return trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+    const parsed = parseTagList(raw);
+    return parsed.length > 0 ? parsed.join(" ") : undefined;
   };
 
   const saveNoteHandler = () => {
@@ -1097,6 +1111,7 @@ const NoteModal: React.FC = () => {
           <div className="pt-1">
             <InputBase
               id="note-title-input"
+              inputRef={titleInputRef}
               value={title}
               onChange={({ target: { value } }) => setTitle(value)}
               onKeyUp={(e) => {
@@ -1191,60 +1206,61 @@ const NoteModal: React.FC = () => {
           }`}
         >
             <div
-              className={`min-h-[36px] py-1.5 w-full flex items-center gap-2 px-3.5 rounded-2xl backdrop-blur-md border transition-all ${
+              className={`h-9 w-full flex flex-nowrap items-center gap-2 px-3.5 rounded-2xl backdrop-blur-md border transition-all overflow-hidden ${
                 isDark
                   ? "bg-black/20 border-white/10 text-white focus-within:border-white/30"
                   : "bg-black/[0.05] border-black/10 text-stone-800 focus-within:border-black/25"
               }`}
             >
-              <span
-                className={`text-xs font-semibold shrink-0 select-none leading-[20px] ${
-                  isDark ? "text-white/60" : "text-stone-500"
-                }`}
-              >
-                Tag:
-              </span>
-              <InputBase
-                value={tag}
-                onChange={(e) => setTag(e.target.value)}
-                placeholder="#work, #ideas..."
-                multiline
-                maxRows={3}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                  }
+              <div className="flex items-center gap-2 flex-1 min-w-0">
+                <span
+                  className={`text-xs font-semibold shrink-0 select-none leading-[20px] ${
+                    isDark ? "text-white/60" : "text-stone-500"
+                  }`}
+                >
+                  Tag:
+                </span>
+                <InputBase
+                  value={tag}
+                  onChange={(e) => setTag(formatTagInput(e.target.value))}
+                  placeholder="#work, #ideas..."
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                    }
+                  }}
+                  className={`!text-base sm:!text-xs !w-full flex-1 !p-0 ${
+                    isDark
+                      ? "!text-white placeholder:!text-white/40"
+                      : "!text-stone-800 placeholder:!text-stone-400"
+                  }`}
+                  inputProps={{
+                    className: "!p-0 !m-0 !leading-[20px] !text-base sm:!text-xs",
+                    style: { padding: 0, margin: 0, lineHeight: "20px" },
+                  }}
+                />
+              </div>
+
+              <TagSuggestionStrip
+                suggestions={gemini.suggestions}
+                suggestedTitle={!title.trim() ? gemini.suggestedTitle : null}
+                loading={gemini.loading}
+                error={gemini.error}
+                needsApiKey={gemini.needsApiKey}
+                disabled={gemini.disabled}
+                tone={isDark ? "dark" : "light"}
+                inline
+                onSelectTag={(suggested) =>
+                  setTag((prev) => appendTagToString(prev, suggested))
+                }
+                onSelectTitle={(suggestedTitle) => {
+                  setTitle(suggestedTitle);
+                  gemini.dismissTitle();
                 }}
-                className={`!text-base sm:!text-xs !w-full flex-1 !p-0 ${
-                  isDark
-                    ? "!text-white placeholder:!text-white/40"
-                    : "!text-stone-800 placeholder:!text-stone-400"
-                }`}
-                inputProps={{
-                  className: "!p-0 !m-0 !leading-[20px] !text-base sm:!text-xs",
-                  style: { padding: 0, margin: 0, lineHeight: "20px" },
-                }}
+                onRefresh={gemini.refresh}
+                onOpenSettings={() => setGeminiSettingsOpen(true)}
               />
             </div>
-
-            <TagSuggestionStrip
-              suggestions={gemini.suggestions}
-              suggestedTitle={!title.trim() ? gemini.suggestedTitle : null}
-              loading={gemini.loading}
-              error={gemini.error}
-              needsApiKey={gemini.needsApiKey}
-              disabled={gemini.disabled}
-              tone={isDark ? "dark" : "light"}
-              onSelectTag={(suggested) =>
-                setTag((prev) => appendTagToString(prev, suggested))
-              }
-              onSelectTitle={(suggestedTitle) => {
-                setTitle(suggestedTitle);
-                gemini.dismissTitle();
-              }}
-              onRefresh={gemini.refresh}
-              onOpenSettings={() => setGeminiSettingsOpen(true)}
-            />
           </div>
 
         {/* Modal Bottom Actions */}

@@ -6,6 +6,7 @@ import {
   ContentCopyOutlined,
   TableChartOutlined,
 } from "@mui/icons-material";
+import { ScribbleOverlay } from "@/components/tasks/ScribbleStrike";
 import {
   ChecklistItem,
   copyTableToClipboard,
@@ -405,7 +406,7 @@ const ChecklistBlockView: React.FC<{
       <div key={idx} className="flex items-start gap-2">
         <span
           aria-hidden="true"
-          className={`mt-[3px] w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center shrink-0 ${
+          className={`mt-[3px] w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
             item.checked
               ? isDark
                 ? "bg-white/90 border-white/90 text-stone-900"
@@ -415,18 +416,41 @@ const ChecklistBlockView: React.FC<{
               : "border-stone-800/45 bg-transparent"
           }`}
         >
-          {item.checked && <Check className="!text-[10px]" />}
+          {item.checked && (
+            <svg
+              viewBox="0 0 16 16"
+              className="w-2.5 h-2.5 overflow-visible pointer-events-none"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M3.2 8.4L6.5 11.7L12.8 4.6"
+                stroke="currentColor"
+                strokeWidth={2.4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
         </span>
-        <span
-          className={`min-w-0 break-words ${
-            item.checked
-              ? isDark
-                ? "line-through text-white/45"
-                : "line-through text-stone-600/70"
-              : ""
-          }`}
-        >
-          {item.text || "\u00A0"}
+        <span className="min-w-0 break-words">
+          <span
+            className={`relative inline-block max-w-full transition-colors duration-300 ${
+              item.checked
+                ? isDark
+                  ? "text-white/45"
+                  : "text-stone-600/70"
+                : ""
+            }`}
+          >
+            {item.text || "\u00A0"}
+            {item.text.length > 0 && (
+              <ScribbleOverlay
+                struck={item.checked}
+                strokeClassName={isDark ? "text-white/50" : "text-stone-700/65"}
+              />
+            )}
+          </span>
         </span>
       </div>
     ))}
@@ -468,7 +492,7 @@ const renderInlineSegment = (
     );
   }
 
-  if (segment.type === "link" && variant === "modal") {
+  if (segment.type === "link") {
     return (
       <a
         key={index}
@@ -477,7 +501,7 @@ const renderInlineSegment = (
         rel="noopener noreferrer"
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
-        className={`cursor-pointer underline underline-offset-2 decoration-1 transition-colors ${
+        className={`cursor-pointer break-words underline underline-offset-2 decoration-1 transition-colors ${
           isDark
             ? "text-sky-200 hover:text-white"
             : "text-blue-700 hover:text-blue-900"

@@ -1,9 +1,30 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import {
+  CheckCircleOutlineRounded,
+  StickyNote2Outlined,
+} from "@mui/icons-material";
 import { ActiveTab, viewActions } from "@/store/View";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
+
+const CuteHomeIcon: React.FC<{ className?: string }> = ({ className = "" }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.85}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    className={`w-[1em] h-[1em] ${className}`}
+  >
+    <path d="M4.5 10.6L10.9 5.2a1.75 1.75 0 0 1 2.2 0l6.4 5.4" />
+    <path d="M6.5 9.6v8.1a1.8 1.8 0 0 0 1.8 1.8h7.4a1.8 1.8 0 0 0 1.8-1.8V9.6" />
+    <path d="M10 19.5v-4.2a1.8 1.8 0 0 1 1.8-1.8h.4a1.8 1.8 0 0 1 1.8 1.8v4.2" />
+  </svg>
+);
 
 interface SegmentedSwitchProps {
   className?: string;
@@ -11,10 +32,15 @@ interface SegmentedSwitchProps {
   onTabChange?: (tab: ActiveTab) => void;
 }
 
-const TABS: { id: ActiveTab; label: string; path: string }[] = [
-  { id: "home", label: "Home", path: "/" },
-  { id: "tasks", label: "Tasks", path: "/tasks" },
-  { id: "board", label: "Board", path: "/board" },
+const TABS: {
+  id: ActiveTab;
+  label: string;
+  path: string;
+  Icon: React.ElementType;
+}[] = [
+  { id: "home", label: "Home", path: "/", Icon: CuteHomeIcon },
+  { id: "tasks", label: "Tasks", path: "/tasks", Icon: CheckCircleOutlineRounded },
+  { id: "board", label: "Board", path: "/board", Icon: StickyNote2Outlined },
 ];
 
 const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
@@ -162,6 +188,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
       {TABS.map((tab, tabIdx) => {
         const isSelected = activeTab === tab.id;
         const isHighlighted = highlightedIndex === tabIdx;
+        const { Icon } = tab;
         return (
           <button
             key={tab.id}
@@ -176,7 +203,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
               if (suppressClickRef.current) return;
               handleSelect(tab.id, tab.path);
             }}
-            className={`relative z-10 flex-1 px-3.5 sm:px-5 py-1.5 min-w-[60px] sm:min-w-[70px] text-center text-[13px] sm:text-sm font-medium rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
+            className={`relative z-10 flex-1 inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2.5 min-w-[84px] sm:min-w-[98px] text-center text-[13px] sm:text-sm font-medium rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
               isDragging ? "cursor-grabbing" : "cursor-pointer"
             } ${
               isHighlighted
@@ -184,7 +211,8 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
                 : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
             }`}
           >
-            {tab.label}
+            <Icon className="!text-[15px] sm:!text-[16px] shrink-0 opacity-85" />
+            <span className="leading-none">{tab.label}</span>
           </button>
         );
       })}
