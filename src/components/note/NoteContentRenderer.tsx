@@ -6,7 +6,7 @@ import {
   ContentCopyOutlined,
   TableChartOutlined,
 } from "@mui/icons-material";
-import { ScribbleOverlay } from "@/components/tasks/ScribbleStrike";
+import { ScribbleText } from "@/components/tasks/ScribbleStrike";
 import {
   ChecklistItem,
   copyTableToClipboard,
@@ -434,23 +434,18 @@ const ChecklistBlockView: React.FC<{
           )}
         </span>
         <span className="min-w-0 break-words">
-          <span
-            className={`relative inline-block max-w-full transition-colors duration-300 ${
+          <ScribbleText
+            struck={item.checked && item.text.length > 0}
+            className={
               item.checked
                 ? isDark
                   ? "text-white/45"
                   : "text-stone-600/70"
                 : ""
-            }`}
+            }
           >
             {item.text || "\u00A0"}
-            {item.text.length > 0 && (
-              <ScribbleOverlay
-                struck={item.checked}
-                strokeClassName={isDark ? "text-white/50" : "text-stone-700/65"}
-              />
-            )}
-          </span>
+          </ScribbleText>
         </span>
       </div>
     ))}

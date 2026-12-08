@@ -35,7 +35,7 @@ import {
 } from "@/lib/dateTime";
 import Note from "@/components/note/Note";
 import { TaskCheckbox } from "@/components/tasks/TaskCheckbox";
-import { ScribbleOverlay } from "@/components/tasks/ScribbleStrike";
+import { ScribbleText } from "@/components/tasks/ScribbleStrike";
 import { playPencilScribbleSound } from "@/lib/sounds";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 import {
@@ -263,7 +263,53 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const [captureInput, setCaptureInput] = useState("");
   const [mountTime] = useState(() => Date.now());
   const [captureMode, setCaptureMode] = useState<CaptureMode>("task");
+  const [tasksCountVisible, setTasksCountVisible] = useState(true);
+  const [notesCountVisible, setNotesCountVisible] = useState(true);
+  const tasksTimerRef = useRef<number | null>(null);
+  const notesTimerRef = useRef<number | null>(null);
+  const lastTasksTapRef = useRef<number>(0);
+  const lastNotesTapRef = useRef<number>(0);
   const captureTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!mounted) return;
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      setTasksCountVisible(false);
+      setNotesCountVisible(false);
+      return;
+    }
+
+    tasksTimerRef.current = window.setTimeout(() => {
+      setTasksCountVisible(false);
+    }, 1800);
+    notesTimerRef.current = window.setTimeout(() => {
+      setNotesCountVisible(false);
+    }, 2100);
+
+    return () => {
+      if (tasksTimerRef.current) window.clearTimeout(tasksTimerRef.current);
+      if (notesTimerRef.current) window.clearTimeout(notesTimerRef.current);
+    };
+  }, [mounted]);
+
+  const replayMobileTasksCount = () => {
+    if (tasksTimerRef.current) window.clearTimeout(tasksTimerRef.current);
+    setTasksCountVisible(true);
+    tasksTimerRef.current = window.setTimeout(() => {
+      setTasksCountVisible(false);
+    }, 1800);
+  };
+
+  const replayMobileNotesCount = () => {
+    if (notesTimerRef.current) window.clearTimeout(notesTimerRef.current);
+    setNotesCountVisible(true);
+    notesTimerRef.current = window.setTimeout(() => {
+      setNotesCountVisible(false);
+    }, 1800);
+  };
 
   useEffect(() => {
     const syncHeight = () => {
@@ -515,26 +561,63 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-24"
     >
       {/* Header Row: Date & Summary Counts */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 sm:gap-2 mb-5 sm:mb-5">
-        <div>
+      <div className="flex flex-row items-end justify-between gap-2.5 mb-5">
+        <div className="min-w-0">
           {greeting && (
-            <p className="text-[13px] font-medium text-stone-500 dark:text-stone-400 mb-0.5 select-none animate-mori-fade-up">
+            <p className="text-[13.5px] sm:text-[14px] font-normal tracking-[-0.005em] text-stone-500/90 dark:text-stone-400/90 mb-1 select-none animate-mori-fade-up truncate">
               {greeting}
             </p>
           )}
-          <h1 className="text-[28px] sm:text-[36px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none">
+          <h1 className="text-[clamp(24px,6.6vw,28px)] sm:text-[36px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none whitespace-nowrap">
             {headerDateLabel}
           </h1>
         </div>
         {mounted && (
-          <div className="flex flex-wrap items-center gap-2.5 sm:pb-1 select-none">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 pb-0.5 sm:pb-1 select-none">
             <button
               type="button"
               onClick={() => {
                 triggerHaptic("light");
+                if (typeof window !== "undefined" && window.innerWidth < 640) {
+                  const now = Date.now();
+                  if (now - lastTasksTapRef.current < 320) {
+                    lastTasksTapRef.current = 0;
+                    if (tasksTimerRef.current) {
+                      window.clearTimeout(tasksTimerRef.current);
+                    }
+                    setTasksCountVisible(false);
+                    onNavigateTab("tasks");
+                    return;
+                  }
+                  lastTasksTapRef.current = now;
+                  replayMobileTasksCount();
+                  return;
+                }
+                if (tasksTimerRef.current) {
+                  window.clearTimeout(tasksTimerRef.current);
+                }
+                setTasksCountVisible(false);
                 onNavigateTab("tasks");
               }}
-              className={`inline-flex items-center justify-center gap-2 h-8 px-3.5 rounded-full text-[12.5px] font-medium border cursor-pointer ${
+              aria-label={
+                pendingTodayCount === 0 && totalTodayCount > 0
+                  ? "All caught up — double tap on mobile or click to view tasks"
+                  : pendingTodayCount > 0
+                  ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left — double tap on mobile or click to view tasks`
+                  : "Clear day — double tap on mobile or click to view tasks"
+              }
+              title={
+                pendingTodayCount === 0 && totalTodayCount > 0
+                  ? "All caught up"
+                  : pendingTodayCount > 0
+                  ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left`
+                  : "Clear day"
+              }
+              className={`touch-manipulation inline-flex items-center justify-center w-9 h-9 sm:w-auto sm:h-8 rounded-full text-[12.5px] font-medium border cursor-pointer overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.97] dark:hover:brightness-110 ${
+                tasksCountVisible
+                  ? "sm:px-[7.5px] sm:gap-0"
+                  : "sm:px-3.5 sm:gap-2"
+              } ${
                 pendingTodayCount === 0 && totalTodayCount > 0
                   ? "bg-emerald-100/75 text-emerald-900 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/45"
                   : pendingTodayCount > 0
@@ -542,14 +625,42 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   : "bg-stone-200/60 text-stone-700 border-stone-300/60 dark:bg-stone-800/70 dark:text-stone-300 dark:border-stone-700/60"
               }`}
             >
-              {pendingTodayCount === 0 && totalTodayCount > 0 ? (
-                <CheckCircleOutlineRounded className="!text-[15px] opacity-85" />
-              ) : pendingTodayCount > 0 ? (
-                <ScheduleOutlined className="!text-[15px] opacity-85" />
-              ) : (
-                <CheckCircleOutlineRounded className="!text-[15px] opacity-85" />
-              )}
-              <span className="leading-none translate-y-[0.5px]">
+              {/* Animated count -> icon slot (mobile & desktop) */}
+              <span className="relative w-full h-full sm:w-[15px] sm:h-[15px] flex items-center justify-center shrink-0 overflow-hidden">
+                <span
+                  className={`absolute inset-0 flex items-center justify-center text-[13px] sm:text-[12px] font-bold tabular-nums transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                    tasksCountVisible
+                      ? "translate-y-0 opacity-100"
+                      : "-translate-y-full opacity-0"
+                  }`}
+                >
+                  {pendingTodayCount}
+                </span>
+                <span
+                  className={`flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                    tasksCountVisible
+                      ? "translate-y-full opacity-0"
+                      : "translate-y-0 opacity-100"
+                  }`}
+                >
+                  {pendingTodayCount === 0 && totalTodayCount > 0 ? (
+                    <CheckCircleOutlineRounded className="!text-[18px] sm:!text-[15px] opacity-85" />
+                  ) : pendingTodayCount > 0 ? (
+                    <ScheduleOutlined className="!text-[18px] sm:!text-[15px] opacity-85" />
+                  ) : (
+                    <CheckCircleOutlineRounded className="!text-[18px] sm:!text-[15px] opacity-85" />
+                  )}
+                </span>
+              </span>
+
+              {/* Desktop: expanding pill label */}
+              <span
+                className={`hidden sm:inline-block overflow-hidden whitespace-nowrap leading-none translate-y-[0.5px] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                  tasksCountVisible
+                    ? "sm:max-w-0 sm:opacity-0"
+                    : "sm:max-w-[140px] sm:opacity-100"
+                }`}
+              >
                 {pendingTodayCount === 0 && totalTodayCount > 0
                   ? "All caught up"
                   : pendingTodayCount > 0
@@ -562,12 +673,65 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               type="button"
               onClick={() => {
                 triggerHaptic("light");
+                if (typeof window !== "undefined" && window.innerWidth < 640) {
+                  const now = Date.now();
+                  if (now - lastNotesTapRef.current < 320) {
+                    lastNotesTapRef.current = 0;
+                    if (notesTimerRef.current) {
+                      window.clearTimeout(notesTimerRef.current);
+                    }
+                    setNotesCountVisible(false);
+                    onNavigateTab("board");
+                    return;
+                  }
+                  lastNotesTapRef.current = now;
+                  replayMobileNotesCount();
+                  return;
+                }
+                if (notesTimerRef.current) {
+                  window.clearTimeout(notesTimerRef.current);
+                }
+                setNotesCountVisible(false);
                 onNavigateTab("board");
               }}
-              className="inline-flex items-center justify-center gap-2 h-8 px-3.5 rounded-full text-[12.5px] font-medium bg-[#fbe89d]/65 text-stone-800 border border-amber-200/70 dark:bg-amber-950/35 dark:text-amber-200 dark:border-amber-800/45 cursor-pointer"
+              aria-label={`${notes.length} ${notes.length === 1 ? "note" : "notes"} — double tap on mobile or click to view board`}
+              title={`${notes.length} ${notes.length === 1 ? "note" : "notes"}`}
+              className={`touch-manipulation inline-flex items-center justify-center w-9 h-9 sm:w-auto sm:h-8 rounded-full text-[12.5px] font-medium bg-[#fbe89d]/65 text-stone-800 border border-amber-200/70 dark:bg-amber-950/35 dark:text-amber-200 dark:border-amber-800/45 cursor-pointer overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.97] dark:hover:brightness-110 ${
+                notesCountVisible
+                  ? "sm:px-[7.5px] sm:gap-0"
+                  : "sm:px-3.5 sm:gap-2"
+              }`}
             >
-              <StickyNote2Outlined className="!text-[15px] opacity-85" />
-              <span className="leading-none translate-y-[0.5px]">
+              {/* Animated count -> icon slot (mobile & desktop) */}
+              <span className="relative w-full h-full sm:w-[15px] sm:h-[15px] flex items-center justify-center shrink-0 overflow-hidden">
+                <span
+                  className={`absolute inset-0 flex items-center justify-center text-[13px] sm:text-[12px] font-bold tabular-nums transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                    notesCountVisible
+                      ? "translate-y-0 opacity-100"
+                      : "-translate-y-full opacity-0"
+                  }`}
+                >
+                  {notes.length}
+                </span>
+                <span
+                  className={`flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                    notesCountVisible
+                      ? "translate-y-full opacity-0"
+                      : "translate-y-0 opacity-100"
+                  }`}
+                >
+                  <StickyNote2Outlined className="!text-[18px] sm:!text-[15px] opacity-85" />
+                </span>
+              </span>
+
+              {/* Desktop: expanding pill label */}
+              <span
+                className={`hidden sm:inline-block overflow-hidden whitespace-nowrap leading-none translate-y-[0.5px] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                  notesCountVisible
+                    ? "sm:max-w-0 sm:opacity-0"
+                    : "sm:max-w-[120px] sm:opacity-100"
+                }`}
+              >
                 {notes.length} {notes.length === 1 ? "note" : "notes"}
               </span>
             </button>
@@ -711,7 +875,8 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
                     <div className="min-w-0 flex-1">
                       <p className="text-[13.5px] leading-snug">
-                        <span
+                        <ScribbleText
+                          struck={task.completed}
                           onClick={() => {
                             triggerHaptic(task.completed ? "light" : "success");
                             if (!task.completed) {
@@ -719,18 +884,14 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                             }
                             dispatch(taskActions.toggleTask(task.id));
                           }}
-                          className={`relative inline-block max-w-full cursor-pointer transition-colors duration-300 ${
+                          className={`cursor-pointer ${
                             task.completed
                               ? "text-stone-400 dark:text-stone-500 font-medium"
                               : "text-stone-900 dark:text-stone-100 font-medium"
                           }`}
                         >
                           {task.title}
-                          <ScribbleOverlay
-                            struck={task.completed}
-                            strokeClassName="text-stone-400 dark:text-stone-500"
-                          />
-                        </span>
+                        </ScribbleText>
                       </p>
 
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-tight">
@@ -814,7 +975,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                         : "bg-[#e5e7e0] text-stone-800 hover:bg-[#dcdfd6] dark:bg-stone-800/80 dark:text-stone-300 dark:hover:bg-stone-700/90"
                     }`}
                   >
-                    <span className="translate-y-[1.5px]">{tag}</span>
+                    <span>{tag}</span>
                   </button>
                 );
               })}

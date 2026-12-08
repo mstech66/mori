@@ -45,7 +45,7 @@ import { appendTagToString, formatTagInput, parseTagList } from "@/lib/geminiCli
 import { useGeminiSuggestions } from "@/lib/useGeminiSuggestions";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 import { playPencilScribbleSound } from "@/lib/sounds";
-import { ScribbleOverlay } from "@/components/tasks/ScribbleStrike";
+import { ScribbleText } from "@/components/tasks/ScribbleStrike";
 
 function parseTimeString(timeStr: string): {
   hour: number;
@@ -2215,7 +2215,7 @@ const TasksView: React.FC = () => {
       </div>
 
       {/* Main Content: Two Columns */}
-      <div className="flex flex-col lg:flex-row gap-8 lg:gap-12 items-start">
+      <div className="flex flex-col-reverse lg:flex-row gap-5 lg:gap-12 items-start">
         {/* Left Column: Task Sections Card with Rounded Background */}
         <div className="w-full lg:flex-1 min-w-0 flex flex-col">
           <div className="rounded-[22px] sm:rounded-[28px] bg-white dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
@@ -2989,9 +2989,10 @@ const TaskRow: React.FC<TaskRowProps> = ({
         {/* Content & Metadata */}
         <div className="min-w-0 flex flex-col">
           <div className="leading-snug">
-            <span
+            <ScribbleText
+              struck={task.completed}
               onClick={onToggle}
-              className={`relative inline-block max-w-full text-[14px] leading-snug cursor-pointer transition-colors duration-300 ${
+              className={`text-[14px] leading-snug cursor-pointer ${
                 task.completed
                   ? "text-stone-400 dark:text-stone-500 font-medium"
                   : isPastDue
@@ -3000,11 +3001,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
               }`}
             >
               {task.title}
-              <ScribbleOverlay
-                struck={task.completed}
-                strokeClassName="text-stone-400 dark:text-stone-500"
-              />
-            </span>
+            </ScribbleText>
           </div>
 
           {/* Tags and Note Source */}
