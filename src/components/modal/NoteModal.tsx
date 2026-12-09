@@ -2,16 +2,14 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Button,
   Dialog,
-  DialogActions,
   DialogContent,
   IconButton,
   InputBase,
   Tooltip,
 } from "@mui/material";
 import {
-  NotesOutlined,
+  StickyNote2Outlined,
   DeleteOutline,
   Check,
   CloudUploadOutlined,
@@ -70,6 +68,8 @@ export const NOTE_COLORS = [
   "#f8c8dc", // rose blush
   "#e2e8f0", // cloud gray
   "#d4a373", // warm kraft
+  "#ffffff", // crisp paper white
+  "#1c1917", // obsidian black
 ];
 
 // Helper to determine if a hex color is dark, for adaptive high-contrast styling
@@ -144,6 +144,9 @@ const NoteModal: React.FC = () => {
   const [imageWarning, setImageWarning] = useState<string>("");
   const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const activeNoteIdRef = useRef<string | number | undefined>(undefined);
+  const lastSavedSnapshotRef = useRef<string>("");
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [blocks, setBlocks] = useState<NoteBlock[]>(() =>
     parseContentToBlocks("")
   );
@@ -194,6 +197,27 @@ const NoteModal: React.FC = () => {
   }
 
   useEffect(() => {
+    if (!open) return;
+    activeNoteIdRef.current = data.id;
+    if (data.id !== undefined) {
+      const existingImages = getNoteImages(data);
+      const isPhoto = data.type === "photo" || existingImages.length > 0;
+      const parsedInitialTag = parseTagList(formatTagInput(data.tag || ""));
+      lastSavedSnapshotRef.current = JSON.stringify({
+        title: (data.title || "").trim() || null,
+        content: (data.content || "").trim() || null,
+        color: data.color || NOTE_COLORS[0],
+        type: isPhoto ? "photo" : "text",
+        images: existingImages.filter(Boolean).slice(0, MAX_IMAGES_PER_NOTE),
+        tag: parsedInitialTag.length > 0 ? parsedInitialTag.join(" ") : undefined,
+        pinned: Boolean(data.pinned),
+      });
+    } else {
+      lastSavedSnapshotRef.current = "";
+    }
+  }, [open, data]);
+
+  useEffect(() => {
     if (imageWarning) {
       const timer = setTimeout(() => setImageWarning(""), 3500);
       return () => clearTimeout(timer);
@@ -220,7 +244,7 @@ const NoteModal: React.FC = () => {
       return;
     }
     const timer = setTimeout(() => {
-      titleInputRef.current?.focus();
+      blockEditorRef.current?.focusFirst();
     }, 60);
     return () => clearTimeout(timer);
   }, [open, isUpdating, type]);
@@ -384,89 +408,156 @@ const NoteModal: React.FC = () => {
     return parsed.length > 0 ? parsed.join(" ") : undefined;
   };
 
-  const saveNoteHandler = () => {
-    const finalTitle = title.trim() || null;
-    const finalContent = content.trim() || null;
-    const finalTag = normalizeModalTag(tag);
-    const finalDate = noteDate || formatUserDate();
-    const finalTime = noteTime || formatUserTime();
-    const cleanImages = images.filter(Boolean).slice(0, MAX_IMAGES_PER_NOTE);
+  const latestNoteStateRef = useRef({
+    open,
+    title,
+    content,
+    color,
+    type,
+    images,
+    tag,
+    pinned,
+    noteDate,
+    noteTime,
+    data,
+  });
+
+  useEffect(() => {
+    latestNoteStateRef.current = {
+      open,
+      title,
+      content,
+      color,
+      type,
+      images,
+      tag,
+      pinned,
+      noteDate,
+      noteTime,
+      data,
+    };
+  }, [open, title, content, color, type, images, tag, pinned, noteDate, noteTime, data]);
+
+  const persistCurrentNote = () => {
+    const cur = latestNoteStateRef.current;
+    if (!cur.open) return;
+
+    const finalTitle = cur.title.trim() || null;
+    const finalContent = cur.content.trim() || null;
+    const finalTag = normalizeModalTag(cur.tag);
+    const finalDate = cur.noteDate || formatUserDate();
+    const finalTime = cur.noteTime || formatUserTime();
+    const cleanImages = cur.images.filter(Boolean).slice(0, MAX_IMAGES_PER_NOTE);
     const primaryImage = cleanImages[0] || null;
 
-    // If both title and content are empty (and no images for photo note), don't save
-    if (type === "text" && !finalTitle && !finalContent) {
-      dispatch(modalActions.hideModal());
+    if (cur.type === "text" && !finalTitle && !finalContent) {
       return;
     }
-    if (type === "photo" && !finalTitle && !finalContent && cleanImages.length === 0) {
-      dispatch(modalActions.hideModal());
+    if (cur.type === "photo" && !finalTitle && !finalContent && cleanImages.length === 0) {
       return;
     }
 
-    if (!isUpdating) {
+    const snapshotKey = JSON.stringify({
+      title: finalTitle,
+      content: finalContent,
+      color: cur.color,
+      type: cur.type,
+      images: cleanImages,
+      tag: finalTag,
+      pinned: cur.pinned,
+    });
+
+    if (snapshotKey === lastSavedSnapshotRef.current) {
+      return;
+    }
+
+    if (activeNoteIdRef.current === undefined) {
       const newId = generateUuid();
+      activeNoteIdRef.current = newId;
+      lastSavedSnapshotRef.current = snapshotKey;
       dispatch(
         noteActions.addNote({
           id: newId,
           title: finalTitle,
           content: finalContent,
-          color,
-          type,
-          photoHeight: type === "photo" ? 180 : undefined,
+          color: cur.color,
+          type: cur.type,
+          photoHeight: cur.type === "photo" ? 180 : undefined,
           imageUrl: primaryImage,
           images: cleanImages,
           date: finalDate,
           time: finalTime,
           tag: finalTag,
-          pinned,
+          pinned: cur.pinned,
           createdAt: Date.now(),
         })
       );
     } else {
-      if (data.id !== undefined) {
-        const existingImages = getNoteImages(data);
-        const imagesChanged =
-          cleanImages.length !== existingImages.length ||
-          cleanImages.some((img, idx) => img !== existingImages[idx]);
-
-        const initialTitle = (data.title || "").trim() || null;
-        const initialContent = (data.content || "").trim() || null;
-        const initialType =
-          data.type === "photo" || existingImages.length > 0 ? "photo" : "text";
-        const initialTag = normalizeModalTag(data.tag);
-
-        // Detect if user made any actual changes before marking as edited
-        const hasChanged =
-          finalTitle !== initialTitle ||
-          finalContent !== initialContent ||
-          color !== (data.color || NOTE_COLORS[0]) ||
-          type !== initialType ||
-          imagesChanged ||
-          finalTag !== initialTag ||
-          pinned !== Boolean(data.pinned);
-
-        if (hasChanged) {
-          dispatch(
-            noteActions.updateNote({
-              id: data.id,
-              title: finalTitle,
-              content: finalContent,
-              color,
-              type,
-              photoHeight: data.photoHeight || (type === "photo" ? 180 : undefined),
-              imageUrl: primaryImage,
-              images: cleanImages,
-              date: finalDate,
-              time: finalTime,
-              tag: finalTag,
-              pinned,
-              createdAt: data.createdAt,
-              updatedAt: Date.now(),
-            })
-          );
-        }
-      }
+      lastSavedSnapshotRef.current = snapshotKey;
+      dispatch(
+        noteActions.updateNote({
+          id: activeNoteIdRef.current,
+          title: finalTitle,
+          content: finalContent,
+          color: cur.color,
+          type: cur.type,
+          photoHeight: cur.data.photoHeight || (cur.type === "photo" ? 180 : undefined),
+          imageUrl: primaryImage,
+          images: cleanImages,
+          date: finalDate,
+          time: finalTime,
+          tag: finalTag,
+          pinned: cur.pinned,
+          createdAt: cur.data.createdAt,
+          updatedAt: Date.now(),
+        })
+      );
     }
+  };
+
+  // Debounced auto-save as the user types/edits (Sublime "hot exit")
+  useEffect(() => {
+    if (!open) return;
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+    autoSaveTimerRef.current = setTimeout(() => {
+      persistCurrentNote();
+    }, 600);
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, title, content, color, type, images, tag, pinned, noteDate, noteTime]);
+
+  // Flush unsaved edits if the tab is closed, refreshed, or backgrounded
+  useEffect(() => {
+    if (!open) return;
+    const handleFlush = () => {
+      persistCurrentNote();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        persistCurrentNote();
+      }
+    };
+    window.addEventListener("beforeunload", handleFlush);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("beforeunload", handleFlush);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const saveNoteHandler = () => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    persistCurrentNote();
     dispatch(modalActions.hideModal());
   };
 
@@ -477,8 +568,13 @@ const NoteModal: React.FC = () => {
       return;
     }
     triggerHaptic("heavy");
-    if (data.id !== undefined) {
-      dispatch(noteActions.deleteNote({ id: data.id }));
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    const targetId = activeNoteIdRef.current ?? data.id;
+    if (targetId !== undefined) {
+      dispatch(noteActions.deleteNote({ id: targetId }));
     }
     dispatch(modalActions.hideModal());
   };
@@ -584,7 +680,7 @@ const NoteModal: React.FC = () => {
                   : "text-stone-700 hover:text-stone-900"
               }`}
             >
-              <NotesOutlined className="!text-sm" />
+              <StickyNote2Outlined className="!text-sm" />
               <span>Note</span>
             </button>
             <button
@@ -737,13 +833,49 @@ const NoteModal: React.FC = () => {
               </div>
             </div>
             </div>
+
+            {isUpdating && (
+              <button
+                ref={attachHapticRef}
+                type="button"
+                onClick={deleteNoteHandler}
+                aria-label={confirmDelete ? "Confirm delete note" : "Delete note"}
+                title={confirmDelete ? "Click again to confirm delete" : "Delete note"}
+                className={`h-[34px] rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+                  confirmDelete
+                    ? "px-2.5 gap-1 bg-red-500 border-red-500 text-white shadow-sm"
+                    : isDark
+                    ? "w-[34px] bg-white/15 border-white/20 text-white/85 hover:bg-red-500/25 hover:border-red-400/40 hover:text-red-200"
+                    : "w-[34px] bg-black/[0.06] border-black/10 text-stone-700 hover:bg-red-500/10 hover:border-red-500/25 hover:text-red-600"
+                }`}
+              >
+                <DeleteOutline className="!text-[16px]" />
+                {confirmDelete && (
+                  <span className="text-[11px] font-semibold">Delete?</span>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={saveNoteHandler}
+              aria-label="Save and close"
+              title="Done"
+              className={`h-[34px] w-[34px] rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+                isDark
+                  ? "bg-white/15 border-white/20 text-white hover:bg-white/25"
+                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.12]"
+              }`}
+            >
+              <Close className="!text-[17px]" />
+            </button>
           </div>
         </div>
 
         {/* Main Content Area */}
         <DialogContent
           className={`flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col space-y-3 !bg-transparent w-full transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isExpanded ? "!px-4 sm:!px-8 !py-4" : "!px-4 sm:!px-6 !py-3"
+            isExpanded ? "!px-4 sm:!px-8 !pt-4 !pb-6" : "!px-4 sm:!px-6 !pt-3 !pb-5"
           }`}
         >
           {/* Photo Section with smooth height, opacity and slide animation */}
@@ -1120,13 +1252,7 @@ const NoteModal: React.FC = () => {
                 }
               }}
               placeholder={type === "photo" ? "Photo Title" : "Title"}
-              autoFocus={
-                !isUpdating &&
-                type === "text" &&
-                typeof window !== "undefined" &&
-                window.matchMedia("(pointer: fine)").matches
-              }
-              className={`!w-full !text-2xl sm:!text-[26px] !font-bold !tracking-tight ${
+              className={`!w-full !text-2xl sm:!text-[26px] !font-display !font-bold !tracking-tight ${
                 isDark
                   ? "!text-white placeholder:!text-white/45"
                   : "!text-stone-900 placeholder:!text-stone-500/60"
@@ -1201,15 +1327,15 @@ const NoteModal: React.FC = () => {
 
         {/* Tag Line */}
         <div
-          className={`w-full pt-3 sm:pt-4 pb-2 transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`w-full pt-2 pb-4 sm:pb-5 transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isExpanded ? "px-4 sm:px-8" : "px-4 sm:px-6"
           }`}
         >
             <div
-              className={`h-9 w-full flex flex-nowrap items-center gap-2 px-3.5 rounded-2xl backdrop-blur-md border transition-all overflow-hidden ${
+              className={`min-h-[34px] w-full flex flex-nowrap items-center gap-2 pt-2.5 border-t transition-colors ${
                 isDark
-                  ? "bg-black/20 border-white/10 text-white focus-within:border-white/30"
-                  : "bg-black/[0.05] border-black/10 text-stone-800 focus-within:border-black/25"
+                  ? "border-white/10 text-white"
+                  : "border-black/[0.07] text-stone-800"
               }`}
             >
               <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -1262,54 +1388,6 @@ const NoteModal: React.FC = () => {
               />
             </div>
           </div>
-
-        {/* Modal Bottom Actions */}
-        <div className="px-4 sm:px-6 pb-4 sm:pb-5 pt-2 flex items-center justify-between gap-2 w-full">
-          {isUpdating ? (
-            <Button
-              ref={attachHapticRef}
-              variant="text"
-              onClick={deleteNoteHandler}
-              startIcon={<DeleteOutline className="!text-[17px] sm:!text-[18px]" />}
-              className={`!h-9 !px-3 sm:!px-4 !rounded-full !text-xs sm:!text-sm !font-medium !capitalize whitespace-nowrap transition-colors ${
-                confirmDelete
-                  ? "!bg-red-500 !text-white shadow-sm"
-                  : isDark
-                  ? "!bg-white/10 hover:!bg-red-500/20 !text-white/80 hover:!text-red-200"
-                  : "!bg-black/[0.05] hover:!bg-red-500/10 !text-stone-700 hover:!text-red-600"
-              }`}
-            >
-              {confirmDelete ? "Confirm delete" : "Delete note"}
-            </Button>
-          ) : (
-            <div />
-          )}
-
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <Button
-              variant="text"
-              onClick={() => dispatch(modalActions.hideModal())}
-              className={`!h-9 !px-3.5 sm:!px-5 !rounded-full !text-xs sm:!text-sm !font-medium !capitalize transition-colors ${
-                isDark
-                  ? "!text-white/80 hover:!text-white hover:!bg-white/10"
-                  : "!text-stone-700 hover:!text-stone-900 hover:!bg-black/5"
-              }`}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="contained"
-              onClick={saveNoteHandler}
-              className={`!h-9 !px-4 sm:!px-6 !rounded-full !text-xs sm:!text-sm !font-semibold !shadow-none hover:!shadow-sm transition-all !capitalize ${
-                isDark
-                  ? "!bg-white !text-stone-900 hover:!bg-white/90"
-                  : "!bg-stone-900 !text-white hover:!bg-stone-800"
-              }`}
-            >
-              Done
-            </Button>
-          </div>
-        </div>
       </div>
     </Dialog>
 

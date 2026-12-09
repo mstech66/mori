@@ -50,8 +50,7 @@ function ThemeController({ children }: { children: ReactNode }) {
         },
         typography: {
           fontFamily: [
-            "'Google Sans'",
-            "'Google Sans Flex'",
+            "'Plus Jakarta Sans'",
             "system-ui",
             "-apple-system",
             "BlinkMacSystemFont",

@@ -331,7 +331,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                 <div className="p-3.5 pt-3">
                   {title && (
                     <h3
-                      className={`text-[14px] font-bold leading-snug tracking-tight ${
+                      className={`text-[14px] font-display font-bold leading-snug tracking-tight ${
                         isDark ? "text-white" : "text-stone-900"
                       }`}
                     >
@@ -403,7 +403,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                   {endsWithFullBleedBlock ? (
                     title && (
                       <h3
-                        className={`relative z-10 text-[14.5px] font-bold leading-snug tracking-tight pt-3 sm:pt-4 mb-1.5 flex-shrink-0 px-3 sm:px-4 pr-10 ${
+                        className={`relative z-10 text-[14.5px] font-display font-bold leading-snug tracking-tight pt-3 sm:pt-4 mb-1.5 flex-shrink-0 px-3 sm:px-4 pr-10 ${
                           isDark ? "text-white" : "text-stone-900"
                         }`}
                       >
@@ -413,7 +413,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                   ) : (
                     title && (
                       <h3
-                        className={`text-[14.5px] font-bold leading-snug tracking-tight mb-1.5 flex-shrink-0 px-3 sm:px-4 pr-10 ${
+                        className={`text-[14.5px] font-display font-bold leading-snug tracking-tight mb-1.5 flex-shrink-0 px-3 sm:px-4 pr-10 ${
                           isDark ? "text-white" : "text-stone-900"
                         }`}
                       >

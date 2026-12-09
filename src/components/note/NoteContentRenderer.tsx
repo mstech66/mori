@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import {
   Check,
+  Code,
   ContentCopyOutlined,
   TableChartOutlined,
 } from "@mui/icons-material";
@@ -120,15 +121,33 @@ const CodeBlockView: React.FC<{
             : "border-stone-900/[0.08] bg-stone-900/[0.035] text-stone-500 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-stone-400"
         }`}
       >
-        <span className="text-[10.5px] font-mono font-semibold uppercase tracking-wider">
-          {language || "code"}
-        </span>
+        <div
+          className={`flex items-center gap-1.5 text-[11.5px] font-medium ${
+            isDark
+              ? "text-white/75 dark:text-stone-300"
+              : "text-stone-600 dark:text-stone-300"
+          }`}
+        >
+          <Code className="!text-[14px] opacity-70" />
+          <span>{language || "Code"}</span>
+          <span
+            className={`text-[11px] font-normal tabular-nums ${
+              isDark
+                ? "text-white/45 dark:text-stone-500"
+                : "text-stone-400 dark:text-stone-500"
+            }`}
+          >
+            · {code ? code.split(/\r?\n/).length : 0}{" "}
+            {(code ? code.split(/\r?\n/).length : 0) === 1 ? "line" : "lines"},{" "}
+            {code.length} {code.length === 1 ? "char" : "chars"}
+          </span>
+        </div>
         <button
           type="button"
           onClick={handleCopy}
           onDoubleClick={(e) => e.stopPropagation()}
           aria-label="Copy code snippet"
-          className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+          className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
             copied
               ? isDark
                 ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
@@ -152,7 +171,7 @@ const CodeBlockView: React.FC<{
         </button>
       </div>
       <pre
-        className={`p-3 m-0 overflow-x-auto text-[12.5px] sm:text-[13px] leading-relaxed font-mono whitespace-pre [tab-size:2] ${
+        className={`p-3 m-0 text-[12.5px] sm:text-[13px] leading-relaxed font-mono whitespace-pre-wrap [overflow-wrap:anywhere] [tab-size:2] ${
           isDark ? "mori-scrollbar-dark" : "mori-scrollbar"
         }`}
       >
@@ -310,7 +329,7 @@ const TableBlockView: React.FC<{
           onClick={handleCopy}
           onDoubleClick={(e) => e.stopPropagation()}
           aria-label="Copy table"
-          className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+          className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
             copied
               ? isDark
                 ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
@@ -555,7 +574,7 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
     }
 
     return (
-      <div className={`flex flex-col min-h-full ${className}`}>
+      <div className={`flex flex-col min-h-full font-content ${className}`}>
         {groups.map((group, groupIdx) => {
           const isLast = groupIdx === groups.length - 1;
           if (group.kind === "block") {
@@ -608,7 +627,7 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
   }
 
   return (
-    <div className={className}>
+    <div className={`font-content ${className}`}>
       {segments.map((segment, index) => {
         if (segment.type === "code-block") {
           return (

@@ -568,7 +568,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               {greeting}
             </p>
           )}
-          <h1 className="text-[clamp(24px,6.6vw,28px)] sm:text-[36px] font-extrabold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none whitespace-nowrap">
+          <h1 className="text-[clamp(24px,6.6vw,28px)] sm:text-[36px] font-bold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none whitespace-nowrap">
             {headerDateLabel}
           </h1>
         </div>
@@ -655,7 +655,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
               {/* Desktop: expanding pill label */}
               <span
-                className={`hidden sm:inline-block overflow-hidden whitespace-nowrap leading-none translate-y-[0.5px] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                className={`hidden sm:inline-block overflow-hidden whitespace-nowrap leading-normal py-0.5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
                   tasksCountVisible
                     ? "sm:max-w-0 sm:opacity-0"
                     : "sm:max-w-[140px] sm:opacity-100"
@@ -726,7 +726,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
               {/* Desktop: expanding pill label */}
               <span
-                className={`hidden sm:inline-block overflow-hidden whitespace-nowrap leading-none translate-y-[0.5px] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                className={`hidden sm:inline-block overflow-hidden whitespace-nowrap leading-normal py-0.5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
                   notesCountVisible
                     ? "sm:max-w-0 sm:opacity-0"
                     : "sm:max-w-[120px] sm:opacity-100"
@@ -807,7 +807,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         >
           {/* Card Header */}
           <div className="flex items-center justify-between">
-            <h2 className="text-[18px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+            <h2 className="text-[18px] font-display font-bold tracking-tight text-stone-900 dark:text-stone-100">
               Today
             </h2>
             <span className="text-[12.5px] font-medium text-stone-500 dark:text-stone-400">
@@ -874,7 +874,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                     />
 
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13.5px] leading-snug">
+                      <p className="text-[13.5px] leading-snug font-content">
                         <ScribbleText
                           struck={task.completed}
                           onClick={() => {
@@ -951,7 +951,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         <section aria-label="Board notes" className="flex-1 min-w-0 w-full">
           {/* Board Header & Filter Chips */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <h2 className="text-[18px] font-bold tracking-tight text-stone-900 dark:text-stone-100">
+            <h2 className="text-[18px] font-display font-bold tracking-tight text-stone-900 dark:text-stone-100">
               Board
             </h2>
 

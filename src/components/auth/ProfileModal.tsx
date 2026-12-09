@@ -19,6 +19,7 @@ import {
   StickyNote2Outlined,
   CheckCircleOutlineRounded,
   LocalOfferOutlined,
+  EditOutlined,
 } from "@mui/icons-material";
 import DialogTransition from "@/components/modal/DialogTransition";
 import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
@@ -108,6 +109,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [geminiDialogOpen, setGeminiDialogOpen] = useState(false);
+  const [editingName, setEditingName] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -253,29 +255,86 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
       PaperProps={{
         elevation: 0,
         className:
-          "!rounded-[28px] !p-0 !max-w-[480px] !overflow-hidden flex flex-col !max-h-[calc(100dvh-2rem)] border border-stone-200/80 dark:border-stone-800 !bg-[#f9f9f5] dark:!bg-stone-900 shadow-2xl",
+          "!rounded-[28px] !p-0 !max-w-[460px] !overflow-hidden flex flex-col !max-h-[calc(100dvh-2rem)] border border-stone-200/80 dark:border-stone-800 !bg-[#f9f9f5] dark:!bg-stone-900 shadow-2xl",
       }}
     >
-      <div className="overflow-y-auto mori-scrollbar p-6 sm:p-7">
+      <div className="overflow-y-auto mori-scrollbar p-5 sm:p-6">
       {/* Header */}
-      <div className="flex items-center justify-between gap-4 mb-6">
-        <div className="flex items-center gap-3.5 min-w-0">
+      <div className="flex items-start justify-between gap-3 mb-5">
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
           {sessionUser.image ? (
             <img
               src={sessionUser.image}
               alt={sessionUser.name}
-              className="w-13 h-13 rounded-2xl object-cover ring-2 ring-white dark:ring-stone-800 shadow-sm shrink-0"
+              className="w-14 h-14 rounded-full object-cover ring-2 ring-white dark:ring-stone-800 shadow-sm shrink-0"
             />
           ) : (
-            <div className="w-13 h-13 rounded-2xl bg-[#fbe89d] dark:bg-stone-800 flex items-center justify-center text-lg font-bold text-stone-900 dark:text-stone-100 ring-2 ring-white dark:ring-stone-800 shadow-sm shrink-0">
+            <div className="w-14 h-14 rounded-full bg-[#fbe89d] dark:bg-stone-800 flex items-center justify-center text-lg font-bold text-stone-900 dark:text-stone-100 ring-2 ring-white dark:ring-stone-800 shadow-sm shrink-0">
               {(sessionUser.name || sessionUser.email || "M")[0].toUpperCase()}
             </div>
           )}
-          <div className="min-w-0">
-            <h2 className="text-[17px] font-bold tracking-tight text-stone-900 dark:text-stone-100 truncate">
-              {sessionUser.name || "Mori User"}
-            </h2>
-            <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
+          <div className="min-w-0 flex-1">
+            {editingName ? (
+              <form
+                onSubmit={async (e) => {
+                  await handleSaveName(e);
+                  setEditingName(false);
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setNameInput(profile?.user.name || sessionUser.name || "");
+                      setEditingName(false);
+                    }
+                  }}
+                  maxLength={80}
+                  autoFocus
+                  className="min-w-0 flex-1 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 px-3 py-1.5 text-sm font-medium text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400/60"
+                />
+                <button
+                  type="submit"
+                  disabled={savingName || !nameInput.trim()}
+                  aria-label="Save display name"
+                  title="Save"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-stone-900 dark:bg-stone-100 text-stone-50 dark:text-stone-900 hover:opacity-90 disabled:opacity-50 cursor-pointer shrink-0 transition-opacity"
+                >
+                  <Check className="!text-[16px]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNameInput(profile?.user.name || sessionUser.name || "");
+                    setEditingName(false);
+                  }}
+                  aria-label="Cancel editing"
+                  title="Cancel"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-stone-200 dark:border-stone-700 text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer shrink-0 transition-colors"
+                >
+                  <Close className="!text-[16px]" />
+                </button>
+              </form>
+            ) : (
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-[17px] font-bold leading-tight tracking-tight text-stone-900 dark:text-stone-100 truncate">
+                  {nameInput || sessionUser.name || "mori. User"}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setEditingName(true)}
+                  aria-label="Edit display name"
+                  title="Edit display name"
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-full text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors cursor-pointer shrink-0"
+                >
+                  <EditOutlined className="!text-[14px]" />
+                </button>
+              </div>
+            )}
+            <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
               {sessionUser.email}
             </p>
           </div>
@@ -284,7 +343,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           onClick={onClose}
           aria-label="Close profile dialog"
           size="small"
-          className="!text-stone-500 hover:!bg-stone-200/60 dark:hover:!bg-stone-800 !rounded-xl"
+          className="!text-stone-500 hover:!bg-stone-200/60 dark:hover:!bg-stone-800 !rounded-xl shrink-0"
         >
           <Close className="!text-[20px]" />
         </IconButton>
@@ -296,56 +355,33 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         </div>
       )}
 
-      {/* Display Name */}
-      <form onSubmit={handleSaveName} className="mb-5">
-        <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1.5 px-0.5">
-          Display Name
-        </label>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={nameInput}
-            onChange={(e) => setNameInput(e.target.value)}
-            maxLength={80}
-            className="flex-1 rounded-2xl border border-stone-200/90 dark:border-stone-700/80 bg-white dark:bg-stone-800/70 px-3.5 py-2.5 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400/60 dark:focus:ring-stone-600 transition-shadow"
-          />
-          <button
-            type="submit"
-            disabled={savingName || !nameInput.trim()}
-            className="rounded-2xl bg-stone-900 dark:bg-stone-100 text-stone-50 dark:text-stone-900 px-4 py-2.5 text-xs font-semibold hover:bg-stone-800 dark:hover:bg-stone-200 disabled:opacity-50 transition-colors flex items-center gap-1 cursor-pointer"
-          >
-            {nameSaved ? <Check className="!text-[16px]" /> : "Save"}
-          </button>
-        </div>
-      </form>
-
       {/* Bento Stats & Storage */}
-      <div className="mb-5 space-y-2.5">
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-2xl bg-[#fbe89d]/75 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-900/40 px-3 py-3.5 text-center flex flex-col items-center">
-            <StickyNote2Outlined className="!text-[22px] text-stone-700/75 dark:text-amber-300/80 mb-1.5" />
-            <div className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-amber-100 leading-none">
+      <div className="mb-4 space-y-2">
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-2xl bg-[#fbe89d]/75 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-900/40 px-3 py-3 text-center flex flex-col items-center">
+            <StickyNote2Outlined className="!text-[20px] text-stone-700/75 dark:text-amber-300/80 mb-1" />
+            <div className="text-base font-extrabold tracking-tight text-stone-900 dark:text-amber-100 leading-none">
               {profile?.stats.notes ?? localNotes.length}
             </div>
-            <div className="text-xs font-medium text-stone-700/85 dark:text-amber-300/85 mt-1 leading-none">
+            <div className="text-[11px] font-medium text-stone-700/85 dark:text-amber-300/85 mt-1 leading-none">
               Notes
             </div>
           </div>
-          <div className="rounded-2xl bg-[#cbe5fa]/75 dark:bg-sky-950/40 border border-sky-200/60 dark:border-sky-900/40 px-3 py-3.5 text-center flex flex-col items-center">
-            <CheckCircleOutlineRounded className="!text-[22px] text-stone-700/75 dark:text-sky-300/80 mb-1.5" />
-            <div className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-sky-100 leading-none">
+          <div className="rounded-2xl bg-[#cbe5fa]/75 dark:bg-sky-950/40 border border-sky-200/60 dark:border-sky-900/40 px-3 py-3 text-center flex flex-col items-center">
+            <CheckCircleOutlineRounded className="!text-[20px] text-stone-700/75 dark:text-sky-300/80 mb-1" />
+            <div className="text-base font-extrabold tracking-tight text-stone-900 dark:text-sky-100 leading-none">
               {profile?.stats.tasks ?? localTasks.length}
             </div>
-            <div className="text-xs font-medium text-stone-700/85 dark:text-sky-300/85 mt-1 leading-none">
+            <div className="text-[11px] font-medium text-stone-700/85 dark:text-sky-300/85 mt-1 leading-none">
               Tasks
             </div>
           </div>
-          <div className="rounded-2xl bg-[#c4f99b]/70 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-900/40 px-3 py-3.5 text-center flex flex-col items-center">
-            <LocalOfferOutlined className="!text-[22px] text-stone-700/75 dark:text-emerald-300/80 mb-1.5" />
-            <div className="text-lg font-extrabold tracking-tight text-stone-900 dark:text-emerald-100 leading-none">
+          <div className="rounded-2xl bg-[#c4f99b]/70 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-900/40 px-3 py-3 text-center flex flex-col items-center">
+            <LocalOfferOutlined className="!text-[20px] text-stone-700/75 dark:text-emerald-300/80 mb-1" />
+            <div className="text-base font-extrabold tracking-tight text-stone-900 dark:text-emerald-100 leading-none">
               {profile?.stats.tags ?? 0}
             </div>
-            <div className="text-xs font-medium text-stone-700/85 dark:text-emerald-300/85 mt-1 leading-none">
+            <div className="text-[11px] font-medium text-stone-700/85 dark:text-emerald-300/85 mt-1 leading-none">
               Tags
             </div>
           </div>
@@ -368,8 +404,8 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
       </div>
 
       {/* Appearance Theme Cards */}
-      <div className="mb-5">
-        <div className="text-[12.5px] font-semibold text-stone-700 dark:text-stone-300 mb-2 px-0.5">
+      <div className="mb-4">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1.5 px-0.5">
           Appearance
         </div>
         <div
@@ -414,129 +450,132 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         </div>
       </div>
 
-      {/* Always open notes in full screen */}
-      <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-800/50 px-3.5 py-3 mb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-stone-100 dark:bg-stone-700/70 text-stone-700 dark:text-stone-200 flex items-center justify-center shrink-0">
-            <OpenInFull className="!text-[17px]" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-              Full-screen notes
+      {/* Unified Preferences Card */}
+      <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-800/50 divide-y divide-stone-200/70 dark:divide-stone-800 mb-4">
+        {/* Always open notes in full screen */}
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-stone-100 dark:bg-stone-700/70 text-stone-700 dark:text-stone-200 flex items-center justify-center shrink-0">
+              <OpenInFull className="!text-[16px]" />
             </div>
-            <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-              Always open notes in expanded view
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                Full-screen notes
+              </div>
+              <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                Always open notes in expanded view
+              </div>
             </div>
           </div>
-        </div>
-        <button
-          ref={attachHapticRef}
-          type="button"
-          role="switch"
-          aria-checked={alwaysOpenFullscreen}
-          aria-label="Always open notes in full screen"
-          onClick={() => {
-            triggerHaptic("light");
-            dispatch(modalActions.setAlwaysOpenFullscreen(!alwaysOpenFullscreen));
-          }}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-stone-400/60 dark:focus:ring-stone-500 ${
-            alwaysOpenFullscreen
-              ? "bg-stone-900 dark:bg-stone-100"
-              : "bg-stone-200 dark:bg-stone-700"
-          }`}
-        >
-          <span
-            style={{
-              transform: alwaysOpenFullscreen
-                ? "translateX(20px)"
-                : "translateX(0px)",
+          <button
+            ref={attachHapticRef}
+            type="button"
+            role="switch"
+            aria-checked={alwaysOpenFullscreen}
+            aria-label="Always open notes in full screen"
+            onClick={() => {
+              triggerHaptic("light");
+              dispatch(modalActions.setAlwaysOpenFullscreen(!alwaysOpenFullscreen));
             }}
-            className={`pointer-events-none inline-block h-5 w-5 rounded-full shadow-sm transition-transform duration-200 ease-in-out ${
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-stone-400/60 dark:focus:ring-stone-500 ${
               alwaysOpenFullscreen
-                ? "bg-white dark:bg-stone-900"
-                : "bg-white dark:bg-stone-300"
+                ? "bg-stone-900 dark:bg-stone-100"
+                : "bg-stone-200 dark:bg-stone-700"
             }`}
-          />
-        </button>
-      </div>
-
-      {/* Haptic feedback */}
-      <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-800/50 px-3.5 py-3 mb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-stone-100 dark:bg-stone-700/70 text-stone-700 dark:text-stone-200 flex items-center justify-center shrink-0">
-            <VibrationOutlined className="!text-[17px]" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-              Haptic feedback
-            </div>
-            <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-              Tactile taps on supported mobile browsers
-            </div>
-          </div>
+          >
+            <span
+              style={{
+                transform: alwaysOpenFullscreen
+                  ? "translateX(20px)"
+                  : "translateX(0px)",
+              }}
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full shadow-sm transition-transform duration-200 ease-in-out ${
+                alwaysOpenFullscreen
+                  ? "bg-white dark:bg-stone-900"
+                  : "bg-white dark:bg-stone-300"
+              }`}
+            />
+          </button>
         </div>
-        <button
-          ref={attachHapticRef}
-          type="button"
-          role="switch"
-          aria-checked={hapticsEnabled}
-          aria-label="Enable haptic feedback"
-          onClick={() => {
-            const next = !hapticsEnabled;
-            setHapticsEnabled(next);
-            if (next) triggerHaptic("light");
-          }}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-stone-400/60 dark:focus:ring-stone-500 ${
-            hapticsEnabled
-              ? "bg-stone-900 dark:bg-stone-100"
-              : "bg-stone-200 dark:bg-stone-700"
-          }`}
-        >
-          <span
-            style={{
-              transform: hapticsEnabled
-                ? "translateX(20px)"
-                : "translateX(0px)",
+
+        {/* Haptic feedback */}
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-stone-100 dark:bg-stone-700/70 text-stone-700 dark:text-stone-200 flex items-center justify-center shrink-0">
+              <VibrationOutlined className="!text-[16px]" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                Haptic feedback
+              </div>
+              <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                Tactile taps on supported mobile browsers
+              </div>
+            </div>
+          </div>
+          <button
+            ref={attachHapticRef}
+            type="button"
+            role="switch"
+            aria-checked={hapticsEnabled}
+            aria-label="Enable haptic feedback"
+            onClick={() => {
+              const next = !hapticsEnabled;
+              setHapticsEnabled(next);
+              if (next) triggerHaptic("light");
             }}
-            className={`pointer-events-none inline-block h-5 w-5 rounded-full shadow-sm transition-transform duration-200 ease-in-out ${
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-stone-400/60 dark:focus:ring-stone-500 ${
               hapticsEnabled
-                ? "bg-white dark:bg-stone-900"
-                : "bg-white dark:bg-stone-300"
+                ? "bg-stone-900 dark:bg-stone-100"
+                : "bg-stone-200 dark:bg-stone-700"
             }`}
-          />
-        </button>
-      </div>
-
-      {/* Personal Gemini AI */}
-      <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-800/50 px-3.5 py-3 mb-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-[#dec8fa]/70 dark:bg-purple-950/60 text-purple-900 dark:text-purple-200 flex items-center justify-center shrink-0">
-            <AutoAwesome className="!text-[17px]" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-              Personal Gemini AI
-            </div>
-            <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-              {profile?.gemini
-                ? !profile.gemini.enabled
-                  ? "Paused"
-                  : profile.gemini.hasPersonalKey
-                  ? `Personal key (${profile.gemini.maskedKey})`
-                  : profile.gemini.hasServerFallback
-                  ? "Enabled (default key)"
-                  : "Add your API key for live tags"
-                : "Live tag suggestions"}
-            </div>
-          </div>
+          >
+            <span
+              style={{
+                transform: hapticsEnabled
+                  ? "translateX(20px)"
+                  : "translateX(0px)",
+              }}
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full shadow-sm transition-transform duration-200 ease-in-out ${
+                hapticsEnabled
+                  ? "bg-white dark:bg-stone-900"
+                  : "bg-white dark:bg-stone-300"
+              }`}
+            />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setGeminiDialogOpen(true)}
-          className="shrink-0 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors cursor-pointer"
-        >
-          Configure
-        </button>
+
+        {/* Personal Gemini AI */}
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-[#dec8fa]/70 dark:bg-purple-950/60 text-purple-900 dark:text-purple-200 flex items-center justify-center shrink-0">
+              <AutoAwesome className="!text-[16px]" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                Personal Gemini AI
+              </div>
+              <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                {profile?.gemini
+                  ? !profile.gemini.enabled
+                    ? "Paused"
+                    : profile.gemini.hasPersonalKey
+                    ? `Personal key (${profile.gemini.maskedKey})`
+                    : profile.gemini.hasServerFallback
+                    ? "Enabled (default key)"
+                    : "Add your API key for live tags"
+                  : "Live tag suggestions"}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setGeminiDialogOpen(true)}
+            className="shrink-0 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors cursor-pointer"
+          >
+            Configure
+          </button>
+        </div>
       </div>
 
       {guestCount > 0 && (
@@ -631,7 +670,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           type="button"
           onClick={handleDeleteAccount}
           disabled={busy}
-          className="w-full flex items-center justify-center gap-1.5 rounded-2xl py-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+          className="w-full flex items-center justify-center gap-1.5 rounded-2xl border border-red-200/80 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/30 py-2.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-100/80 dark:hover:bg-red-950/50 transition-colors cursor-pointer"
         >
           <DeleteOutline className="!text-[16px]" />
           <span>

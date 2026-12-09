@@ -172,6 +172,7 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
   const [configVersion, setConfigVersion] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
+  const lastAttemptedSignatureRef = useRef<string | null>(null);
 
   const pendingCount = useMemo(
     () => tasks.filter((t) => !t.completed).length,
@@ -233,6 +234,8 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
       if (!force && cachedSignature === taskSignature) {
         return;
       }
+
+      lastAttemptedSignatureRef.current = taskSignature;
 
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -305,25 +308,51 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
     [tasks, taskSignature, cachedSignature, isSignedIn, summaryCacheKey]
   );
 
-  // Only auto-generate when there is no cached/existing summary yet
+  // Auto-generate on initial load or when tasks change (debounced)
   useEffect(() => {
     if (tasks.length === 0) {
       abortRef.current?.abort();
       return;
     }
 
-    if (aiSummary || readCachedSummary(summaryCacheKey)) {
+    if (disabled || needsApiKey) {
       return;
     }
 
+    const cached = readCachedSummary(summaryCacheKey);
+    if (cached && cached.signature === taskSignature) {
+      return;
+    }
+
+    if (cachedSignature === taskSignature) {
+      return;
+    }
+
+    // Avoid auto-retrying the exact same task snapshot if a request already failed
+    if (error && lastAttemptedSignatureRef.current === taskSignature) {
+      return;
+    }
+
+    const delayMs = aiSummary ? 1200 : 800;
     const timer = setTimeout(() => {
       void fetchSummary(false);
-    }, 800);
+    }, delayMs);
 
     return () => {
       clearTimeout(timer);
     };
-  }, [tasks.length, aiSummary, summaryCacheKey, configVersion, fetchSummary]);
+  }, [
+    tasks.length,
+    aiSummary,
+    cachedSignature,
+    taskSignature,
+    summaryCacheKey,
+    configVersion,
+    disabled,
+    needsApiKey,
+    error,
+    fetchSummary,
+  ]);
 
   useEffect(() => {
     return () => {

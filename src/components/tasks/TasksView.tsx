@@ -2988,7 +2988,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
 
         {/* Content & Metadata */}
         <div className="min-w-0 flex flex-col">
-          <div className="leading-snug">
+          <div className="leading-snug font-content">
             <ScribbleText
               struck={task.completed}
               onClick={onToggle}

@@ -16,8 +16,26 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
-          "'Google Sans'",
           "'Plus Jakarta Sans'",
+          "system-ui",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Segoe UI",
+          "Roboto",
+          "sans-serif",
+        ],
+        display: [
+          "'Bricolage Grotesque'",
+          "'Plus Jakarta Sans'",
+          "system-ui",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Segoe UI",
+          "Roboto",
+          "sans-serif",
+        ],
+        content: [
+          "'Inter'",
           "system-ui",
           "-apple-system",
           "BlinkMacSystemFont",

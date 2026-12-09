@@ -127,8 +127,8 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
 
   return (
     <nav className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-5 pb-4 sm:py-6 flex items-center justify-between gap-3 sm:gap-2">
-      <span className="inline-flex items-center h-9 text-xl sm:text-2xl font-bold leading-none tracking-tight text-stone-900 dark:text-stone-100 select-none shrink-0">
-        mori
+      <span className="inline-flex items-center h-9 text-xl sm:text-2xl font-display font-bold leading-none tracking-tight text-stone-900 dark:text-stone-100 select-none shrink-0">
+        mori.
       </span>
 
       {/* Notes & Tasks Switch (floating bottom dock on mobile, inline on sm+) */}
@@ -217,14 +217,20 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
                 (session.user.name || session.user.email || "M")[0].toUpperCase()
               )}
             </button>
+          ) : sessionPending ? (
+            <div
+              aria-hidden="true"
+              className="w-9 h-9 rounded-full border border-stone-200 dark:border-stone-700 bg-stone-200/70 dark:bg-stone-800/70 animate-pulse"
+            />
           ) : (
             <button
               type="button"
               onClick={() => setAuthOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 dark:border-stone-700 bg-white/80 dark:bg-stone-900/80 hover:bg-stone-100 dark:hover:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 transition-colors cursor-pointer"
+              aria-label="Sign in"
+              title="Sign in"
+              className="w-9 h-9 rounded-full border border-stone-200 dark:border-stone-700 bg-white/80 dark:bg-stone-900/80 hover:bg-stone-100 dark:hover:bg-stone-800 hover:ring-2 hover:ring-stone-300 dark:hover:ring-stone-600 flex items-center justify-center text-stone-700 dark:text-stone-200 transition-all cursor-pointer"
             >
-              <PersonOutline className="!text-[16px]" />
-              <span>Sign in</span>
+              <PersonOutline className="!text-[18px]" />
             </button>
           ))}
       </div>

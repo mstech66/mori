@@ -9,12 +9,14 @@ import React, {
 } from "react";
 import {
   Add,
+  AutoFixHighOutlined,
   Check,
   CheckBoxOutlined,
   Close,
   Code,
   ContentCopyOutlined,
   DeleteOutline,
+  FormatListNumbered,
   MoreHoriz,
   MoreVert,
   TableChartOutlined,
@@ -22,9 +24,11 @@ import {
 import {
   copyTableToClipboard,
   createBlockId,
+  detectCodeSnippetFromPaste,
   NoteBlock,
   parseInlineSegments,
   parseTableFromClipboard,
+  prettifyCodeSnippet,
   TableData,
 } from "@/lib/noteContent";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
@@ -136,6 +140,49 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
 
     const activeBlockIdRef = useRef<string | null>(blocks[0]?.id ?? null);
     const [copiedBlockId, setCopiedBlockId] = useState<string | null>(null);
+    const [prettifiedBlockId, setPrettifiedBlockId] = useState<string | null>(
+      null
+    );
+    const [showLineNumbers, setShowLineNumbers] = useState<boolean>(() => {
+      if (typeof window === "undefined") return false;
+      try {
+        return localStorage.getItem("mori-code-line-numbers") === "true";
+      } catch {
+        return false;
+      }
+    });
+
+    const toggleLineNumbers = () => {
+      setShowLineNumbers((prev) => {
+        const next = !prev;
+        try {
+          localStorage.setItem("mori-code-line-numbers", String(next));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
+    };
+
+    const handlePrettifyCode = (blockIndex: number) => {
+      const target = blocks[blockIndex];
+      if (!target || target.type !== "code") return;
+      const result = prettifyCodeSnippet(target.code, target.language);
+      if (!result.changed && result.language === target.language) return;
+
+      pushUndoSnapshot(blocks);
+      onChange(
+        blocks.map((b, idx) =>
+          idx === blockIndex && b.type === "code"
+            ? { ...b, code: result.code, language: result.language }
+            : b
+        )
+      );
+      setPrettifiedBlockId(target.id);
+      setTimeout(() => {
+        setPrettifiedBlockId((prev) => (prev === target.id ? null : prev));
+      }, 1500);
+    };
     const [activeTableCell, setActiveTableCell] = useState<{
       blockId: string;
       rowIndex: number;
@@ -866,17 +913,33 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       }
 
       const table = parseTableFromClipboard(e.clipboardData);
-      if (!table) return;
+      if (table) {
+        e.preventDefault();
+        e.stopPropagation();
+        const textarea = e.currentTarget;
+        insertTableBlockInText(
+          blockIndex,
+          textarea.selectionStart,
+          textarea.selectionEnd,
+          table
+        );
+        return;
+      }
 
-      e.preventDefault();
-      e.stopPropagation();
-      const textarea = e.currentTarget;
-      insertTableBlockInText(
-        blockIndex,
-        textarea.selectionStart,
-        textarea.selectionEnd,
-        table
-      );
+      const plain = e.clipboardData?.getData("text/plain") ?? "";
+      const detectedCode = detectCodeSnippetFromPaste(plain);
+      if (detectedCode) {
+        e.preventDefault();
+        e.stopPropagation();
+        const textarea = e.currentTarget;
+        insertCodeBlockInText(
+          blockIndex,
+          textarea.selectionStart,
+          textarea.selectionEnd,
+          detectedCode.code,
+          detectedCode.language
+        );
+      }
     };
 
     const updateTableCell = (
@@ -1209,7 +1272,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         onInputCapture={() => {
           justDidStructuralEditRef.current = false;
         }}
-        className="w-full min-h-[140px] space-y-2 pr-0.5"
+        className="w-full min-h-[140px] space-y-2 pr-0.5 font-content"
       >
         {blocks.map((block, index) => {
           if (block.type === "code") {
@@ -1232,25 +1295,91 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       : "border-stone-900/[0.08] bg-stone-900/[0.035] dark:border-white/[0.08] dark:bg-white/[0.03]"
                   }`}
                 >
-                  {block.language ? (
+                  <div
+                    className={`flex items-center gap-1.5 text-[11.5px] font-medium ${
+                      isDark
+                        ? "text-white/75 dark:text-stone-300"
+                        : "text-stone-600 dark:text-stone-300"
+                    }`}
+                  >
+                    <Code className="!text-[14px] opacity-70" />
+                    <span>{block.language || "Code"}</span>
                     <span
-                      className={`text-[10.5px] font-mono font-medium tracking-wide ${
+                      className={`text-[11px] font-normal tabular-nums ${
                         isDark
-                          ? "text-white/65 dark:text-stone-400"
-                          : "text-stone-500 dark:text-stone-400"
+                          ? "text-white/45 dark:text-stone-500"
+                          : "text-stone-400 dark:text-stone-500"
                       }`}
                     >
-                      {block.language}
+                      · {block.code ? block.code.split(/\r?\n/).length : 0}{" "}
+                      {(block.code ? block.code.split(/\r?\n/).length : 0) === 1
+                        ? "line"
+                        : "lines"}
+                      , {block.code.length}{" "}
+                      {block.code.length === 1 ? "char" : "chars"}
                     </span>
-                  ) : (
-                    <span />
-                  )}
+                  </div>
 
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      onClick={() => handlePrettifyCode(index)}
+                      aria-label="Prettify code"
+                      title="Prettify code"
+                      className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
+                        prettifiedBlockId === block.id
+                          ? isDark
+                            ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
+                            : "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                          : isDark
+                          ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
+                          : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
+                      }`}
+                    >
+                      {prettifiedBlockId === block.id ? (
+                        <>
+                          <Check className="!text-[13px]" />
+                          <span className="hidden sm:inline">Formatted</span>
+                        </>
+                      ) : (
+                        <>
+                          <AutoFixHighOutlined className="!text-[13px]" />
+                          <span className="hidden sm:inline">Prettify</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={toggleLineNumbers}
+                      aria-pressed={showLineNumbers}
+                      aria-label={
+                        showLineNumbers
+                          ? "Hide line numbers"
+                          : "Show line numbers"
+                      }
+                      title={
+                        showLineNumbers
+                          ? "Hide line numbers"
+                          : "Show line numbers"
+                      }
+                      className={`w-7 h-7 flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
+                        showLineNumbers
+                          ? isDark
+                            ? "bg-white/20 text-white"
+                            : "bg-stone-900/10 text-stone-900 dark:bg-white/15 dark:text-white"
+                          : isDark
+                          ? "hover:bg-white/10 text-white/65 hover:text-white dark:text-stone-400 dark:hover:text-white"
+                          : "hover:bg-stone-900/[0.07] text-stone-500 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-400 dark:hover:text-white"
+                      }`}
+                    >
+                      <FormatListNumbered className="!text-[14px]" />
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handleCopyCode(block.id, block.code)}
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         isCopied
                           ? isDark
                             ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
@@ -1263,12 +1392,12 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       {isCopied ? (
                         <>
                           <Check className="!text-[13px]" />
-                          <span>Copied to clipboard</span>
+                          <span className="hidden sm:inline">Copied</span>
                         </>
                       ) : (
                         <>
                           <ContentCopyOutlined className="!text-[13px]" />
-                          <span>Copy to clipboard</span>
+                          <span className="hidden sm:inline">Copy</span>
                         </>
                       )}
                     </button>
@@ -1278,7 +1407,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       onClick={() => removeNonTextBlock(index)}
                       aria-label="Delete code snippet"
                       title="Delete code snippet"
-                      className={`w-7 h-7 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                      className={`w-7 h-7 flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         isDark
                           ? "hover:bg-red-500/20 text-white/60 hover:text-red-200"
                           : "hover:bg-red-500/10 text-stone-500 hover:text-red-700 dark:hover:bg-red-500/20 dark:text-stone-400 dark:hover:text-red-300"
@@ -1289,34 +1418,87 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                   </div>
                 </div>
 
-                <textarea
-                  ref={(el) => {
-                    textareaRefs.current[block.id] = el;
+                <div
+                  className="grid w-full min-h-[calc(2*1.6em+1.5rem)]"
+                  style={{
+                    gridTemplateColumns: showLineNumbers
+                      ? "auto minmax(0, 1fr)"
+                      : "minmax(0, 1fr)",
                   }}
-                  value={block.code}
-                  onFocus={() => {
-                    activeBlockIdRef.current = block.id;
-                  }}
-                  onChange={(e) => {
-                    const nextCode = e.target.value;
-                    onChange(
-                      blocks.map((b, idx) =>
-                        idx === index && b.type === "code"
-                          ? { ...b, code: nextCode }
-                          : b
-                      )
+                >
+                  {(() => {
+                    const codeLines = block.code.split("\n");
+                    const lastLineIdx = codeLines.length - 1;
+                    return (
+                      <>
+                        {codeLines.map((lineText, lineIdx) => (
+                          <React.Fragment key={lineIdx}>
+                            {showLineNumbers && (
+                              <div
+                                aria-hidden="true"
+                                style={{ gridColumn: 1, gridRow: lineIdx + 1 }}
+                                className={`px-2.5 text-right select-none tabular-nums text-[12.5px] sm:text-[13px] leading-[1.6] font-mono border-r ${
+                                  lineIdx === 0 ? "pt-3" : ""
+                                } ${lineIdx === lastLineIdx ? "pb-3" : ""} ${
+                                  isDark
+                                    ? "border-white/10 text-white/35 bg-white/[0.02] dark:border-white/[0.08] dark:text-stone-500"
+                                    : "border-stone-900/[0.07] text-stone-400 bg-stone-900/[0.02] dark:border-white/[0.08] dark:text-stone-500"
+                                }`}
+                              >
+                                {lineIdx + 1}
+                              </div>
+                            )}
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                gridColumn: showLineNumbers ? 2 : 1,
+                                gridRow: lineIdx + 1,
+                              }}
+                              className={`invisible pointer-events-none px-3.5 text-[12.5px] sm:text-[13px] leading-[1.6] font-mono whitespace-pre-wrap [overflow-wrap:anywhere] [tab-size:2] ${
+                                lineIdx === 0 ? "pt-3" : ""
+                              } ${lineIdx === lastLineIdx ? "pb-3" : ""}`}
+                            >
+                              {lineText || "\u200b"}
+                            </div>
+                          </React.Fragment>
+                        ))}
+
+                        <textarea
+                          ref={(el) => {
+                            textareaRefs.current[block.id] = el;
+                          }}
+                          style={{
+                            gridColumn: showLineNumbers ? 2 : 1,
+                            gridRow: `1 / span ${codeLines.length}`,
+                          }}
+                          value={block.code}
+                          onFocus={() => {
+                            activeBlockIdRef.current = block.id;
+                          }}
+                          onChange={(e) => {
+                            const nextCode = e.target.value;
+                            onChange(
+                              blocks.map((b, idx) =>
+                                idx === index && b.type === "code"
+                                  ? { ...b, code: nextCode }
+                                  : b
+                              )
+                            );
+                          }}
+                          onKeyDown={(e) => handleCodeKeyDown(e, index)}
+                          placeholder="Paste or type your code snippet..."
+                          rows={1}
+                          spellCheck={false}
+                          className={`w-full h-full min-w-0 px-3.5 py-3 m-0 resize-none bg-transparent outline-none border-0 text-[12.5px] sm:text-[13px] leading-[1.6] font-mono whitespace-pre-wrap [overflow-wrap:anywhere] overflow-hidden [tab-size:2] ${
+                            isDark
+                              ? "mori-scrollbar-dark text-white/95 placeholder:text-white/40 caret-white selection:bg-white/20 dark:text-stone-100 dark:placeholder:text-stone-500"
+                              : "mori-scrollbar text-stone-800 placeholder:text-stone-400 caret-stone-900 selection:bg-stone-900/15 dark:text-stone-100 dark:placeholder:text-stone-500 dark:caret-white dark:selection:bg-white/20"
+                          }`}
+                        />
+                      </>
                     );
-                  }}
-                  onKeyDown={(e) => handleCodeKeyDown(e, index)}
-                  placeholder="Paste or type your code snippet..."
-                  rows={lineCount}
-                  spellCheck={false}
-                  className={`w-full px-3.5 py-3 m-0 resize-none bg-transparent outline-none border-0 text-[12.5px] sm:text-[13px] leading-[1.6] font-mono whitespace-pre overflow-x-auto [tab-size:2] ${
-                    isDark
-                      ? "mori-scrollbar-dark text-white/95 placeholder:text-white/40 caret-white selection:bg-white/20 dark:text-stone-100 dark:placeholder:text-stone-500"
-                      : "mori-scrollbar text-stone-800 placeholder:text-stone-400 caret-stone-900 selection:bg-stone-900/15 dark:text-stone-100 dark:placeholder:text-stone-500 dark:caret-white dark:selection:bg-white/20"
-                  }`}
-                />
+                  })()}
+                </div>
               </div>
             );
           }
@@ -1474,7 +1656,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       onClick={() =>
                         handleCopyTable(block.id, block.headers, block.rows)
                       }
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         isCopied
                           ? isDark
                             ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
@@ -1507,7 +1689,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       onClick={() => removeNonTextBlock(index)}
                       aria-label="Delete table"
                       title="Delete table"
-                      className={`w-7 h-7 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                      className={`w-7 h-7 flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         isDark
                           ? "hover:bg-red-500/20 text-white/60 hover:text-red-200"
                           : "hover:bg-red-500/10 text-stone-500 hover:text-red-700 dark:hover:bg-red-500/20 dark:text-stone-400 dark:hover:text-red-300"

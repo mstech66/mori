@@ -538,3 +538,388 @@ export function parseTableFromClipboard(
 
   return null;
 }
+
+export interface DetectedCodeSnippet {
+  language: string;
+  code: string;
+}
+
+const FENCED_PASTE_REGEX = /^```([a-zA-Z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/;
+
+/**
+ * Conservatively detects whether pasted plain text is a code snippet (or fenced
+ * code block) so the editor can wrap it in a code block automatically.
+ * Avoids false positives on plain multi-line prose, lists, and URLs.
+ */
+export function detectCodeSnippetFromPaste(
+  rawText: string
+): DetectedCodeSnippet | null {
+  if (!rawText) return null;
+  const normalized = rawText.replace(/\r\n/g, "\n");
+  const trimmed = normalized.trim();
+  if (!trimmed || trimmed.length < 6) return null;
+
+  // 1. Explicit fenced code block: ```lang\n...\n```
+  const fencedMatch = trimmed.match(FENCED_PASTE_REGEX);
+  if (fencedMatch) {
+    return {
+      language: (fencedMatch[1] || "").trim(),
+      code: fencedMatch[2],
+    };
+  }
+
+  // Never treat a bare URL or email as code
+  if (/^(https?:\/\/\S+|[^\s@]+@[^\s@]+\.[^\s@]+)$/.test(trimmed)) {
+    return null;
+  }
+
+  const lines = normalized.replace(/^\n+|\n+$/g, "").split("\n");
+  const nonEmptyLines = lines.filter((l) => l.trim().length > 0);
+  if (nonEmptyLines.length === 0) return null;
+
+  // 2. Valid JSON object or array (multi-line or structured)
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    if (nonEmptyLines.length >= 2 || trimmed.includes(":")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (typeof parsed === "object" && parsed !== null) {
+          return { language: "json", code: trimmed };
+        }
+      } catch {
+        // Not valid JSON; continue to general heuristics
+      }
+    }
+  }
+
+  // 3. HTML / XML / JSX tag block (multi-line)
+  if (
+    nonEmptyLines.length >= 2 &&
+    /^<[a-zA-Z][\w:-]*(\s|>|\/)/.test(trimmed) &&
+    /<\/[a-zA-Z][\w:-]*>|\/>/.test(trimmed)
+  ) {
+    return { language: "html", code: trimmed };
+  }
+
+  // 4. SQL statements
+  if (
+    /^(SELECT\b[\s\S]+\bFROM\b|INSERT\s+INTO\b|UPDATE\b[\s\S]+\bSET\b|DELETE\s+FROM\b|CREATE\s+(TABLE|INDEX|VIEW)\b|ALTER\s+TABLE\b)/i.test(
+      trimmed
+    )
+  ) {
+    return { language: "sql", code: trimmed };
+  }
+
+  // 5. Single-line unmistakable code / CLI command
+  if (nonEmptyLines.length === 1) {
+    const line = nonEmptyLines[0].trim();
+    const isSingleLineCode =
+      /^(import\s+.+\s+from\s+['"]|export\s+(default\s+)?(const|let|function|class|type|interface)\b)/.test(
+        line
+      ) ||
+      /^(const|let|var)\s+[a-zA-Z_$][\w$]*\s*=\s*.+;$/.test(line) ||
+      /^(curl\s+-|docker\s+(run|build|compose|exec)\b|kubectl\s+|git\s+(commit|checkout|rebase|cherry-pick|reset)\b|npm\s+run\b|pnpm\s+)/.test(
+        line
+      );
+
+    if (isSingleLineCode) {
+      return { language: "", code: line };
+    }
+    return null;
+  }
+
+  // 6. Multi-line general code scoring
+  let score = 0;
+  let proseLineCount = 0;
+
+  const strongKeywordRegex =
+    /^\s*(import\s+|export\s+|const\s+|let\s+|var\s+|function\s+|async\s+function\b|class\s+|interface\s+|type\s+\w+\s*=|return\b|def\s+\w+\s*\(|fn\s+\w+\s*\(|pub\s+fn\b|func\s+\w+\s*\(|package\s+\w+|#include\s*<|#!\/)/;
+  const syntaxTokenRegex = /(=>|===|!==|::|->|\{\s*$|\}\s*[,;)]?\s*$|;\s*$)/;
+  const indentedRegex = /^(?: {2,}|\t)\S/;
+  const commentLineRegex = /^\s*(\/\/|\/\*|\*\/)/;
+  const shellLineRegex =
+    /^\s*(\$\s+)?(curl|npm|pnpm|yarn|npx|git|docker|kubectl|pip|python|node|cd|mkdir|rm|cp|mv|export)\s+/;
+
+  for (const line of nonEmptyLines) {
+    const t = line.trim();
+    if (strongKeywordRegex.test(line)) score += 2;
+    if (syntaxTokenRegex.test(line)) score += 1.5;
+    if (indentedRegex.test(line)) score += 0.75;
+    if (commentLineRegex.test(line)) score += 1;
+    if (shellLineRegex.test(line)) score += 1.5;
+
+    // Detect natural-language prose lines (multiple words, ends with sentence punctuation, no code operators)
+    const wordCount = t.split(/\s+/).length;
+    if (
+      wordCount >= 4 &&
+      /[.!?]$/.test(t) &&
+      !/[{}();=<>[\]`]/.test(t) &&
+      !strongKeywordRegex.test(line)
+    ) {
+      proseLineCount += 1;
+    }
+  }
+
+  // Guardrail: if majority of lines look like natural prose, don't wrap as code
+  if (proseLineCount > nonEmptyLines.length / 2) {
+    return null;
+  }
+
+  if (score >= 3) {
+    return {
+      language: "",
+      code: normalized.replace(/^\n+|\n+$/g, ""),
+    };
+  }
+
+  return null;
+}
+
+export interface PrettifiedCodeResult {
+  code: string;
+  language: string;
+  changed: boolean;
+}
+
+/**
+ * Formats JSON, SQL, HTML/XML, or brace-based code snippets cleanly with 2-space
+ * indentation using lightweight built-in formatters (no external parser needed).
+ */
+export function prettifyCodeSnippet(
+  rawCode: string,
+  language = ""
+): PrettifiedCodeResult {
+  const normalized = rawCode.replace(/\r\n/g, "\n").trim();
+  if (!normalized) {
+    return { code: rawCode, language, changed: false };
+  }
+
+  const lang = language.trim().toLowerCase();
+
+  // 1. JSON
+  if (
+    lang === "json" ||
+    ((normalized.startsWith("{") && normalized.endsWith("}")) ||
+      (normalized.startsWith("[") && normalized.endsWith("]")))
+  ) {
+    try {
+      const parsed = JSON.parse(normalized);
+      const formatted = JSON.stringify(parsed, null, 2);
+      return {
+        code: formatted,
+        language: language || "json",
+        changed: formatted !== rawCode,
+      };
+    } catch {
+      // Fall through if not valid JSON
+    }
+  }
+
+  // 2. SQL
+  if (
+    lang === "sql" ||
+    /^(SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|CREATE\s+(TABLE|INDEX|VIEW)|WITH)\b/i.test(
+      normalized
+    )
+  ) {
+    let sql = normalized.replace(/\s+/g, " ");
+    const majorClauses = [
+      "SELECT",
+      "FROM",
+      "WHERE",
+      "INNER JOIN",
+      "LEFT JOIN",
+      "RIGHT JOIN",
+      "FULL JOIN",
+      "JOIN",
+      "GROUP BY",
+      "ORDER BY",
+      "HAVING",
+      "LIMIT",
+      "OFFSET",
+      "VALUES",
+      "SET",
+      "UNION ALL",
+      "UNION",
+    ];
+    for (const clause of majorClauses) {
+      const re = new RegExp(`\\b${clause}\\b`, "gi");
+      sql = sql.replace(re, `\n${clause.toUpperCase()}`);
+    }
+    sql = sql.replace(/\b(AND|OR)\b/gi, (_, op: string) => `\n  ${op.toUpperCase()}`);
+    const formatted = sql
+      .split("\n")
+      .map((l) => l.trimEnd())
+      .filter((l, idx) => idx > 0 || l.length > 0)
+      .join("\n")
+      .trim();
+    return {
+      code: formatted,
+      language: language || "sql",
+      changed: formatted !== rawCode,
+    };
+  }
+
+  // 3. HTML / XML
+  if (
+    lang === "html" ||
+    lang === "xml" ||
+    (/^<[a-zA-Z][\w:-]*(\s|>|\/)/.test(normalized) &&
+      /<\/[a-zA-Z][\w:-]*>|\/>/.test(normalized))
+  ) {
+    const tokens = normalized
+      .replace(/>\s*</g, ">\n<")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    let depth = 0;
+    const out: string[] = [];
+    for (const line of tokens) {
+      const isClosing = /^<\//.test(line);
+      const isSelfClosing =
+        /\/>$/.test(line) ||
+        /^<(meta|link|img|br|hr|input|source|track|wbr)\b/i.test(line) ||
+        /^<([a-zA-Z][\w:-]*)[^>]*>.*<\/\1>$/.test(line);
+      if (isClosing) {
+        depth = Math.max(0, depth - 1);
+      }
+      out.push(`${"  ".repeat(depth)}${line}`);
+      if (!isClosing && !isSelfClosing && /^<[a-zA-Z]/.test(line)) {
+        depth += 1;
+      }
+    }
+    const formatted = out.join("\n");
+    return {
+      code: formatted,
+      language: language || "html",
+      changed: formatted !== rawCode,
+    };
+  }
+
+  // 4. Brace-based code (JS/TS/CSS/Go/Rust/Java/etc.)
+  const hasBraces = normalized.includes("{") && normalized.includes("}");
+  if (hasBraces) {
+    // Expand compressed single-line blocks if needed, then re-indent by brace depth
+    let expanded = "";
+    let inSingle = false;
+    let inDouble = false;
+    let inTemplate = false;
+    let inLineComment = false;
+    let escaped = false;
+
+    for (let i = 0; i < normalized.length; i++) {
+      const ch = normalized[i];
+      const next = normalized[i + 1] ?? "";
+
+      if (ch === "\n") {
+        inLineComment = false;
+        escaped = false;
+        expanded += ch;
+        continue;
+      }
+
+      if (inLineComment) {
+        expanded += ch;
+        continue;
+      }
+
+      if (escaped) {
+        expanded += ch;
+        escaped = false;
+        continue;
+      }
+
+      if ((inSingle || inDouble || inTemplate) && ch === "\\") {
+        expanded += ch;
+        escaped = true;
+        continue;
+      }
+
+      if (!inDouble && !inTemplate && ch === "'") {
+        inSingle = !inSingle;
+        expanded += ch;
+        continue;
+      }
+      if (!inSingle && !inTemplate && ch === '"') {
+        inDouble = !inDouble;
+        expanded += ch;
+        continue;
+      }
+      if (!inSingle && !inDouble && ch === "`") {
+        inTemplate = !inTemplate;
+        expanded += ch;
+        continue;
+      }
+
+      if (!inSingle && !inDouble && !inTemplate) {
+        if (ch === "/" && next === "/") {
+          inLineComment = true;
+          expanded += ch;
+          continue;
+        }
+        if (ch === "{") {
+          expanded += " {\n";
+          continue;
+        }
+        if (ch === "}") {
+          expanded += "\n}\n";
+          continue;
+        }
+        if (ch === ";" && next !== "\n") {
+          expanded += ";\n";
+          continue;
+        }
+      }
+
+      expanded += ch;
+    }
+
+    let depth = 0;
+    const formattedLines: string[] = [];
+    for (const rawLine of expanded.split("\n")) {
+      const trimmedLine = rawLine.replace(/\t/g, "  ").trim();
+      if (!trimmedLine) {
+        if (
+          formattedLines.length > 0 &&
+          formattedLines[formattedLines.length - 1] !== ""
+        ) {
+          formattedLines.push("");
+        }
+        continue;
+      }
+
+      if (trimmedLine.startsWith("}")) {
+        depth = Math.max(0, depth - 1);
+      }
+
+      const normalizedSpaces = trimmedLine.replace(/\s+\{$/, " {");
+      formattedLines.push(`${"  ".repeat(depth)}${normalizedSpaces}`);
+
+      if (normalizedSpaces.endsWith("{") && !normalizedSpaces.startsWith("//")) {
+        depth += 1;
+      }
+    }
+
+    const formatted = formattedLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    return {
+      code: formatted,
+      language,
+      changed: formatted !== rawCode,
+    };
+  }
+
+  // 5. General fallback: normalize tabs & trailing whitespace
+  const formatted = normalized
+    .split("\n")
+    .map((line) => line.replace(/\t/g, "  ").trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n");
+
+  return {
+    code: formatted,
+    language,
+    changed: formatted !== rawCode,
+  };
+}

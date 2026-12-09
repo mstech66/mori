@@ -14,15 +14,15 @@ const CuteHomeIcon: React.FC<{ className?: string }> = ({ className = "" }) => (
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    strokeWidth={1.85}
+    strokeWidth={1.75}
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
     className={`w-[1em] h-[1em] ${className}`}
   >
-    <path d="M4.5 10.6L10.9 5.2a1.75 1.75 0 0 1 2.2 0l6.4 5.4" />
-    <path d="M6.5 9.6v8.1a1.8 1.8 0 0 0 1.8 1.8h7.4a1.8 1.8 0 0 0 1.8-1.8V9.6" />
-    <path d="M10 19.5v-4.2a1.8 1.8 0 0 1 1.8-1.8h.4a1.8 1.8 0 0 1 1.8 1.8v4.2" />
+    <path d="M3 10.5L10.8 4.2a1.9 1.9 0 0 1 2.4 0L21 10.5" />
+    <path d="M5 9.2v8.6A2.2 2.2 0 0 0 7.2 20h9.6a2.2 2.2 0 0 0 2.2-2.2V9.2" />
+    <path d="M9.75 20v-4.5a2.25 2.25 0 0 1 4.5 0V20" />
   </svg>
 );
 
