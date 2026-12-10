@@ -26,11 +26,29 @@ import {
   createBlockId,
   detectCodeSnippetFromPaste,
   NoteBlock,
-  parseInlineSegments,
   parseTableFromClipboard,
   prettifyCodeSnippet,
   TableData,
 } from "@/lib/noteContent";
+import {
+  editableDomToNoteText,
+  FontColorKey,
+  FontSizeKey,
+  HeadingStyle,
+  HighlightColorKey,
+} from "@/lib/richText";
+import {
+  ActiveFormatState,
+  applyFontColorToSelection,
+  applyFontSizeToSelection,
+  applyHeadingToSelection,
+  applyHighlightToSelection,
+  getCaretOffsetInEditable,
+  getSelectedTextInEditable,
+  readActiveFormattingState,
+  RichTextBlock,
+  setCaretAtEndOfEditable,
+} from "./RichTextBlock";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 import { TaskCheckbox } from "@/components/tasks/TaskCheckbox";
 import { ScribbleOverlay } from "@/components/tasks/ScribbleStrike";
@@ -40,6 +58,14 @@ export interface NoteBlockEditorHandle {
   focusFirst: () => void;
   insertCodeAtActive: () => void;
   insertChecklistAtActive: () => void;
+  insertTableAtActive: () => void;
+  applyHeading: (style: HeadingStyle) => void;
+  toggleBold: () => void;
+  toggleItalic: () => void;
+  applyHighlight: (color: HighlightColorKey, savedRange?: Range | null) => void;
+  applyFontColor: (color: FontColorKey, savedRange?: Range | null) => void;
+  applyFontSize: (size: FontSizeKey, savedRange?: Range | null) => void;
+  captureSelection: () => Range | null;
 }
 
 interface NoteBlockEditorProps {
@@ -47,11 +73,13 @@ interface NoteBlockEditorProps {
   onChange: (blocks: NoteBlock[]) => void;
   isDark: boolean;
   placeholder: string;
+  onFormatStateChange?: (state: ActiveFormatState) => void;
 }
 
 const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
-  ({ blocks, onChange, isDark, placeholder }, ref) => {
+  ({ blocks, onChange, isDark, placeholder, onFormatStateChange }, ref) => {
     const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+    const richEditorRefs = useRef<Record<string, HTMLDivElement | null>>({});
     const tableCellRefs = useRef<Record<string, HTMLInputElement | null>>({});
     const checklistItemRefs = useRef<Record<string, HTMLInputElement | null>>({});
     const blocksRef = useRef(blocks);
@@ -260,11 +288,29 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
 
     const focusBlock = (blockId: string, cursorPos?: number) => {
       requestAnimationFrame(() => {
-        const el = textareaRefs.current[blockId];
-        if (!el) return;
-        el.focus();
-        const pos = cursorPos !== undefined ? cursorPos : el.value.length;
-        el.setSelectionRange(pos, pos);
+        const textarea = textareaRefs.current[blockId];
+        if (textarea) {
+          textarea.focus();
+          const pos = cursorPos !== undefined ? cursorPos : textarea.value.length;
+          textarea.setSelectionRange(pos, pos);
+          return;
+        }
+        const richEl = richEditorRefs.current[blockId];
+        if (richEl) {
+          if (cursorPos === 0) {
+            richEl.focus();
+            const sel = window.getSelection();
+            if (sel) {
+              const r = document.createRange();
+              r.selectNodeContents(richEl);
+              r.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(r);
+            }
+          } else {
+            setCaretAtEndOfEditable(richEl);
+          }
+        }
       });
     };
 
@@ -405,10 +451,11 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         return;
       }
 
-      const el = textareaRefs.current[block.id];
-      const start = el?.selectionStart ?? block.text.length;
-      const end = el?.selectionEnd ?? block.text.length;
-      const selected = block.text.slice(start, end);
+      const richEl = richEditorRefs.current[block.id];
+      const caret = richEl ? getCaretOffsetInEditable(richEl) : block.text.length;
+      const selected = richEl ? getSelectedTextInEditable(richEl) : "";
+      const start = selected ? Math.max(0, caret - selected.length) : caret;
+      const end = caret;
 
       if (selected && !selected.includes("\n")) {
         const nextText =
@@ -419,13 +466,6 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           idx === blockIndex ? { ...b, text: nextText } : b
         );
         onChange(nextBlocks);
-        requestAnimationFrame(() => {
-          const input = textareaRefs.current[block.id];
-          if (input) {
-            input.focus();
-            input.setSelectionRange(start + 1, start + 1 + selected.length);
-          }
-        });
         return;
       }
 
@@ -497,14 +537,46 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         return;
       }
 
-      const el = textareaRefs.current[block.id];
-      const caret = el?.selectionStart ?? block.text.length;
+      const richEl = richEditorRefs.current[block.id];
+      const caret = richEl ? getCaretOffsetInEditable(richEl) : block.text.length;
       const lineStart = block.text.lastIndexOf("\n", caret - 1) + 1;
       const lineEndRaw = block.text.indexOf("\n", caret);
       const lineEnd = lineEndRaw === -1 ? block.text.length : lineEndRaw;
       const currentLine = block.text.slice(lineStart, lineEnd);
 
       insertChecklistInText(blockIndex, lineStart, lineEnd, currentLine);
+    };
+
+    const triggerTableInsertForBlock = (blockIndex: number) => {
+      const defaultTable: TableData = {
+        headers: ["Column 1", "Column 2"],
+        rows: [["", ""]],
+      };
+      const block = blocks[blockIndex];
+      if (!block || block.type !== "text") {
+        pushUndoSnapshot(blocks);
+        const newTableBlock: NoteBlock = {
+          id: createBlockId(),
+          type: "table",
+          headers: defaultTable.headers,
+          rows: defaultTable.rows,
+        };
+        const insertAt = block ? blockIndex + 1 : blocks.length;
+        onChange([
+          ...blocks.slice(0, insertAt),
+          newTableBlock,
+          ...blocks.slice(insertAt),
+        ]);
+        activeBlockIdRef.current = newTableBlock.id;
+        focusTableCell(newTableBlock.id, -1, 0);
+        return;
+      }
+
+      const richEl = richEditorRefs.current[block.id];
+      const caret = richEl
+        ? getCaretOffsetInEditable(richEl)
+        : block.text.length;
+      insertTableBlockInText(blockIndex, caret, caret, defaultTable, true);
     };
 
     useImperativeHandle(ref, () => ({
@@ -528,6 +600,64 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           : blocks.length - 1;
         triggerChecklistInsertForBlock(idx >= 0 ? idx : 0);
       },
+      insertTableAtActive: () => {
+        const activeId = activeBlockIdRef.current;
+        const idx = activeId
+          ? blocks.findIndex((b) => b.id === activeId)
+          : blocks.length - 1;
+        triggerTableInsertForBlock(idx >= 0 ? idx : 0);
+      },
+      applyHeading: (style: HeadingStyle) => {
+        const active = getActiveRichEditor();
+        if (!active) return;
+        pushUndoSnapshot(blocksRef.current);
+        applyHeadingToSelection(active.el, style, () =>
+          syncRichBlock(active.blockIndex, active.el)
+        );
+      },
+      toggleBold: () => {
+        const active = getActiveRichEditor();
+        if (!active) return;
+        pushUndoSnapshot(blocksRef.current);
+        active.el.focus();
+        document.execCommand("bold");
+        justDidStructuralEditRef.current = true;
+        syncRichBlock(active.blockIndex, active.el);
+      },
+      toggleItalic: () => {
+        const active = getActiveRichEditor();
+        if (!active) return;
+        pushUndoSnapshot(blocksRef.current);
+        active.el.focus();
+        document.execCommand("italic");
+        justDidStructuralEditRef.current = true;
+        syncRichBlock(active.blockIndex, active.el);
+      },
+      applyHighlight: (color: HighlightColorKey, savedRange = null) => {
+        const active = getActiveRichEditor();
+        if (!active) return;
+        pushUndoSnapshot(blocksRef.current);
+        applyHighlightToSelection(active.el, color, isDark, savedRange, () =>
+          syncRichBlock(active.blockIndex, active.el)
+        );
+      },
+      applyFontColor: (color: FontColorKey, savedRange = null) => {
+        const active = getActiveRichEditor();
+        if (!active) return;
+        pushUndoSnapshot(blocksRef.current);
+        applyFontColorToSelection(active.el, color, isDark, savedRange, () =>
+          syncRichBlock(active.blockIndex, active.el)
+        );
+      },
+      applyFontSize: (size: FontSizeKey, savedRange = null) => {
+        const active = getActiveRichEditor();
+        if (!active) return;
+        pushUndoSnapshot(blocksRef.current);
+        applyFontSizeToSelection(active.el, size, savedRange, () =>
+          syncRichBlock(active.blockIndex, active.el)
+        );
+      },
+      captureSelection: () => captureRichSelection(),
     }));
 
     const updateTextBlock = (
@@ -557,8 +687,8 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       if (slashMatch) {
         const query = slashMatch[2] ?? "";
         const slashIndex = caret - slashMatch[1].length;
-        const textarea = textareaRefs.current[block.id];
-        const rect = textarea?.getBoundingClientRect();
+        const richEl = richEditorRefs.current[block.id];
+        const rect = richEl?.getBoundingClientRect();
         const lineIndex = value.slice(0, slashIndex).split("\n").length - 1;
         const lineHeight = 24;
         const menuWidth = 248;
@@ -652,14 +782,16 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
     };
 
     const handleTextKeyDown = (
-      e: React.KeyboardEvent<HTMLTextAreaElement>,
+      e: React.KeyboardEvent<HTMLDivElement>,
       blockIndex: number
     ) => {
       const block = blocks[blockIndex];
       if (!block || block.type !== "text") return;
-      const textarea = e.currentTarget;
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd;
+      const richEl = e.currentTarget;
+      const caret = getCaretOffsetInEditable(richEl);
+      const selected = getSelectedTextInEditable(richEl);
+      const start = selected ? Math.max(0, caret - selected.length) : caret;
+      const end = caret;
 
       // Slash command menu keyboard navigation
       if (slashMenu && slashMenu.blockId === block.id) {
@@ -730,15 +862,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       // Tab indentation in text block
       if (e.key === "Tab") {
         e.preventDefault();
-        const nextText =
-          block.text.slice(0, start) + "  " + block.text.slice(end);
-        const nextBlocks = blocks.map((b, idx) =>
-          idx === blockIndex ? { ...b, text: nextText } : b
-        );
-        onChange(nextBlocks);
-        requestAnimationFrame(() => {
-          textarea.setSelectionRange(start + 2, start + 2);
-        });
+        document.execCommand("insertText", false, "  ");
         return;
       }
 
@@ -900,7 +1024,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
     };
 
     const handleTextPaste = (
-      e: React.ClipboardEvent<HTMLTextAreaElement>,
+      e: React.ClipboardEvent<HTMLDivElement>,
       blockIndex: number
     ) => {
       const items = e.clipboardData?.items;
@@ -912,17 +1036,17 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         }
       }
 
+      const richEl = e.currentTarget;
+      const caret = getCaretOffsetInEditable(richEl);
+      const selected = getSelectedTextInEditable(richEl);
+      const start = selected ? Math.max(0, caret - selected.length) : caret;
+      const end = caret;
+
       const table = parseTableFromClipboard(e.clipboardData);
       if (table) {
         e.preventDefault();
         e.stopPropagation();
-        const textarea = e.currentTarget;
-        insertTableBlockInText(
-          blockIndex,
-          textarea.selectionStart,
-          textarea.selectionEnd,
-          table
-        );
+        insertTableBlockInText(blockIndex, start, end, table);
         return;
       }
 
@@ -931,14 +1055,21 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       if (detectedCode) {
         e.preventDefault();
         e.stopPropagation();
-        const textarea = e.currentTarget;
         insertCodeBlockInText(
           blockIndex,
-          textarea.selectionStart,
-          textarea.selectionEnd,
+          start,
+          end,
           detectedCode.code,
           detectedCode.language
         );
+        return;
+      }
+
+      // Insert clean plain text so external web HTML styles aren't pasted
+      if (plain) {
+        e.preventDefault();
+        e.stopPropagation();
+        document.execCommand("insertText", false, plain);
       }
     };
 
@@ -1265,6 +1396,40 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       }
     };
 
+    const getActiveRichEditor = (): {
+      blockIndex: number;
+      blockId: string;
+      el: HTMLDivElement;
+    } | null => {
+      const activeId = activeBlockIdRef.current;
+      let idx = activeId ? blocks.findIndex((b) => b.id === activeId) : -1;
+      if (idx === -1 || blocks[idx]?.type !== "text") {
+        idx = blocks.findIndex((b) => b.type === "text");
+      }
+      if (idx === -1) return null;
+      const target = blocks[idx];
+      const el = richEditorRefs.current[target.id];
+      if (!el) return null;
+      return { blockIndex: idx, blockId: target.id, el };
+    };
+
+    const syncRichBlock = (blockIndex: number, el: HTMLDivElement) => {
+      const nextText = editableDomToNoteText(el);
+      const caret = getCaretOffsetInEditable(el);
+      updateTextBlock(blockIndex, nextText, caret);
+      onFormatStateChange?.(readActiveFormattingState(el));
+    };
+
+    const captureRichSelection = (): Range | null => {
+      const active = getActiveRichEditor();
+      if (!active) return null;
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) return null;
+      const r = sel.getRangeAt(0);
+      if (!active.el.contains(r.commonAncestorContainer)) return null;
+      return r.cloneRange();
+    };
+
     const lastBlock = blocks[blocks.length - 1];
 
     return (
@@ -1289,23 +1454,57 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                 }`}
               >
                 <div
-                  className={`flex items-center justify-between px-3 py-1.5 border-b select-none ${
+                  className={`flex items-center justify-between gap-2 px-3 py-1.5 border-b select-none ${
                     isDark
                       ? "border-white/10 bg-white/[0.04] dark:border-white/[0.08] dark:bg-white/[0.03]"
                       : "border-stone-900/[0.08] bg-stone-900/[0.035] dark:border-white/[0.08] dark:bg-white/[0.03]"
                   }`}
                 >
                   <div
-                    className={`flex items-center gap-1.5 text-[11.5px] font-medium ${
+                    className={`flex items-center gap-1.5 min-w-0 flex-1 text-[11.5px] font-medium ${
                       isDark
                         ? "text-white/75 dark:text-stone-300"
                         : "text-stone-600 dark:text-stone-300"
                     }`}
                   >
-                    <Code className="!text-[14px] opacity-70" />
-                    <span>{block.language || "Code"}</span>
+                    <Code className="!text-[14px] opacity-70 shrink-0" />
+                    {block.language && (
+                      <span className="shrink-0 uppercase text-[10px] font-mono opacity-60">
+                        {block.language}
+                      </span>
+                    )}
+                    <div className="relative inline-grid items-center max-w-[130px] sm:max-w-[220px] min-w-[36px]">
+                      <span
+                        aria-hidden="true"
+                        className="col-start-1 row-start-1 invisible whitespace-pre text-[11.5px] font-medium px-0.5 truncate"
+                      >
+                        {(block.title ?? "") || (block.language ? "Add title..." : "Code")}
+                      </span>
+                      <input
+                        type="text"
+                        value={block.title ?? ""}
+                        onChange={(e) => {
+                          const nextTitle = e.target.value;
+                          onChange(
+                            blocks.map((b, idx) =>
+                              idx === index && b.type === "code"
+                                ? { ...b, title: nextTitle }
+                                : b
+                            )
+                          );
+                        }}
+                        placeholder={block.language ? "Add title..." : "Code"}
+                        aria-label="Code block title"
+                        maxLength={80}
+                        className={`col-start-1 row-start-1 w-full bg-transparent outline-none border-b border-transparent focus:border-current/30 px-0.5 text-[11.5px] font-medium transition-colors ${
+                          isDark
+                            ? "text-white/90 placeholder:text-white/55 dark:text-stone-200 dark:placeholder:text-stone-400"
+                            : "text-stone-700 placeholder:text-stone-500 dark:text-stone-200 dark:placeholder:text-stone-400"
+                        }`}
+                      />
+                    </div>
                     <span
-                      className={`text-[11px] font-normal tabular-nums ${
+                      className={`text-[11px] font-normal tabular-nums whitespace-nowrap shrink-0 ${
                         isDark
                           ? "text-white/45 dark:text-stone-500"
                           : "text-stone-400 dark:text-stone-500"
@@ -1320,13 +1519,13 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => handlePrettifyCode(index)}
                       aria-label="Prettify code"
                       title="Prettify code"
-                      className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
+                      className={`flex items-center justify-center gap-1 w-7 h-7 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         prettifiedBlockId === block.id
                           ? isDark
                             ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
@@ -1379,7 +1578,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                     <button
                       type="button"
                       onClick={() => handleCopyCode(block.id, block.code)}
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
+                      className={`flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         isCopied
                           ? isDark
                             ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
@@ -2037,100 +2236,33 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
 
           return (
             <div key={block.id} className="relative">
-              <div className="relative grid w-full">
-                <div
-                  aria-hidden="true"
-                  className={`col-start-1 row-start-1 z-20 pointer-events-none w-full text-base sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words p-0 m-0 ${
-                    isDark ? "text-white/95" : "text-stone-800"
-                  }`}
-                >
-                  {parseInlineSegments(block.text).map((segment, segIdx) => {
-                    if (segment.type === "link") {
-                      return (
-                        <a
-                          key={segIdx}
-                          href={segment.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className={`pointer-events-auto cursor-pointer underline underline-offset-2 decoration-1 transition-colors ${
-                            isDark
-                              ? "text-sky-200 hover:text-white"
-                              : "text-blue-700 hover:text-blue-900"
-                          }`}
-                        >
-                          {segment.value}
-                        </a>
-                      );
-                    }
-                    if (segment.type === "inline-code") {
-                      // Render delimiter backticks as transparent so they act as pill
-                      // padding while keeping 1:1 character metrics with the textarea.
-                      const raw = segment.raw ?? `\`${segment.value}\``;
-                      const delimLen = raw.startsWith("``") && raw.endsWith("``") ? 2 : 1;
-                      const openDelim = raw.slice(0, delimLen);
-                      const closeDelim = raw.slice(raw.length - delimLen);
-                      return (
-                        <span
-                          key={segIdx}
-                          className={`rounded-[4px] ${
-                            isDark
-                              ? "bg-white/25 ring-1 ring-white/25 text-white"
-                              : "bg-stone-900/[0.14] ring-1 ring-stone-900/15 text-stone-950"
-                          }`}
-                        >
-                          <span className="text-transparent">{openDelim}</span>
-                          {segment.value}
-                          <span className="text-transparent">{closeDelim}</span>
-                        </span>
-                      );
-                    }
-                    return (
-                      <React.Fragment key={segIdx}>
-                        {segment.value}
-                      </React.Fragment>
-                    );
-                  })}
-                  {block.text.endsWith("\n") || block.text.length === 0
-                    ? "\u200b"
-                    : ""}
-                </div>
-
-                <textarea
-                  ref={(el) => {
-                    textareaRefs.current[block.id] = el;
-                  }}
-                  id={index === 0 ? "note-content-input" : undefined}
-                  value={block.text}
-                  onFocus={() => {
-                    activeBlockIdRef.current = block.id;
-                  }}
-                  onChange={(e) =>
-                    updateTextBlock(
-                      index,
-                      e.target.value,
-                      e.target.selectionStart
-                    )
-                  }
-                  onKeyDown={(e) => handleTextKeyDown(e, index)}
-                  onPaste={(e) => handleTextPaste(e, index)}
-                  placeholder={
-                    showPlaceholder
-                      ? placeholder
-                      : "Continue writing, or type \\ for a code block..."
-                  }
-                  rows={
-                    blocks.length === 1
-                      ? 5
-                      : Math.max(1, block.text.split("\n").length)
-                  }
-                  className={`col-start-1 row-start-1 z-10 w-full h-full resize-none overflow-hidden bg-transparent outline-none border-0 p-0 m-0 text-base sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words text-transparent ${
-                    isDark
-                      ? "caret-white placeholder:text-white/40 selection:bg-white/25"
-                      : "caret-stone-900 placeholder:text-stone-500/60 selection:bg-stone-900/15"
-                  }`}
-                />
-              </div>
+              <RichTextBlock
+                id={index === 0 ? "note-content-input" : undefined}
+                text={block.text}
+                isDark={isDark}
+                placeholder={
+                  showPlaceholder
+                    ? placeholder
+                    : "Continue writing, or type / for commands..."
+                }
+                minHeightClass={blocks.length === 1 ? "min-h-[120px]" : "min-h-[24px]"}
+                editorRef={(el) => {
+                  richEditorRefs.current[block.id] = el;
+                }}
+                onFocus={() => {
+                  activeBlockIdRef.current = block.id;
+                }}
+                onTextChange={(nextText, caret) =>
+                  updateTextBlock(index, nextText, caret)
+                }
+                onKeyDown={(e) => handleTextKeyDown(e, index)}
+                onPaste={(e) => handleTextPaste(e, index)}
+                onSelectionChange={() => {
+                  const el = richEditorRefs.current[block.id];
+                  onFormatStateChange?.(readActiveFormattingState(el));
+                }}
+                onBeforeFormat={() => pushUndoSnapshot(blocksRef.current)}
+              />
             </div>
           );
         })}

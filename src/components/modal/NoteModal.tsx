@@ -9,22 +9,23 @@ import {
   Tooltip,
 } from "@mui/material";
 import {
-  StickyNote2Outlined,
-  DeleteOutline,
-  Check,
+  AddRounded,
+  CheckBoxOutlined,
+  CodeRounded,
+  DeleteOutlineRounded,
+  CheckRounded,
   CloudUploadOutlined,
   FolderOpenOutlined,
-  Close,
+  CloseRounded,
   LinkOutlined,
   ImageOutlined,
-  ExpandMore,
+  ExpandMoreRounded,
+  TableChartOutlined,
   ZoomIn,
   AddPhotoAlternateOutlined,
   CollectionsOutlined,
-  PushPin,
+  PushPinRounded,
   PushPinOutlined,
-  OpenInFull,
-  CloseFullscreen,
 } from "@mui/icons-material";
 import { modalActions } from "@/store/Modal";
 import { noteActions, MAX_IMAGES_PER_NOTE, getNoteImages } from "@/store/Note";
@@ -54,6 +55,18 @@ import {
 import NoteBlockEditor, {
   NoteBlockEditorHandle,
 } from "@/components/note/NoteBlockEditor";
+import {
+  ActiveFormatState,
+  DEFAULT_FORMAT_STATE,
+  RichStylePopover,
+} from "@/components/note/RichTextBlock";
+import {
+  FONT_COLORS,
+  FontColorKey,
+  getFontColorHex,
+  HIGHLIGHT_COLORS,
+  HighlightColorKey,
+} from "@/lib/richText";
 import { useMounted } from "@/lib/useMounted";
 
 // Unified pastel sticker palette inspired by Minded
@@ -139,6 +152,14 @@ const NoteModal: React.FC = () => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isColorExpanded, setIsColorExpanded] = useState(false);
   const [isExpanded, setIsExpanded] = useState(alwaysOpenFullscreen);
+  const [formatState, setFormatState] =
+    useState<ActiveFormatState>(DEFAULT_FORMAT_STATE);
+  const [openFormatMenu, setOpenFormatMenu] = useState<
+    "aa" | "highlight" | "color" | "insert" | null
+  >(null);
+  const savedRangeRef = useRef<Range | null>(null);
+  const formatBarRef = useRef<HTMLDivElement | null>(null);
+  const insertMenuRef = useRef<HTMLDivElement | null>(null);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [fullscreenIndex, setFullscreenIndex] = useState(0);
   const [imageWarning, setImageWarning] = useState<string>("");
@@ -224,13 +245,37 @@ const NoteModal: React.FC = () => {
     }
   }, [imageWarning]);
 
-  // Auto-reset delete confirmation after 3.5 seconds of inactivity
+  // Auto-reset delete confirmation after 3.5 seconds or when tapping outside the delete button
   useEffect(() => {
-    if (confirmDelete) {
-      const timer = setTimeout(() => setConfirmDelete(false), 3500);
-      return () => clearTimeout(timer);
-    }
+    if (!confirmDelete) return;
+    const timer = setTimeout(() => setConfirmDelete(false), 3500);
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest('[data-delete-note-btn="true"]')) return;
+      setConfirmDelete(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+    };
   }, [confirmDelete]);
+
+  useEffect(() => {
+    if (!openFormatMenu) return;
+    const handleOutside = (e: PointerEvent) => {
+      const target = e.target as Node;
+      const inFormat = formatBarRef.current?.contains(target) ?? false;
+      const inInsert = insertMenuRef.current?.contains(target) ?? false;
+      if (!inFormat && !inInsert) {
+        setOpenFormatMenu(null);
+      }
+    };
+    document.addEventListener("pointerdown", handleOutside, true);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutside, true);
+    };
+  }, [openFormatMenu]);
 
   const isUpdating = data.id !== undefined;
   const isDark = isDarkColor(color);
@@ -651,64 +696,466 @@ const NoteModal: React.FC = () => {
         )}
 
         {/* Top Bar Header with Frosted Glass Floating Pills */}
-        <div className="flex items-center justify-between px-4 sm:px-6 pt-4 sm:pt-5 pb-2 gap-2">
-          {/* Left Pill: Note / Photo Mode Switcher with Smooth Sliding Indicator */}
+        <div className="flex items-center justify-between px-3.5 sm:px-6 pt-4 sm:pt-5 pb-2.5 gap-1.5 sm:gap-2">
+          {/* Left Pills: Formatting Controls (Apple Notes / Notion style) */}
           <div
-            className={`relative flex items-center p-1 rounded-full backdrop-blur-md transition-colors border flex-shrink-0 select-none ${
-              isDark
-                ? "bg-white/15 border-white/15"
-                : "bg-black/[0.06] border-black/10"
-            }`}
+            ref={formatBarRef}
+            onMouseDown={(e) => e.preventDefault()}
+            className="flex items-center gap-1.5 sm:gap-2 relative"
           >
-            {/* Sliding Pill Indicator */}
-            <div
-              className={`absolute top-1 bottom-1 left-1 w-[66px] sm:w-20 rounded-full transition-transform duration-300 ease-out shadow-sm pointer-events-none ${
-                type === "photo" ? "translate-x-full" : "translate-x-0"
-              } ${isDark ? "bg-white" : "bg-stone-900"}`}
-            />
+            {/* Aa Style & Size Pill (includes B/I/Highlight/Color on mobile) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  if (openFormatMenu === "aa") {
+                    setOpenFormatMenu(null);
+                  } else {
+                    savedRangeRef.current =
+                      blockEditorRef.current?.captureSelection() ?? null;
+                    setOpenFormatMenu("aa");
+                  }
+                }}
+                aria-label="Text formatting and styles"
+                title="Format (Aa)"
+                className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+                  openFormatMenu === "aa" ||
+                  formatState.heading !== "body" ||
+                  formatState.fontSize !== "base"
+                    ? isDark
+                      ? "bg-white text-stone-900 border-white shadow-sm"
+                      : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                    : isDark
+                    ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
+                    : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                }`}
+              >
+                <span className="text-[13.5px] font-semibold tracking-tight leading-none">
+                  Aa
+                </span>
+              </button>
+
+              <div
+                className={`absolute left-0 top-full pt-1.5 z-50 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] origin-top-left ${
+                  openFormatMenu === "aa"
+                    ? "opacity-100 translate-y-0 scale-100 pointer-events-auto"
+                    : "opacity-0 -translate-y-1.5 scale-95 pointer-events-none"
+                }`}
+              >
+                <RichStylePopover
+                  isDark={isDark}
+                  formatState={formatState}
+                  onHeadingChange={(style) => {
+                    blockEditorRef.current?.applyHeading(style);
+                    setOpenFormatMenu(null);
+                  }}
+                  onFontSizeChange={(size) => {
+                    blockEditorRef.current?.applyFontSize(
+                      size,
+                      savedRangeRef.current
+                    );
+                    setOpenFormatMenu(null);
+                  }}
+                  onToggleBold={() => blockEditorRef.current?.toggleBold()}
+                  onToggleItalic={() => blockEditorRef.current?.toggleItalic()}
+                  onHighlightChange={(hl) => {
+                    blockEditorRef.current?.applyHighlight(
+                      hl,
+                      savedRangeRef.current
+                    );
+                    setOpenFormatMenu(null);
+                  }}
+                  onFontColorChange={(fc) => {
+                    blockEditorRef.current?.applyFontColor(
+                      fc,
+                      savedRangeRef.current
+                    );
+                    setOpenFormatMenu(null);
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Desktop inline formatting pills: Bold, Italic, Highlight, Font Color */}
+            <button
+              type="button"
+              onClick={() => blockEditorRef.current?.toggleBold()}
+              aria-label="Bold"
+              title="Bold (Ctrl+B)"
+              className={`hidden sm:flex h-[34px] w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all select-none cursor-pointer ${
+                formatState.bold
+                  ? isDark
+                    ? "bg-white text-stone-900 border-white shadow-sm"
+                    : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                  : isDark
+                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
+                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+              }`}
+            >
+              <span className="text-[14px] font-extrabold leading-none">B</span>
+            </button>
 
             <button
               type="button"
-              onClick={() => handleTypeSwitch("text")}
-              className={`relative z-10 w-[66px] sm:w-20 py-1.5 flex items-center justify-center gap-1 sm:gap-1.5 rounded-full text-xs font-semibold transition-colors duration-200 ${
-                type === "text"
+              onClick={() => blockEditorRef.current?.toggleItalic()}
+              aria-label="Italic"
+              title="Italic (Ctrl+I)"
+              className={`hidden sm:flex h-[34px] w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all select-none cursor-pointer ${
+                formatState.italic
                   ? isDark
-                    ? "text-stone-900"
-                    : "text-white"
+                    ? "bg-white text-stone-900 border-white shadow-sm"
+                    : "bg-stone-900 text-white border-stone-900 shadow-sm"
                   : isDark
-                  ? "text-white/70 hover:text-white"
-                  : "text-stone-700 hover:text-stone-900"
+                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
+                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
               }`}
             >
-              <StickyNote2Outlined className="!text-sm" />
-              <span>Note</span>
+              <span className="text-[15px] italic font-semibold leading-none">
+                I
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={() => handleTypeSwitch("photo")}
-              className={`relative z-10 w-[66px] sm:w-20 py-1.5 flex items-center justify-center gap-1 sm:gap-1.5 rounded-full text-xs font-semibold transition-colors duration-200 ${
-                type === "photo"
-                  ? isDark
-                    ? "text-stone-900"
-                    : "text-white"
-                  : isDark
-                  ? "text-white/70 hover:text-white"
-                  : "text-stone-700 hover:text-stone-900"
-              }`}
-            >
-              <ImageOutlined className="!text-sm" />
-              <span>Photo</span>
-            </button>
+
+            <div className="relative hidden sm:flex items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  if (openFormatMenu === "highlight") {
+                    setOpenFormatMenu(null);
+                  } else {
+                    savedRangeRef.current =
+                      blockEditorRef.current?.captureSelection() ?? null;
+                    setOpenFormatMenu("highlight");
+                  }
+                }}
+                aria-label="Highlight color"
+                title="Highlight"
+                className={`h-[34px] w-[34px] shrink-0 rounded-full backdrop-blur-md flex flex-col items-center justify-center border transition-all select-none cursor-pointer ${
+                  formatState.highlight !== "none" ||
+                  openFormatMenu === "highlight"
+                    ? isDark
+                      ? "bg-white/25 border-white/40 text-white"
+                      : "bg-black/[0.12] border-black/20 text-stone-900"
+                    : isDark
+                    ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
+                    : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.75}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="w-[15px] h-[15px]"
+                >
+                  <path d="M9 11l-6 6v3h9l3-3" />
+                  <path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+                </svg>
+                <span
+                  className="w-3.5 h-[2.5px] rounded-full mt-[1px]"
+                  style={{
+                    backgroundColor:
+                      formatState.highlight !== "none"
+                        ? HIGHLIGHT_COLORS[formatState.highlight]?.swatch
+                        : isDark
+                        ? "rgba(255,255,255,0.45)"
+                        : "rgba(0,0,0,0.28)",
+                  }}
+                />
+              </button>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`absolute left-0 top-full pt-1.5 z-50 w-44 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] origin-top-left ${
+                  openFormatMenu === "highlight"
+                    ? "opacity-100 translate-y-0 scale-100 pointer-events-auto"
+                    : "opacity-0 -translate-y-1.5 scale-95 pointer-events-none"
+                }`}
+              >
+                <div
+                  className={`p-2 rounded-[18px] backdrop-blur-2xl border shadow-[0_12px_32px_rgba(0,0,0,0.14)] grid grid-cols-4 gap-1.5 ${
+                    isDark
+                      ? "bg-stone-900/95 border-white/15 text-white"
+                      : "bg-white/95 border-black/10 text-stone-800"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      blockEditorRef.current?.applyHighlight(
+                        "none",
+                        savedRangeRef.current
+                      );
+                      setOpenFormatMenu(null);
+                    }}
+                    className={`h-7 rounded-lg border text-[10px] font-semibold cursor-pointer ${
+                      isDark
+                        ? "border-white/20 text-white/80 hover:bg-white/10"
+                        : "border-black/15 text-stone-700 hover:bg-black/5"
+                    }`}
+                  >
+                    None
+                  </button>
+                  {Object.entries(HIGHLIGHT_COLORS).map(([key, val]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        blockEditorRef.current?.applyHighlight(
+                          key as HighlightColorKey,
+                          savedRangeRef.current
+                        );
+                        setOpenFormatMenu(null);
+                      }}
+                      title={val.label}
+                      style={{ backgroundColor: val.swatch }}
+                      className={`h-7 rounded-lg border border-black/15 cursor-pointer transition-transform hover:scale-105 ${
+                        formatState.highlight === key
+                          ? isDark
+                            ? "ring-2 ring-white"
+                            : "ring-2 ring-stone-900"
+                          : ""
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="relative hidden sm:flex items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  if (openFormatMenu === "color") {
+                    setOpenFormatMenu(null);
+                  } else {
+                    savedRangeRef.current =
+                      blockEditorRef.current?.captureSelection() ?? null;
+                    setOpenFormatMenu("color");
+                  }
+                }}
+                aria-label="Font color"
+                title="Font color"
+                className={`h-[34px] w-[34px] shrink-0 rounded-full backdrop-blur-md flex flex-col items-center justify-center border transition-all select-none cursor-pointer ${
+                  formatState.fontColor !== "default" ||
+                  openFormatMenu === "color"
+                    ? isDark
+                      ? "bg-white/25 border-white/40 text-white"
+                      : "bg-black/[0.12] border-black/20 text-stone-900"
+                    : isDark
+                    ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
+                    : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                }`}
+              >
+                <span className="text-[13px] font-bold leading-none">A</span>
+                <span
+                  className="w-3.5 h-[2.5px] rounded-full mt-[1.5px]"
+                  style={{
+                    backgroundColor:
+                      formatState.fontColor !== "default"
+                        ? getFontColorHex(formatState.fontColor, isDark)
+                        : isDark
+                        ? "#ffffff"
+                        : "#1c1917",
+                  }}
+                />
+              </button>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`absolute left-0 top-full pt-1.5 z-50 w-44 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] origin-top-left ${
+                  openFormatMenu === "color"
+                    ? "opacity-100 translate-y-0 scale-100 pointer-events-auto"
+                    : "opacity-0 -translate-y-1.5 scale-95 pointer-events-none"
+                }`}
+              >
+                <div
+                  className={`p-2 rounded-[18px] backdrop-blur-2xl border shadow-[0_12px_32px_rgba(0,0,0,0.14)] grid grid-cols-5 gap-1.5 ${
+                    isDark
+                      ? "bg-stone-900/95 border-white/15 text-white"
+                      : "bg-white/95 border-black/10 text-stone-800"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      blockEditorRef.current?.applyFontColor(
+                        "default",
+                        savedRangeRef.current
+                      );
+                      setOpenFormatMenu(null);
+                    }}
+                    title="Default"
+                    className={`h-7 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                      isDark
+                        ? "border-white/20 text-white hover:bg-white/10"
+                        : "border-black/15 text-stone-800 hover:bg-black/5"
+                    }`}
+                  >
+                    A
+                  </button>
+                  {Object.entries(FONT_COLORS).map(([key, val]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        blockEditorRef.current?.applyFontColor(
+                          key as FontColorKey,
+                          savedRangeRef.current
+                        );
+                        setOpenFormatMenu(null);
+                      }}
+                      title={val.label}
+                      style={{ color: isDark ? val.dark : val.light }}
+                      className={`h-7 rounded-lg border text-xs font-bold cursor-pointer transition-transform hover:scale-105 ${
+                        isDark
+                          ? "border-white/15 bg-white/[0.06]"
+                          : "border-black/10 bg-black/[0.03]"
+                      } ${
+                        formatState.fontColor === key
+                          ? isDark
+                            ? "ring-2 ring-white"
+                            : "ring-2 ring-stone-900"
+                          : ""
+                      }`}
+                    >
+                      A
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* Right Pill: Expand, Pin toggle & Color pill */}
-          <div className="flex items-center gap-2">
+          {/* Right Pill: Insert block, Photo toggle, Expand, Pin toggle, Color pill, Delete & Close */}
+          <div className="flex items-center gap-1 sm:gap-2">
+            {/* + Insert Block Pill (Todo list, Code block, Table) */}
+            <div
+              ref={insertMenuRef}
+              onMouseDown={(e) => e.preventDefault()}
+              className={`relative items-center ${
+                confirmDelete ? "hidden sm:flex" : "flex"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenFormatMenu((prev) =>
+                    prev === "insert" ? null : "insert"
+                  )
+                }
+                aria-label="Insert block"
+                title="Insert todo list, code block, or table"
+                className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+                  openFormatMenu === "insert"
+                    ? isDark
+                      ? "bg-white text-stone-900 border-white shadow-sm"
+                      : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                    : isDark
+                    ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
+                    : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                }`}
+              >
+                <span
+                  className={`inline-flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    openFormatMenu === "insert" ? "rotate-45" : "rotate-0"
+                  }`}
+                >
+                  <AddRounded className="!text-[19px]" />
+                </span>
+              </button>
+
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`absolute left-0 sm:left-auto sm:right-0 top-full pt-1.5 z-50 w-48 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] origin-top-left sm:origin-top-right ${
+                  openFormatMenu === "insert"
+                    ? "opacity-100 translate-y-0 scale-100 pointer-events-auto"
+                    : "opacity-0 -translate-y-1.5 scale-95 pointer-events-none"
+                }`}
+              >
+                <div
+                  className={`p-1.5 rounded-[18px] backdrop-blur-2xl border shadow-[0_12px_32px_rgba(0,0,0,0.16)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)] space-y-0.5 ${
+                    isDark
+                      ? "bg-stone-900/95 border-white/15 text-white"
+                      : "bg-white/95 border-black/10 text-stone-800"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      blockEditorRef.current?.insertChecklistAtActive();
+                      setOpenFormatMenu(null);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs font-medium transition-colors cursor-pointer ${
+                      isDark ? "hover:bg-white/10" : "hover:bg-black/[0.06]"
+                    }`}
+                  >
+                    <CheckBoxOutlined className="!text-[16px] opacity-80" />
+                    <span>Todo list</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      blockEditorRef.current?.insertCodeAtActive();
+                      setOpenFormatMenu(null);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs font-medium transition-colors cursor-pointer ${
+                      isDark ? "hover:bg-white/10" : "hover:bg-black/[0.06]"
+                    }`}
+                  >
+                    <CodeRounded className="!text-[16px] opacity-80" />
+                    <span>Code block</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      blockEditorRef.current?.insertTableAtActive();
+                      setOpenFormatMenu(null);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs font-medium transition-colors cursor-pointer ${
+                      isDark ? "hover:bg-white/10" : "hover:bg-black/[0.06]"
+                    }`}
+                  >
+                    <TableChartOutlined className="!text-[16px] opacity-80" />
+                    <span>Table</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                handleTypeSwitch(type === "photo" ? "text" : "photo")
+              }
+              aria-label={
+                type === "photo" ? "Switch to text note" : "Add photo"
+              }
+              title={
+                type === "photo" ? "Photo note (click to switch to text)" : "Photo note"
+              }
+              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all select-none cursor-pointer ${
+                confirmDelete ? "hidden sm:flex" : "flex"
+              } ${
+                type === "photo"
+                  ? isDark
+                    ? "bg-white text-stone-900 border-white shadow-sm"
+                    : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                  : isDark
+                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
+                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+              }`}
+            >
+              <ImageOutlined className="!text-[16px]" />
+            </button>
             <button
               type="button"
               onClick={() => setIsExpanded((prev) => !prev)}
               aria-label={isExpanded ? "Collapse note view" : "Expand note view"}
               title={isExpanded ? "Compact view" : "Expand view"}
-              className={`h-[34px] w-[34px] rounded-full backdrop-blur-md flex items-center justify-center border transition-all duration-200 active:scale-90 select-none cursor-pointer ${
+              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all duration-200 active:scale-90 select-none cursor-pointer ${
+                confirmDelete ? "hidden sm:flex" : "flex"
+              } ${
                 isDark
                   ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
                   : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
@@ -720,9 +1167,35 @@ const NoteModal: React.FC = () => {
                 }`}
               >
                 {isExpanded ? (
-                  <CloseFullscreen className="!text-[16px]" />
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="w-[15px] h-[15px]"
+                  >
+                    <path d="M14 10V6m0 4h4m-4 0l5-5" />
+                    <path d="M10 14v4m0-4H6m4 0l-5 5" />
+                  </svg>
                 ) : (
-                  <OpenInFull className="!text-[15px]" />
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="w-[15px] h-[15px]"
+                  >
+                    <path d="M14.5 5.5h4v4" />
+                    <path d="M18.5 5.5l-5 5" />
+                    <path d="M9.5 18.5h-4v-4" />
+                    <path d="M5.5 18.5l5-5" />
+                  </svg>
                 )}
               </span>
             </button>
@@ -736,7 +1209,9 @@ const NoteModal: React.FC = () => {
               }}
               aria-label={pinned ? "Unpin note" : "Pin note"}
               title={pinned ? "Pinned to Home" : "Pin to Home"}
-              className={`h-[34px] w-[34px] rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all select-none cursor-pointer ${
+                confirmDelete ? "hidden sm:flex" : "flex"
+              } ${
                 pinned
                   ? isDark
                     ? "bg-white text-stone-900 border-white shadow-sm"
@@ -747,14 +1222,16 @@ const NoteModal: React.FC = () => {
               }`}
             >
               {pinned ? (
-                <PushPin className="!text-[16px]" />
+                <PushPinRounded className="!text-[16px]" />
               ) : (
                 <PushPinOutlined className="!text-[16px]" />
               )}
             </button>
 
             <div
-              className="relative flex items-center"
+              className={`relative items-center ${
+                confirmDelete ? "hidden sm:flex" : "flex"
+              }`}
               onMouseEnter={() => setIsColorExpanded(true)}
               onMouseLeave={() => setIsColorExpanded(false)}
             >
@@ -762,7 +1239,7 @@ const NoteModal: React.FC = () => {
               type="button"
               onClick={() => setIsColorExpanded(!isColorExpanded)}
               aria-label="Change note color"
-              className={`h-[34px] px-2.5 rounded-full backdrop-blur-md flex items-center gap-1.5 border transition-all select-none ${
+              className={`h-8 sm:h-[34px] px-1.5 sm:px-2.5 shrink-0 rounded-full backdrop-blur-md flex items-center gap-0.5 sm:gap-1.5 border transition-all select-none ${
                 isDark
                   ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
                   : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
@@ -770,10 +1247,10 @@ const NoteModal: React.FC = () => {
             >
               <div
                 style={{ backgroundColor: color }}
-                className="w-5 h-5 rounded-full border border-black/25 dark:border-white/30 shadow-sm flex-shrink-0"
+                className="w-4 h-4 sm:w-5 sm:h-5 rounded-full border border-black/25 dark:border-white/30 shadow-sm flex-shrink-0"
               />
-              <ExpandMore
-                className={`!text-[16px] opacity-60 transition-transform duration-200 ${
+              <ExpandMoreRounded
+                className={`!text-[15px] sm:!text-[17px] opacity-60 transition-transform duration-200 ${
                   isColorExpanded ? "rotate-180" : ""
                 }`}
               />
@@ -820,7 +1297,7 @@ const NoteModal: React.FC = () => {
                         }`}
                       >
                         {isSelected && (
-                          <Check
+                          <CheckRounded
                             className={`!text-[14px] ${
                               isDotDark ? "text-white" : "text-stone-900"
                             }`}
@@ -838,20 +1315,21 @@ const NoteModal: React.FC = () => {
               <button
                 ref={attachHapticRef}
                 type="button"
+                data-delete-note-btn="true"
                 onClick={deleteNoteHandler}
                 aria-label={confirmDelete ? "Confirm delete note" : "Delete note"}
                 title={confirmDelete ? "Click again to confirm delete" : "Delete note"}
-                className={`h-[34px] rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+                className={`h-8 sm:h-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
                   confirmDelete
                     ? "px-2.5 gap-1 bg-red-500 border-red-500 text-white shadow-sm"
                     : isDark
-                    ? "w-[34px] bg-white/15 border-white/20 text-white/85 hover:bg-red-500/25 hover:border-red-400/40 hover:text-red-200"
-                    : "w-[34px] bg-black/[0.06] border-black/10 text-stone-700 hover:bg-red-500/10 hover:border-red-500/25 hover:text-red-600"
+                    ? "w-8 sm:w-[34px] bg-white/15 border-white/20 text-white/85 hover:bg-red-500/25 hover:border-red-400/40 hover:text-red-200"
+                    : "w-8 sm:w-[34px] bg-black/[0.06] border-black/10 text-stone-700 hover:bg-red-500/10 hover:border-red-500/25 hover:text-red-600"
                 }`}
               >
-                <DeleteOutline className="!text-[16px]" />
+                <DeleteOutlineRounded className="!text-[17px]" />
                 {confirmDelete && (
-                  <span className="text-[11px] font-semibold">Delete?</span>
+                  <span className="text-[11px] font-semibold whitespace-nowrap">Delete?</span>
                 )}
               </button>
             )}
@@ -861,13 +1339,13 @@ const NoteModal: React.FC = () => {
               onClick={saveNoteHandler}
               aria-label="Save and close"
               title="Done"
-              className={`h-[34px] w-[34px] rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
                 isDark
                   ? "bg-white/15 border-white/20 text-white hover:bg-white/25"
                   : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.12]"
               }`}
             >
-              <Close className="!text-[17px]" />
+              <CloseRounded className="!text-[18px]" />
             </button>
           </div>
         </div>
@@ -1061,7 +1539,7 @@ const NoteModal: React.FC = () => {
                           title="Remove photo"
                           aria-label="Remove photo"
                         >
-                          <Close className="!text-[14px]" />
+                          <CloseRounded className="!text-[14px]" />
                         </button>
                       </div>
                     </div>
@@ -1114,7 +1592,7 @@ const NoteModal: React.FC = () => {
                             title="Remove photo"
                             aria-label={`Remove photo ${idx + 1}`}
                           >
-                            <Close className="!text-[13px]" />
+                            <CloseRounded className="!text-[13px]" />
                           </button>
                         </div>
                       ))}
@@ -1310,11 +1788,12 @@ const NoteModal: React.FC = () => {
           </div>
 
           {/* Description & Content Block Editor */}
-          <div className="flex-1 min-h-[140px] pb-6">
+          <div className="w-full min-w-0 flex-1 min-h-[140px] pb-6">
             <NoteBlockEditor
               ref={blockEditorRef}
               blocks={blocks}
               onChange={handleBlocksChange}
+              onFormatStateChange={setFormatState}
               isDark={isDark}
               placeholder={
                 type === "photo"
@@ -1355,13 +1834,13 @@ const NoteModal: React.FC = () => {
                       e.preventDefault();
                     }
                   }}
-                  className={`!text-base sm:!text-xs !w-full flex-1 !p-0 ${
+                  className={`!text-xs !w-full flex-1 !p-0 ${
                     isDark
                       ? "!text-white placeholder:!text-white/40"
                       : "!text-stone-800 placeholder:!text-stone-400"
                   }`}
                   inputProps={{
-                    className: "!p-0 !m-0 !leading-[20px] !text-base sm:!text-xs",
+                    className: "!p-0 !m-0 !leading-[20px] !text-xs",
                     style: { padding: 0, margin: 0, lineHeight: "20px" },
                   }}
                 />

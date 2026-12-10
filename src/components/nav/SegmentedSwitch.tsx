@@ -167,14 +167,14 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      className={`inline-flex items-center rounded-full bg-[#ebece5]/95 dark:bg-stone-800/90 backdrop-blur-md sm:backdrop-blur-none p-1 border border-stone-300/60 dark:border-stone-700/70 sm:border-stone-300/40 sm:dark:border-stone-700/50 select-none touch-none shadow-[0_10px_30px_rgba(0,0,0,0.18)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] sm:shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] sm:dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] ${
-        isDragging ? "cursor-grabbing" : ""
+      className={`inline-flex items-center rounded-full bg-white/55 dark:bg-stone-900/55 sm:bg-[#ebece5]/95 sm:dark:bg-stone-800/90 backdrop-blur-xl backdrop-saturate-150 sm:backdrop-blur-none sm:backdrop-saturate-100 p-1 border border-white/60 dark:border-white/15 sm:border-stone-300/40 sm:dark:border-stone-700/50 select-none touch-none shadow-[0_12px_32px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] sm:shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] sm:dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] ${
+        isDragging ? "!cursor-grabbing" : "!cursor-pointer"
       } ${className}`}
     >
       {/* Smooth sliding pill indicator */}
       <span
         aria-hidden="true"
-        className={`absolute top-1 bottom-1 w-[calc((100%-8px)/3)] rounded-full bg-white dark:bg-stone-700 shadow-[0_1px_3px_rgba(0,0,0,0.1),0_1px_2px_rgba(0,0,0,0.06)] will-change-transform pointer-events-none ${
+        className={`absolute top-1 bottom-1 w-[calc((100%-8px)/3)] rounded-full bg-white/85 dark:bg-white/20 sm:bg-white sm:dark:bg-stone-700 shadow-[0_2px_8px_rgba(0,0,0,0.1),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] sm:shadow-[0_1px_3px_rgba(0,0,0,0.1),0_1px_2px_rgba(0,0,0,0.06)] will-change-transform pointer-events-none ${
           isDragging
             ? "transition-none scale-[1.02]"
             : "transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
@@ -198,21 +198,23 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
             id={`tab-${tab.id}`}
             aria-selected={isSelected}
             aria-controls={`view-${tab.id}`}
+            aria-label={tab.label}
+            title={tab.label}
             tabIndex={isSelected ? 0 : -1}
             onClick={() => {
               if (suppressClickRef.current) return;
               handleSelect(tab.id, tab.path);
             }}
-            className={`relative z-10 flex-1 inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2.5 min-w-[84px] sm:min-w-[98px] text-center text-[13px] sm:text-sm font-medium rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
-              isDragging ? "cursor-grabbing" : "cursor-pointer"
+            className={`relative z-10 flex-1 inline-flex items-center justify-center gap-0 sm:gap-1.5 w-11 h-11 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 sm:min-w-[82px] text-center text-[13px] font-medium rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
+              isDragging ? "!cursor-grabbing" : "!cursor-pointer"
             } ${
               isHighlighted
-                ? "font-semibold text-stone-900 dark:text-stone-100"
-                : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
+                ? "font-semibold text-stone-900 dark:text-white sm:dark:text-stone-100"
+                : "text-stone-700 sm:text-stone-600 dark:text-stone-300 sm:dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100"
             }`}
           >
-            <Icon className="!text-[15px] sm:!text-[16px] shrink-0 opacity-85" />
-            <span className="leading-none">{tab.label}</span>
+            <Icon className="!text-[20px] sm:!text-[15px] shrink-0 opacity-85" />
+            <span className="hidden sm:inline leading-none">{tab.label}</span>
           </button>
         );
       })}

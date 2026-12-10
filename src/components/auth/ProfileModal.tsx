@@ -258,95 +258,96 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           "!rounded-[28px] !p-0 !max-w-[460px] !overflow-hidden flex flex-col !max-h-[calc(100dvh-2rem)] border border-stone-200/80 dark:border-stone-800 !bg-[#f9f9f5] dark:!bg-stone-900 shadow-2xl",
       }}
     >
-      <div className="overflow-y-auto mori-scrollbar p-5 sm:p-6">
+      <div className="relative overflow-y-auto mori-scrollbar p-5 sm:p-6">
+      <IconButton
+        onClick={onClose}
+        aria-label="Close profile dialog"
+        size="small"
+        className="!absolute top-4 right-4 sm:top-5 sm:right-5 !text-stone-500 hover:!bg-stone-200/60 dark:hover:!bg-stone-800 !rounded-xl shrink-0 z-10"
+      >
+        <Close className="!text-[20px]" />
+      </IconButton>
+
       {/* Header */}
-      <div className="flex items-start justify-between gap-3 mb-5">
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          {sessionUser.image ? (
-            <img
-              src={sessionUser.image}
-              alt={sessionUser.name}
-              className="w-14 h-14 rounded-full object-cover ring-2 ring-white dark:ring-stone-800 shadow-sm shrink-0"
-            />
-          ) : (
-            <div className="w-14 h-14 rounded-full bg-[#fbe89d] dark:bg-stone-800 flex items-center justify-center text-lg font-bold text-stone-900 dark:text-stone-100 ring-2 ring-white dark:ring-stone-800 shadow-sm shrink-0">
-              {(sessionUser.name || sessionUser.email || "M")[0].toUpperCase()}
-            </div>
-          )}
-          <div className="min-w-0 flex-1">
-            {editingName ? (
-              <form
-                onSubmit={async (e) => {
-                  await handleSaveName(e);
-                  setEditingName(false);
-                }}
-                className="flex items-center gap-2"
-              >
-                <input
-                  type="text"
-                  value={nameInput}
-                  onChange={(e) => setNameInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      setNameInput(profile?.user.name || sessionUser.name || "");
-                      setEditingName(false);
-                    }
-                  }}
-                  maxLength={80}
-                  autoFocus
-                  className="min-w-0 flex-1 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 px-3 py-1.5 text-sm font-medium text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400/60"
-                />
-                <button
-                  type="submit"
-                  disabled={savingName || !nameInput.trim()}
-                  aria-label="Save display name"
-                  title="Save"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-stone-900 dark:bg-stone-100 text-stone-50 dark:text-stone-900 hover:opacity-90 disabled:opacity-50 cursor-pointer shrink-0 transition-opacity"
-                >
-                  <Check className="!text-[16px]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
+      <div className="flex flex-col items-center text-center sm:flex-row sm:items-center sm:text-left gap-2.5 sm:gap-3.5 sm:pr-10 mb-5">
+        {sessionUser.image ? (
+          <img
+            src={sessionUser.image}
+            alt={sessionUser.name}
+            className="w-14 h-14 rounded-full object-cover ring-2 ring-white dark:ring-stone-800 shadow-sm shrink-0"
+          />
+        ) : (
+          <div className="w-14 h-14 rounded-full bg-[#fbe89d] dark:bg-stone-800 flex items-center justify-center text-lg font-bold text-stone-900 dark:text-stone-100 ring-2 ring-white dark:ring-stone-800 shadow-sm shrink-0">
+            {(sessionUser.name || sessionUser.email || "M")[0].toUpperCase()}
+          </div>
+        )}
+        <div className="min-w-0 w-full sm:flex-1">
+          {editingName ? (
+            <form
+              onSubmit={async (e) => {
+                await handleSaveName(e);
+                setEditingName(false);
+              }}
+              className="flex items-center gap-1.5 w-full max-w-[280px] sm:max-w-none mx-auto sm:mx-0"
+            >
+              <input
+                type="text"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
                     setNameInput(profile?.user.name || sessionUser.name || "");
                     setEditingName(false);
-                  }}
-                  aria-label="Cancel editing"
-                  title="Cancel"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-stone-200 dark:border-stone-700 text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer shrink-0 transition-colors"
-                >
-                  <Close className="!text-[16px]" />
-                </button>
-              </form>
-            ) : (
-              <div className="flex items-center gap-1.5 min-w-0">
-                <h2 className="text-[17px] font-bold leading-tight tracking-tight text-stone-900 dark:text-stone-100 truncate">
-                  {nameInput || sessionUser.name || "mori. User"}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setEditingName(true)}
-                  aria-label="Edit display name"
-                  title="Edit display name"
-                  className="inline-flex items-center justify-center w-6 h-6 rounded-full text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors cursor-pointer shrink-0"
-                >
-                  <EditOutlined className="!text-[14px]" />
-                </button>
-              </div>
-            )}
-            <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
-              {sessionUser.email}
-            </p>
-          </div>
+                  }
+                }}
+                placeholder="Display name"
+                maxLength={80}
+                autoFocus
+                className="min-w-0 flex-1 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 px-3 py-1.5 text-sm font-medium text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400/60"
+              />
+              <button
+                type="submit"
+                disabled={savingName || !nameInput.trim()}
+                aria-label="Save display name"
+                title="Save"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-stone-900 dark:bg-stone-100 text-stone-50 dark:text-stone-900 hover:opacity-90 disabled:opacity-50 cursor-pointer shrink-0 transition-opacity"
+              >
+                <Check className="!text-[16px]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNameInput(profile?.user.name || sessionUser.name || "");
+                  setEditingName(false);
+                }}
+                aria-label="Cancel editing"
+                title="Cancel"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-stone-200 dark:border-stone-700 text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer shrink-0 transition-colors"
+              >
+                <Close className="!text-[16px]" />
+              </button>
+            </form>
+          ) : (
+            <div className="flex items-center justify-center sm:justify-start gap-1.5 min-w-0">
+              <span aria-hidden="true" className="w-6 shrink-0 sm:hidden" />
+              <h2 className="text-[17px] font-bold leading-tight tracking-tight text-stone-900 dark:text-stone-100 truncate">
+                {nameInput || sessionUser.name || "mori. User"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingName(true)}
+                aria-label="Edit display name"
+                title="Edit display name"
+                className="inline-flex items-center justify-center w-6 h-6 rounded-full text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors cursor-pointer shrink-0"
+              >
+                <EditOutlined className="!text-[14px]" />
+              </button>
+            </div>
+          )}
+          <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+            {sessionUser.email}
+          </p>
         </div>
-        <IconButton
-          onClick={onClose}
-          aria-label="Close profile dialog"
-          size="small"
-          className="!text-stone-500 hover:!bg-stone-200/60 dark:hover:!bg-stone-800 !rounded-xl shrink-0"
-        >
-          <Close className="!text-[20px]" />
-        </IconButton>
       </div>
 
       {error && (

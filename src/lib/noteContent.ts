@@ -14,14 +14,22 @@ export type NoteContentSegment =
   | { type: "text"; value: string }
   | { type: "link"; value: string; href: string }
   | { type: "inline-code"; value: string; raw?: string }
-  | { type: "code-block"; language: string; code: string }
+  | { type: "code-block"; language: string; title?: string; code: string }
   | { type: "table"; headers: string[]; rows: string[][] }
   | { type: "checklist"; items: ChecklistItem[] };
 
-// Matches fenced code blocks: ```lang\n...\n```
-// Supports optional language identifier and CRLF/LF line endings.
+// Matches fenced code blocks: ```lang title="..."\n...\n``` (or longer backtick fences when code contains ```)
+// Supports optional language identifier, optional title metadata, and CRLF/LF line endings.
 const FENCED_CODE_BLOCK_REGEX =
-  /(^|\r?\n)```([a-zA-Z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)\r?\n```(?=\r?\n|$)/g;
+  /(^|\r?\n)(`{3,})([a-zA-Z0-9_+-]*)(?:[ \t]+([^\r\n]*))?[ \t]*\r?\n([\s\S]*?)\r?\n\2(?=\r?\n|$)/g;
+
+function parseCodeFenceTitle(meta: string | undefined): string | undefined {
+  if (!meta) return undefined;
+  const m = meta.match(/title="((?:[^"\\]|\\.)*)"/);
+  if (!m) return undefined;
+  const unescaped = m[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\").trim();
+  return unescaped || undefined;
+}
 
 // Matches single-line inline code spans wrapped in `...` or ``...``
 const INLINE_CODE_REGEX = /(``?)([^`\r\n]+?)\1/g;
@@ -197,8 +205,9 @@ export function parseNoteContent(text: string): NoteContentSegment[] {
   for (const match of text.matchAll(FENCED_CODE_BLOCK_REGEX)) {
     const matchIndex = match.index ?? 0;
     const leadingNewline = match[1] || "";
-    const language = (match[2] || "").trim();
-    const code = match[3] ?? "";
+    const language = (match[3] || "").trim();
+    const title = parseCodeFenceTitle(match[4]);
+    const code = match[5] ?? "";
 
     const blockStart = matchIndex + leadingNewline.length;
 
@@ -209,6 +218,7 @@ export function parseNoteContent(text: string): NoteContentSegment[] {
     segments.push({
       type: "code-block",
       language,
+      ...(title ? { title } : {}),
       code,
     });
 
@@ -247,7 +257,7 @@ export type NoteChecklistItem = {
 
 export type NoteBlock =
   | { id: string; type: "text"; text: string }
-  | { id: string; type: "code"; language: string; code: string }
+  | { id: string; type: "code"; language: string; title?: string; code: string }
   | { id: string; type: "table"; headers: string[]; rows: string[][] }
   | { id: string; type: "checklist"; items: NoteChecklistItem[] };
 
@@ -288,6 +298,7 @@ export function parseContentToBlocks(content: string): NoteBlock[] {
         id: createBlockId(),
         type: "code",
         language: seg.language,
+        ...(seg.title ? { title: seg.title } : {}),
         code: seg.code,
       });
     } else if (seg.type === "table") {
@@ -351,6 +362,17 @@ export function serializeTableToMarkdown(
   return [headerLine, sepLine, ...rowLines].join("\n");
 }
 
+function getCodeFence(code: string): string {
+  let maxRun = 0;
+  const matches = code.match(/`+/g);
+  if (matches) {
+    for (const m of matches) {
+      if (m.length > maxRun) maxRun = m.length;
+    }
+  }
+  return "`".repeat(Math.max(3, maxRun + 1));
+}
+
 /**
  * Serializes editable text, code, and table blocks back into a Markdown note string.
  */
@@ -359,7 +381,12 @@ export function serializeBlocksToContent(blocks: NoteBlock[]): string {
 
   for (const block of blocks) {
     if (block.type === "code") {
-      parts.push(`\`\`\`${block.language}\n${block.code}\n\`\`\``);
+      const fence = getCodeFence(block.code);
+      const cleanTitle = block.title?.replace(/[\r\n]+/g, " ").trim();
+      const titleMeta = cleanTitle
+        ? ` title="${cleanTitle.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+        : "";
+      parts.push(`${fence}${block.language}${titleMeta}\n${block.code}\n${fence}`);
     } else if (block.type === "table") {
       parts.push(serializeTableToMarkdown(block.headers, block.rows));
     } else if (block.type === "checklist") {

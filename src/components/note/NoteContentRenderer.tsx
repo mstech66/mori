@@ -14,6 +14,14 @@ import {
   parseNoteContent,
   NoteContentSegment,
 } from "@/lib/noteContent";
+import {
+  getFontColorHex,
+  getFontSizePx,
+  getHighlightBg,
+  parseRichInline,
+  RichInlineNode,
+  splitHeadingPrefix,
+} from "@/lib/richText";
 
 interface NoteContentRendererProps {
   content: string;
@@ -26,6 +34,7 @@ interface NoteContentRendererProps {
 
 const CodeBlockView: React.FC<{
   language: string;
+  title?: string;
   code: string;
   isDark: boolean;
   variant: "card" | "modal";
@@ -34,6 +43,7 @@ const CodeBlockView: React.FC<{
   bleedNoteColor?: string;
 }> = ({
   language,
+  title,
   code,
   isDark,
   variant,
@@ -82,15 +92,20 @@ const CodeBlockView: React.FC<{
             : "my-1.5 first:mt-0.5 last:mb-0 rounded-[12px] border shadow-xs"
         } overflow-hidden ${opaqueBgClass}`}
       >
-        {language && (
+        {(title || language) && (
           <div
-            className={`px-3 py-1 border-b text-[9.5px] font-mono font-medium uppercase tracking-wider select-none ${
+            className={`px-3 py-1 border-b flex items-center justify-between gap-2 text-[10px] font-medium select-none ${
               isDark
-                ? "border-white/10 bg-white/[0.05] text-white/65 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-stone-400"
-                : "border-stone-900/[0.07] bg-stone-900/[0.035] text-stone-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-stone-400"
+                ? "border-white/10 bg-white/[0.05] text-white/75 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-stone-300"
+                : "border-stone-900/[0.07] bg-stone-900/[0.035] text-stone-600 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-stone-300"
             }`}
           >
-            {language}
+            <span className="truncate">{title || language}</span>
+            {title && language && (
+              <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider opacity-60">
+                {language}
+              </span>
+            )}
           </div>
         )}
         <pre
@@ -122,16 +137,21 @@ const CodeBlockView: React.FC<{
         }`}
       >
         <div
-          className={`flex items-center gap-1.5 text-[11.5px] font-medium ${
+          className={`flex items-center gap-1.5 min-w-0 text-[11.5px] font-medium ${
             isDark
               ? "text-white/75 dark:text-stone-300"
               : "text-stone-600 dark:text-stone-300"
           }`}
         >
-          <Code className="!text-[14px] opacity-70" />
-          <span>{language || "Code"}</span>
+          <Code className="!text-[14px] opacity-70 shrink-0" />
+          {title && language && (
+            <span className="shrink-0 uppercase text-[10px] font-mono opacity-60">
+              {language}
+            </span>
+          )}
+          <span className="truncate">{title || language || "Code"}</span>
           <span
-            className={`text-[11px] font-normal tabular-nums ${
+            className={`text-[11px] font-normal tabular-nums whitespace-nowrap truncate ${
               isDark
                 ? "text-white/45 dark:text-stone-500"
                 : "text-stone-400 dark:text-stone-500"
@@ -147,7 +167,7 @@ const CodeBlockView: React.FC<{
           onClick={handleCopy}
           onDoubleClick={(e) => e.stopPropagation()}
           aria-label="Copy code snippet"
-          className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
+          className={`flex items-center gap-1 px-2.5 py-0.5 shrink-0 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
             copied
               ? isDark
                 ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
@@ -471,6 +491,111 @@ const ChecklistBlockView: React.FC<{
   </div>
 );
 
+const renderRichNodes = (
+  nodes: RichInlineNode[],
+  isDark: boolean,
+  variant: "card" | "modal",
+  keyPrefix: string
+): React.ReactNode =>
+  nodes.map((node, i) => {
+    const key = `${keyPrefix}-${i}`;
+    switch (node.type) {
+      case "bold":
+        return (
+          <strong key={key} className="font-bold">
+            {renderRichNodes(node.children, isDark, variant, key)}
+          </strong>
+        );
+      case "italic":
+        return (
+          <em key={key} className="italic">
+            {renderRichNodes(node.children, isDark, variant, key)}
+          </em>
+        );
+      case "highlight": {
+        const bg = getHighlightBg(node.color, isDark);
+        return (
+          <mark
+            key={key}
+            style={{ backgroundColor: bg, color: "inherit" }}
+            className="rounded-[3px] px-[2px]"
+          >
+            {renderRichNodes(node.children, isDark, variant, key)}
+          </mark>
+        );
+      }
+      case "font-color": {
+        const color = getFontColorHex(node.color, isDark);
+        return (
+          <span key={key} style={color ? { color } : undefined}>
+            {renderRichNodes(node.children, isDark, variant, key)}
+          </span>
+        );
+      }
+      case "font-size": {
+        const fontSize = getFontSizePx(node.size, variant === "card");
+        return (
+          <span
+            key={key}
+            style={fontSize ? { fontSize, lineHeight: 1.45 } : undefined}
+          >
+            {renderRichNodes(node.children, isDark, variant, key)}
+          </span>
+        );
+      }
+      case "inline-code":
+        return (
+          <code
+            key={key}
+            className={`font-mono rounded-md border ${
+              variant === "card"
+                ? "text-[0.88em] px-1 py-[1px]"
+                : "text-[0.87em] px-1.5 py-0.5"
+            } ${
+              isDark
+                ? "bg-white/15 border-white/10 text-white"
+                : "bg-black/[0.07] border-black/[0.07] text-stone-900"
+            }`}
+          >
+            {node.value}
+          </code>
+        );
+      case "link":
+        return (
+          <a
+            key={key}
+            href={node.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className={`cursor-pointer break-words underline underline-offset-2 decoration-1 transition-colors ${
+              isDark
+                ? "text-sky-200 hover:text-white"
+                : "text-blue-700 hover:text-blue-900"
+            }`}
+          >
+            {node.value}
+          </a>
+        );
+      case "text":
+      default:
+        return <React.Fragment key={key}>{node.value}</React.Fragment>;
+    }
+  });
+
+const HEADING_CARD_CLASSES = {
+  h1: "text-[16px] sm:text-[17px] font-bold leading-snug tracking-tight mt-1 mb-0.5",
+  h2: "text-[14.5px] sm:text-[15px] font-bold leading-snug mt-0.5 mb-0.5",
+  h3: "text-[13.5px] sm:text-[14px] font-semibold leading-snug mt-0.5",
+} as const;
+
+const HEADING_MODAL_CLASSES = {
+  h1: "text-[22px] sm:text-2xl font-bold leading-tight tracking-tight mt-1.5 mb-0.5",
+  h2: "text-[18px] sm:text-xl font-bold leading-snug mt-1 mb-0.5",
+  h3: "text-[16px] sm:text-[17px] font-semibold leading-snug mt-0.5",
+} as const;
+
 const renderInlineSegment = (
   segment: Exclude<NoteContentSegment, { type: "code-block" | "table" }>,
   index: number,
@@ -526,6 +651,29 @@ const renderInlineSegment = (
     );
   }
 
+  const lines = segment.value.split("\n");
+  const hasHeading = lines.some(
+    (l) => l.startsWith("# ") || l.startsWith("## ") || l.startsWith("### ")
+  );
+
+  if (!hasHeading) {
+    return (
+      <span
+        key={index}
+        className={
+          variant === "card"
+            ? "whitespace-pre-line break-words"
+            : "whitespace-pre-wrap break-words"
+        }
+      >
+        {renderRichNodes(parseRichInline(segment.value), isDark, variant, `seg-${index}`)}
+      </span>
+    );
+  }
+
+  const headingClasses =
+    variant === "card" ? HEADING_CARD_CLASSES : HEADING_MODAL_CLASSES;
+
   return (
     <span
       key={index}
@@ -535,7 +683,23 @@ const renderInlineSegment = (
           : "whitespace-pre-wrap break-words"
       }
     >
-      {segment.value}
+      {lines.map((line, lineIdx) => {
+        const { heading, content } = splitHeadingPrefix(line);
+        const nodes = parseRichInline(content);
+        if (heading !== "body") {
+          return (
+            <span key={lineIdx} className={`block ${headingClasses[heading]}`}>
+              {renderRichNodes(nodes, isDark, variant, `seg-${index}-${lineIdx}`)}
+            </span>
+          );
+        }
+        return (
+          <React.Fragment key={lineIdx}>
+            {renderRichNodes(nodes, isDark, variant, `seg-${index}-${lineIdx}`)}
+            {lineIdx < lines.length - 1 ? "\n" : null}
+          </React.Fragment>
+        );
+      })}
     </span>
   );
 };
@@ -583,6 +747,7 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
                 <CodeBlockView
                   key={groupIdx}
                   language={group.segment.language}
+                  title={group.segment.title}
                   code={group.segment.code}
                   isDark={isDark}
                   variant={variant}
@@ -634,6 +799,7 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
             <CodeBlockView
               key={index}
               language={segment.language}
+              title={segment.title}
               code={segment.code}
               isDark={isDark}
               variant={variant}

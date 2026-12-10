@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Add, AutoAwesome, Refresh } from "@mui/icons-material";
+import { AutoAwesome, Refresh } from "@mui/icons-material";
 
 interface TagSuggestionStripProps {
   suggestions: string[];
@@ -54,10 +54,10 @@ const TagSuggestionStrip: React.FC<TagSuggestionStripProps> = ({
 
   const chipClass =
     tone === "dark"
-      ? "bg-white/15 hover:bg-white/25 text-white border-white/20"
+      ? "bg-white/12 hover:bg-white/22 text-white/95 border-white/15 backdrop-blur-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
       : tone === "light"
-      ? "bg-black/[0.06] hover:bg-black/[0.12] text-stone-800 border-black/10"
-      : "bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-200/80 dark:bg-stone-800 dark:hover:bg-stone-700 dark:text-stone-200 dark:border-stone-700";
+      ? "bg-black/[0.055] hover:bg-black/[0.11] text-stone-800 border-black/[0.08] backdrop-blur-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]"
+      : "bg-stone-100/90 hover:bg-stone-200/90 text-stone-700 border-stone-200/80 dark:bg-stone-800/90 dark:hover:bg-stone-700 dark:text-stone-200 dark:border-stone-700";
 
   const mutedBtnClass =
     tone === "dark"
@@ -77,7 +77,7 @@ const TagSuggestionStrip: React.FC<TagSuggestionStripProps> = ({
     <div
       className={`flex items-center animate-mori-fade-up ${
         inline
-          ? "flex-nowrap gap-1.5 py-0 h-[24px] overflow-x-auto no-scrollbar max-w-[75%] shrink"
+          ? "flex-nowrap gap-1.5 py-0.5 min-h-[26px] overflow-x-auto no-scrollbar max-w-[75%] shrink"
           : compact
           ? "flex-wrap gap-2 min-h-[28px] pt-0 pb-3.5"
           : "flex-wrap gap-2 min-h-[28px] pt-3 pb-2"
@@ -115,7 +115,7 @@ const TagSuggestionStrip: React.FC<TagSuggestionStripProps> = ({
           type="button"
           onClick={onOpenSettings}
           className={`inline-flex items-center justify-center ${
-            inline ? "h-[22px] px-2.5" : "px-2.5 py-0.5"
+            inline ? "h-[24px] px-2.5" : "px-2.5 py-0.5"
           } rounded-full text-[11px] font-medium leading-none border whitespace-nowrap shrink-0 transition-all duration-200 ease-out active:scale-95 cursor-pointer animate-mori-fade-up ${chipClass}`}
         >
           Add API key for live tags
@@ -128,7 +128,7 @@ const TagSuggestionStrip: React.FC<TagSuggestionStripProps> = ({
           onClick={onOpenSettings}
           title={error}
           className={`inline-flex items-center justify-center ${
-            inline ? "h-[22px] px-2.5" : "px-2.5 py-0.5"
+            inline ? "h-[24px] px-2.5" : "px-2.5 py-0.5"
           } rounded-full text-[11px] font-medium leading-none border whitespace-nowrap shrink-0 transition-all duration-200 ease-out active:scale-95 cursor-pointer animate-mori-fade-up ${chipClass}`}
         >
           {error.length > 56 ? `${error.slice(0, 56)}...` : error}
@@ -141,7 +141,7 @@ const TagSuggestionStrip: React.FC<TagSuggestionStripProps> = ({
           onClick={() => onSelectTitle(suggestedTitle)}
           title="Use suggested title"
           className={`inline-flex items-center justify-center ${
-            inline ? "h-[22px] px-2.5" : "px-2.5 py-0.5"
+            inline ? "h-[24px] px-2.5" : "px-2.5 py-0.5"
           } rounded-full text-[11px] font-medium leading-none border whitespace-nowrap shrink-0 transition-all duration-200 ease-out hover:-translate-y-[1px] active:scale-95 cursor-pointer animate-mori-fade-up ${
             loading ? "opacity-55" : "opacity-100"
           } ${chipClass}`}
@@ -156,14 +156,24 @@ const TagSuggestionStrip: React.FC<TagSuggestionStripProps> = ({
           type="button"
           onClick={() => onSelectTag(tag)}
           style={{ animationDelay: `${idx * 45}ms` }}
-          className={`inline-flex items-center justify-center gap-0.5 ${
-            inline ? "h-[22px] pl-2 pr-2.5" : "pl-2 pr-2.5 py-0.5"
+          className={`inline-flex items-center justify-center gap-1 ${
+            inline ? "h-[24px] px-2.5" : "px-2.5 py-1"
           } rounded-full text-[11px] font-medium leading-none border whitespace-nowrap shrink-0 transition-all duration-200 ease-out hover:-translate-y-[1px] active:scale-95 cursor-pointer animate-mori-fade-up ${
             loading ? "opacity-55" : "opacity-100"
           } ${chipClass}`}
         >
-          <Add className="!text-[13.5px] opacity-80" />
-          <span>{tag}</span>
+          <svg
+            viewBox="0 0 12 12"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.75}
+            strokeLinecap="round"
+            aria-hidden="true"
+            className="w-2.5 h-2.5 shrink-0 opacity-70"
+          >
+            <path d="M6 2.25v7.5M2.25 6h7.5" />
+          </svg>
+          <span className="leading-none">{tag}</span>
         </button>
       ))}
 
@@ -175,7 +185,7 @@ const TagSuggestionStrip: React.FC<TagSuggestionStripProps> = ({
           aria-label="Refresh tag suggestions"
           title="Refresh suggestions"
           className={`${
-            inline ? "w-[22px] h-[22px] flex items-center justify-center shrink-0" : "p-1"
+            inline ? "w-[24px] h-[24px] flex items-center justify-center shrink-0" : "p-1"
           } rounded-full transition-all duration-200 cursor-pointer disabled:opacity-40 ${mutedBtnClass}`}
         >
           <Refresh className={`!text-[13px] ${loading ? "animate-spin" : ""}`} />
