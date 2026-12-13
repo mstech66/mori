@@ -21,14 +21,16 @@ model User {
   geminiApiKeyEncrypted String?   @db.Text
   geminiEnabled         Boolean   @default(true)
   geminiModel           String    @default("gemini-3.5-flash-lite")
+  timezone              String    @default("UTC")
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  accounts      Account[]
-  sessions      Session[]
-  notes         Note[]
-  tags          Tag[]
-  tasks         Task[]
+  accounts          Account[]
+  sessions          Session[]
+  notes             Note[]
+  tags              Tag[]
+  tasks             Task[]
+  pushSubscriptions PushSubscription[]
 }
 
 model Session {
@@ -90,6 +92,8 @@ model Note {
   content        String?     @db.Text
   color          String?     @default("#ffffff")
   type           String      @default("text")
+  pinned         Boolean     @default(false)
+  pinOrder       Int?
   version        Int         @default(1)
 
   images         NoteImage[]
@@ -166,9 +170,11 @@ model Task {
   completed      Boolean   @default(false)
   section        String    @default("today") // overdue | today | this_week | later
   tags           String[]  @default([])
+  subtasks       Json      @default("[]")
   sourceNote     String?
   dueDisplay     String    @default("")
   completedAt    String?
+  remindedAt     DateTime?
   version        Int       @default(1)
 
   createdAt      DateTime  @default(now())
@@ -188,4 +194,19 @@ model Task {
 model SyncMeta {
   key   String @id
   value BigInt
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String?
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { v5 as uuidv5 } from "uuid";
 import { prisma } from "@/lib/prisma";
+import { notifyUserSync } from "@/lib/syncBus";
 import {
   requireSessionUser,
+  sanitizeSubtasks,
   syncNoteImages,
   syncNoteTags,
   unauthorizedResponse,
@@ -20,6 +22,8 @@ interface IncomingMergeNote {
   content?: string | null;
   color?: string;
   type?: string;
+  pinned?: boolean;
+  pinOrder?: number | null;
   tag?: string;
   images?: string[];
   createdAt?: number;
@@ -32,6 +36,7 @@ interface IncomingMergeTask {
   completed?: boolean;
   section?: string;
   tags?: string[];
+  subtasks?: unknown;
   sourceNote?: string;
   dueDisplay?: string;
   completedAt?: string;
@@ -63,25 +68,37 @@ export async function POST(request: NextRequest) {
   const remappedIds: Array<{ oldId: string | number; newId: string }> = [];
   const syncedTaskIds: string[] = [];
 
+  const noteIds = Array.from(
+    new Set(incomingNotes.map((n) => String(n.id)).filter(Boolean))
+  );
+
+  const [sameUserRows, otherUserRows] =
+    noteIds.length > 0
+      ? await Promise.all([
+          prisma.note.findMany({
+            where: { userId: user.id, id: { in: noteIds } },
+            select: { id: true },
+          }),
+          prisma.note.findMany({
+            where: { id: { in: noteIds }, userId: { not: user.id } },
+            select: { id: true },
+          }),
+        ])
+      : [[], []];
+
+  const sameUserSet = new Set(sameUserRows.map((r) => r.id));
+  const otherUserSet = new Set(otherUserRows.map((r) => r.id));
+
   for (const item of incomingNotes) {
     const rawId = String(item.id);
     if (!rawId) continue;
 
-    const existingSameUser = await prisma.note.findUnique({
-      where: { userId_id: { userId: user.id, id: rawId } },
-      select: { id: true },
-    });
-
-    if (existingSameUser) {
+    if (sameUserSet.has(rawId)) {
       syncedIds.push(item.id);
       continue;
     }
 
-    const existingOtherUser = await prisma.note.findFirst({
-      where: { id: rawId, userId: { not: user.id } },
-      select: { id: true },
-    });
-
+    const existingOtherUser = otherUserSet.has(rawId);
     const targetId = existingOtherUser
       ? deterministicRemap(user.id, rawId)
       : rawId;
@@ -103,6 +120,8 @@ export async function POST(request: NextRequest) {
             content: item.content ?? null,
             color: item.color ?? "#ffffff",
             type: item.type === "photo" ? "photo" : "text",
+            pinned: Boolean(item.pinned),
+            pinOrder: typeof item.pinOrder === "number" ? item.pinOrder : null,
             version: 1,
             ...(item.createdAt ? { createdAt: new Date(item.createdAt) } : {}),
             ...(item.updatedAt ? { updatedAt: new Date(item.updatedAt) } : {}),
@@ -120,30 +139,31 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  for (const task of incomingTasks) {
-    if (!task.id || !task.title) continue;
-    const existingTask = await prisma.task.findUnique({
-      where: { userId_id: { userId: user.id, id: task.id } },
-      select: { id: true },
+  const validTasks = incomingTasks.filter((t) => Boolean(t.id && t.title));
+  if (validTasks.length > 0) {
+    await prisma.task.createMany({
+      data: validTasks.map((task) => ({
+        userId: user.id,
+        id: task.id,
+        title: task.title,
+        completed: Boolean(task.completed),
+        section: task.section || "today",
+        tags: Array.isArray(task.tags) ? task.tags : [],
+        subtasks: sanitizeSubtasks(task.subtasks),
+        sourceNote: task.sourceNote ?? null,
+        dueDisplay: task.dueDisplay ?? "",
+        completedAt: task.completedAt ?? null,
+        version: 1,
+      })),
+      skipDuplicates: true,
     });
-
-    if (!existingTask) {
-      await prisma.task.create({
-        data: {
-          userId: user.id,
-          id: task.id,
-          title: task.title,
-          completed: Boolean(task.completed),
-          section: task.section || "today",
-          tags: Array.isArray(task.tags) ? task.tags : [],
-          sourceNote: task.sourceNote ?? null,
-          dueDisplay: task.dueDisplay ?? "",
-          completedAt: task.completedAt ?? null,
-          version: 1,
-        },
-      });
+    for (const task of validTasks) {
+      syncedTaskIds.push(task.id);
     }
-    syncedTaskIds.push(task.id);
+  }
+
+  if (syncedIds.length > 0 || remappedIds.length > 0 || syncedTaskIds.length > 0) {
+    notifyUserSync(user.id, "all");
   }
 
   return NextResponse.json({

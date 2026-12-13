@@ -22,13 +22,13 @@ interface HomeViewProps {
 
 function getTabFromPathname(pathname: string): ActiveTab {
   if (pathname.startsWith("/tasks")) return "tasks";
-  if (pathname.startsWith("/board") || pathname.startsWith("/notes")) return "board";
+  if (pathname.startsWith("/board") || pathname.startsWith("/notes")) return "notes";
   return "home";
 }
 
 function getPathForTab(tab: ActiveTab): string {
   if (tab === "tasks") return "/tasks";
-  if (tab === "board") return "/board";
+  if (tab === "notes") return "/notes";
   return "/";
 }
 
@@ -94,7 +94,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
 
       if (hasPrimaryModifier && !e.altKey && !e.shiftKey && key === "k") {
         e.preventDefault();
-        switchTab("board");
+        switchTab("notes");
         window.dispatchEvent(new CustomEvent(MORI_FOCUS_NOTES_SEARCH_EVENT));
         return;
       }
@@ -104,7 +104,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
 
       if (e.key === "/") {
         e.preventDefault();
-        switchTab("board");
+        switchTab("notes");
         window.dispatchEvent(new CustomEvent(MORI_FOCUS_NOTES_SEARCH_EVENT));
         return;
       }
@@ -113,7 +113,7 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
 
       if (key === "n") {
         e.preventDefault();
-        switchTab("board");
+        switchTab("notes");
         const defaultTag =
           selectedTag && selectedTag.toLowerCase() !== "all"
             ? `#${selectedTag.toLowerCase()}`
@@ -170,13 +170,13 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
           <TasksView />
         </div>
 
-        {/* Board (Notes) view panel */}
+        {/* Notes view panel */}
         <div
-          id="view-board"
+          id="view-notes"
           role="tabpanel"
-          aria-labelledby="tab-board"
+          aria-labelledby="tab-notes"
           className={`transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-            activeTab === "board"
+            activeTab === "notes"
               ? "opacity-100 translate-y-0 visible"
               : "opacity-0 translate-y-2 pointer-events-none absolute inset-x-0 top-0 invisible"
           }`}

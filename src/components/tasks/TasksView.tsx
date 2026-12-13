@@ -20,7 +20,7 @@ import {
   taskActions,
   TaskItem,
   TaskSection,
-  generateCurrentWeekDays,
+  SubtaskItem,
 } from "@/store/Task";
 import {
   sortThisWeekTasks,
@@ -33,13 +33,11 @@ import {
   formatCompletedDateLabel,
   getEffectiveTaskSection,
   getEffectiveDueDisplay,
-  getTaskWeekdayIndex,
-  getLaterSortKey,
-  getOverdueSortKey,
 } from "@/lib/dateTime";
 import TagSuggestionStrip from "@/components/ai/TagSuggestionStrip";
 import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
 import TaskSummaryCard from "@/components/tasks/TaskSummaryCard";
+import DialogTransition from "@/components/modal/DialogTransition";
 import { TaskCheckbox } from "@/components/tasks/TaskCheckbox";
 import { appendTagToString, formatTagInput, parseTagList } from "@/lib/geminiClient";
 import { useGeminiSuggestions } from "@/lib/useGeminiSuggestions";
@@ -296,7 +294,48 @@ function getDefaultTimeForToday(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Modern Time Picker (Designed to match Modern Date Picker aesthetic)
+// Time Slot Helper (15-minute intervals)
+// ---------------------------------------------------------------------------
+interface TimeSlotOption {
+  value: string;
+  label: string;
+  minutes: number;
+}
+
+function buildTimeSlots(is24h: boolean, isToday: boolean): TimeSlotOption[] {
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const slots: TimeSlotOption[] = [];
+
+  for (let m = 0; m < 1440; m += 15) {
+    if (isToday && m <= nowMin) continue;
+    const h24 = Math.floor(m / 60);
+    const minStr = String(m % 60).padStart(2, "0");
+    if (is24h) {
+      const formatted = `${String(h24).padStart(2, "0")}:${minStr}`;
+      slots.push({ value: formatted, label: formatted, minutes: m });
+    } else {
+      const period = h24 >= 12 ? "PM" : "AM";
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      const formatted = `${h12}:${minStr} ${period}`;
+      slots.push({ value: formatted, label: formatted, minutes: m });
+    }
+  }
+  return slots;
+}
+
+function formatTimeValueForFormat(timeStr: string, targetIs24h: boolean): string {
+  if (!timeStr) return "";
+  const p = parseTimeString(timeStr);
+  const totalMin = toMinutes(p.hour, p.minute, p.period, p.is24h);
+  const t = minutesToTime(totalMin, targetIs24h);
+  return targetIs24h
+    ? `${String(t.hour).padStart(2, "0")}:${t.minute}`
+    : `${t.hour}:${t.minute} ${t.period}`;
+}
+
+// ---------------------------------------------------------------------------
+// Modern Time Picker (Scrollable 15-min slot list matching DateTime picker)
 // ---------------------------------------------------------------------------
 interface ModernTimePickerProps {
   value: string;
@@ -305,6 +344,7 @@ interface ModernTimePickerProps {
   allowClear?: boolean;
   isToday?: boolean;
   fullWidthOnMobile?: boolean;
+  size?: "sm" | "md";
 }
 
 export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
@@ -314,94 +354,55 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
   allowClear = false,
   isToday = false,
   fullWidthOnMobile = false,
+  size = "sm",
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [popoverShift, setPopoverShift] = useState(0);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const hourInputRef = useRef<HTMLInputElement>(null);
-  const minuteInputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [is24h, setIs24h] = useState(() => parseTimeString(value).is24h);
 
-  const [prevValue, setPrevValue] = useState(value);
-  const initialParsed = parseTimeString(value);
-  const [hour, setHour] = useState(initialParsed.hour);
-  const [minute, setMinute] = useState(initialParsed.minute);
-  const [period, setPeriod] = useState<"AM" | "PM">(initialParsed.period);
-  const [is24h, setIs24h] = useState(initialParsed.is24h);
+  useEffect(() => {
+    if (value) {
+      setIs24h(parseTimeString(value).is24h);
+    }
+  }, [value]);
 
-  const [hourDirection, setHourDirection] = useState<"up" | "down" | "none">("none");
-  const [minuteDirection, setMinuteDirection] = useState<"up" | "down" | "none">("none");
-  const [isEditingHour, setIsEditingHour] = useState(false);
-  const [isEditingMinute, setIsEditingMinute] = useState(false);
+  const slots = useMemo(() => buildTimeSlots(is24h, isToday), [is24h, isToday]);
 
-  // Sync state during render when incoming prop changes
-  if (value !== prevValue) {
-    setPrevValue(value);
+  const selectedMinutes = useMemo(() => {
+    if (!value) return null;
     const p = parseTimeString(value);
-    let h = p.hour;
-    let m = p.minute;
-    let pr = p.period;
-    if (isToday) {
-      const now = new Date();
-      const nowMin = now.getHours() * 60 + now.getMinutes();
-      if (toMinutes(h, m, pr, p.is24h) <= nowMin) {
-        const earliest = getEarliestValidTime(p.is24h);
-        h = earliest.hour;
-        m = earliest.minute;
-        pr = earliest.period;
-      }
-    }
-    setHour(h);
-    setMinute(m);
-    setPeriod(pr);
-    setIs24h(p.is24h);
-    setHourDirection("none");
-    setMinuteDirection("none");
-  }
-
-  const getNowMinutes = () => {
-    const now = new Date();
-    return now.getHours() * 60 + now.getMinutes();
-  };
-
-  const emitTime = (h: number, m: string, p: "AM" | "PM", is24: boolean) => {
-    const mStr = m.padStart(2, "0");
-    if (is24) {
-      const formatted = `${String(h).padStart(2, "0")}:${mStr}`;
-      onChange(formatted);
-    } else {
-      const formatted = `${h}:${mStr} ${p}`;
-      onChange(formatted);
-    }
-  };
+    return toMinutes(p.hour, p.minute, p.period, p.is24h);
+  }, [value]);
 
   const handleToggleOpen = () => {
     const nextOpen = !isOpen;
     if (nextOpen && popoverRef.current && typeof window !== "undefined") {
       const rect = popoverRef.current.getBoundingClientRect();
-      const popoverWidth = 248;
+      const popoverWidth = 260;
       const overflowRight = rect.left + popoverWidth - (window.innerWidth - 12);
       setPopoverShift(overflowRight > 0 ? Math.min(overflowRight, Math.max(0, rect.left - 12)) : 0);
     }
-    if (nextOpen && isToday) {
-      const nowMin = getNowMinutes();
-      if (toMinutes(hour, minute, period, is24h) <= nowMin) {
-        const earliest = getEarliestValidTime(is24h);
-        setHour(earliest.hour);
-        setMinute(earliest.minute);
-        setPeriod(earliest.period);
-        emitTime(earliest.hour, earliest.minute, earliest.period, is24h);
-      }
-    }
     setIsOpen(nextOpen);
   };
+
+  // Scroll selected or 09:00 slot into view when opened
+  useEffect(() => {
+    if (!isOpen || !listRef.current) return;
+    const target =
+      listRef.current.querySelector<HTMLElement>('[data-selected="true"]') ??
+      listRef.current.querySelector<HTMLElement>('[data-default-scroll="true"]');
+    if (target) {
+      target.scrollIntoView({ block: "center" });
+    }
+  }, [isOpen, is24h]);
 
   // Close on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
         setIsOpen(false);
-        setIsEditingHour(false);
-        setIsEditingMinute(false);
       }
     };
     if (isOpen) {
@@ -412,280 +413,30 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
     };
   }, [isOpen]);
 
-  // Close on Escape key
+  // Close on Escape key without closing parent dialog
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.stopPropagation();
         setIsOpen(false);
-        setIsEditingHour(false);
-        setIsEditingMinute(false);
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [isOpen]);
-
-  // Auto-repeat when holding up/down chevron buttons
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
-
-  const stopAutoRepeat = () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    timerRef.current = null;
-    intervalRef.current = null;
-  };
-
-  const startAutoRepeat = (action: () => void) => {
-    stopAutoRepeat();
-    action();
-    timerRef.current = setTimeout(() => {
-      intervalRef.current = setInterval(() => {
-        action();
-      }, 160);
-    }, 450);
-  };
-
-  // Check which actions are enabled
-  const canHourUp = useMemo(() => {
-    if (!isToday) return true;
-    const currentTotal = toMinutes(hour, minute, period, is24h);
-    return currentTotal + 60 <= 1439;
-  }, [isToday, hour, minute, period, is24h]);
-
-  const canHourDown = useMemo(() => {
-    if (!isToday) return true;
-    const nowMin = getNowMinutes();
-    const currentTotal = toMinutes(hour, minute, period, is24h);
-    const currentH24 = Math.floor(currentTotal / 60);
-    const prevH24 = currentH24 - 1;
-    if (prevH24 < 0) return false;
-    return prevH24 * 60 + 59 > nowMin;
-  }, [isToday, hour, minute, period, is24h]);
-
-  const canMinuteUp = useMemo(() => {
-    if (!isToday) return true;
-    const currentTotal = toMinutes(hour, minute, period, is24h);
-    return currentTotal < 1439;
-  }, [isToday, hour, minute, period, is24h]);
-
-  const canMinuteDown = useMemo(() => {
-    if (!isToday) return true;
-    const nowMin = getNowMinutes();
-    const currentMin = parseInt(minute, 10) || 0;
-    const nextMin = Math.ceil(currentMin / 5) * 5 - 5;
-    if (nextMin < 0) return false;
-    const h24 = Math.floor(toMinutes(hour, 0, period, is24h) / 60);
-    return h24 * 60 + nextMin > nowMin;
-  }, [isToday, hour, minute, period, is24h]);
-
-  const isAMAllowed = useMemo(() => {
-    if (!isToday) return true;
-    const now = new Date();
-    return now.getHours() < 12;
-  }, [isToday]);
-
-  const handleHourUp = () => {
-    setHourDirection("up");
-    const currentTotal = toMinutes(hour, minute, period, is24h);
-    let nextTotal = currentTotal + 60;
-    if (nextTotal > 1439) {
-      if (isToday) return;
-      nextTotal = nextTotal % 1440;
-    }
-    const t = minutesToTime(nextTotal, is24h);
-    setHour(t.hour);
-    setPeriod(t.period);
-    emitTime(t.hour, minute, t.period, is24h);
-  };
-
-  const handleHourDown = () => {
-    const nowMin = getNowMinutes();
-    const currentTotal = toMinutes(hour, minute, period, is24h);
-    const currentH24 = Math.floor(currentTotal / 60);
-    const prevH24 = currentH24 - 1;
-    if (prevH24 < 0) {
-      if (isToday) return;
-      const nextTotal = 23 * 60 + (parseInt(minute, 10) || 0);
-      const t = minutesToTime(nextTotal, is24h);
-      setHourDirection("down");
-      setHour(t.hour);
-      setPeriod(t.period);
-      emitTime(t.hour, minute, t.period, is24h);
-      return;
-    }
-
-    if (isToday && prevH24 * 60 + 59 <= nowMin) {
-      return;
-    }
-
-    setHourDirection("down");
-    let nextMin = parseInt(minute, 10) || 0;
-    if (isToday && prevH24 * 60 + nextMin <= nowMin) {
-      nextMin = Math.min(55, Math.ceil((nowMin % 60 + 1) / 5) * 5);
-    }
-    const nextTotal = prevH24 * 60 + nextMin;
-    const t = minutesToTime(nextTotal, is24h);
-    setHour(t.hour);
-    setMinute(t.minute);
-    setPeriod(t.period);
-    emitTime(t.hour, t.minute, t.period, is24h);
-  };
-
-  const handleMinuteUp = (shiftKey = false) => {
-    setMinuteDirection("up");
-    const currentMin = parseInt(minute, 10) || 0;
-    let nextMin: number;
-    if (shiftKey) {
-      nextMin = currentMin >= 59 ? 0 : currentMin + 1;
-    } else {
-      nextMin = Math.floor(currentMin / 5) * 5 + 5;
-      if (nextMin >= 60) nextMin = 0;
-    }
-
-    if (isToday && nextMin === 0) {
-      const nowMin = getNowMinutes();
-      const h24 = Math.floor(toMinutes(hour, 0, period, is24h) / 60);
-      if (h24 * 60 <= nowMin) {
-        nextMin = shiftKey ? 59 : 55;
-      }
-    }
-    const nextStr = String(nextMin).padStart(2, "0");
-    setMinute(nextStr);
-    emitTime(hour, nextStr, period, is24h);
-  };
-
-  const handleMinuteDown = (shiftKey = false) => {
-    const currentMin = parseInt(minute, 10) || 0;
-    const nowMin = getNowMinutes();
-    const h24 = Math.floor(toMinutes(hour, 0, period, is24h) / 60);
-
-    let nextMin: number;
-    if (shiftKey) {
-      nextMin = currentMin <= 0 ? 59 : currentMin - 1;
-    } else {
-      nextMin = Math.ceil(currentMin / 5) * 5 - 5;
-      if (nextMin < 0) nextMin = isToday ? 0 : 55;
-    }
-
-    if (isToday && h24 * 60 + nextMin <= nowMin) {
-      return;
-    }
-
-    setMinuteDirection("down");
-    const nextStr = String(nextMin).padStart(2, "0");
-    setMinute(nextStr);
-    emitTime(hour, nextStr, period, is24h);
-  };
-
-  const handleSelectAM = () => {
-    if (!isAMAllowed) return;
-    setHourDirection("none");
-    setMinuteDirection("none");
-    let newHour = hour;
-    if (is24h) {
-      if (newHour === 0) newHour = 12;
-      else if (newHour > 12) newHour = newHour - 12;
-    }
-    let newMin = minute;
-    if (isToday) {
-      const nowMin = getNowMinutes();
-      if (toMinutes(newHour, newMin, "AM", false) <= nowMin) {
-        const earliest = getEarliestValidTime(false);
-        newHour = earliest.hour;
-        newMin = earliest.minute;
-      }
-    }
-    setIs24h(false);
-    setPeriod("AM");
-    setHour(newHour);
-    setMinute(newMin);
-    emitTime(newHour, newMin, "AM", false);
-  };
-
-  const handleSelectPM = () => {
-    setHourDirection("none");
-    setMinuteDirection("none");
-    let newHour = hour;
-    if (is24h) {
-      if (newHour === 0) newHour = 12;
-      else if (newHour > 12) newHour = newHour - 12;
-    }
-    let newMin = minute;
-    if (isToday) {
-      const nowMin = getNowMinutes();
-      if (toMinutes(newHour, newMin, "PM", false) <= nowMin) {
-        const earliest = getEarliestValidTime(false);
-        newHour = earliest.hour;
-        newMin = earliest.minute;
-      }
-    }
-    setIs24h(false);
-    setPeriod("PM");
-    setHour(newHour);
-    setMinute(newMin);
-    emitTime(newHour, newMin, "PM", false);
-  };
-
-  const handleSelect24h = () => {
-    setHourDirection("none");
-    setMinuteDirection("none");
-    let newHour = hour;
-    if (!is24h) {
-      if (period === "AM") {
-        newHour = newHour === 12 ? 0 : newHour;
-      } else {
-        newHour = newHour === 12 ? 12 : newHour + 12;
-      }
-    }
-    let newMin = minute;
-    if (isToday) {
-      const nowMin = getNowMinutes();
-      if (toMinutes(newHour, newMin, period, true) <= nowMin) {
-        const earliest = getEarliestValidTime(true);
-        newHour = earliest.hour;
-        newMin = earliest.minute;
-      }
-    }
-    setIs24h(true);
-    setHour(newHour);
-    setMinute(newMin);
-    emitTime(newHour, newMin, period, true);
-  };
-
-  const handleHourBlur = () => {
-    setIsEditingHour(false);
-    if (isToday) {
-      const nowMin = getNowMinutes();
-      if (toMinutes(hour, minute, period, is24h) <= nowMin) {
-        const earliest = getEarliestValidTime(is24h);
-        setHour(earliest.hour);
-        setMinute(earliest.minute);
-        setPeriod(earliest.period);
-        emitTime(earliest.hour, earliest.minute, earliest.period, is24h);
-      }
-    }
-  };
-
-  const handleMinuteBlur = () => {
-    setIsEditingMinute(false);
-    if (isToday) {
-      const nowMin = getNowMinutes();
-      if (toMinutes(hour, minute, period, is24h) <= nowMin) {
-        const earliest = getEarliestValidTime(is24h);
-        setHour(earliest.hour);
-        setMinute(earliest.minute);
-        setPeriod(earliest.period);
-        emitTime(earliest.hour, earliest.minute, earliest.period, is24h);
-      }
-    }
-  };
 
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
     onChange("");
     setIsOpen(false);
+  };
+
+  const handleToggleFormat = (next24h: boolean) => {
+    setIs24h(next24h);
+    if (value) {
+      onChange(formatTimeValueForFormat(value, next24h));
+    }
   };
 
   return (
@@ -696,15 +447,21 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
       <button
         type="button"
         onClick={handleToggleOpen}
-        className={`h-9 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all shadow-xs cursor-pointer select-none ${
+        className={`${
+          size === "md"
+            ? "h-10 sm:h-9 px-3.5 rounded-full text-[13px]"
+            : "h-9 px-3 rounded-xl text-xs"
+        } border flex items-center gap-2 font-normal transition-colors cursor-pointer select-none ${
           fullWidthOnMobile ? "w-full sm:w-auto justify-center" : ""
         } ${
           isOpen
-            ? "bg-white dark:bg-stone-800 border-stone-400 dark:border-stone-500 ring-2 ring-stone-400/20 text-stone-900 dark:text-stone-100"
-            : "bg-white dark:bg-stone-800 border-stone-300 dark:border-stone-700 hover:border-stone-400 dark:hover:border-stone-600 text-stone-800 dark:text-stone-200"
+            ? "bg-white dark:bg-stone-900 border-stone-400 dark:border-white/[0.2] text-stone-800 dark:text-stone-200"
+            : "bg-white dark:bg-stone-900/70 border-stone-200/80 dark:border-white/[0.08] hover:border-stone-300 dark:hover:border-white/[0.16] text-stone-600 dark:text-stone-300"
         }`}
       >
-        <AccessTimeOutlined className="!text-[15px] text-stone-400 dark:text-stone-500 shrink-0" />
+        <AccessTimeOutlined
+          className="!text-[15px] text-stone-400 dark:text-stone-500 shrink-0"
+        />
         <span className="leading-none">{value || placeholder}</span>
         {allowClear && value && (
           <span
@@ -717,294 +474,110 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
         )}
       </button>
 
-      {isOpen && (
-        <div
-          style={{ left: -popoverShift }}
-          className="absolute top-full mt-1.5 z-50 w-[248px] rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-xl dark:shadow-2xl dark:shadow-black/70 p-3.5 select-none animate-fadeIn backdrop-blur-md"
-        >
-          <style>{`
-            @keyframes smoothNumUpIn {
-              from { transform: translateY(75%); opacity: 0; }
-              to { transform: translateY(0); opacity: 1; }
-            }
-            @keyframes smoothNumUpOut {
-              from { transform: translateY(0); opacity: 1; }
-              to { transform: translateY(-75%); opacity: 0; }
-            }
-            @keyframes smoothNumDownIn {
-              from { transform: translateY(-75%); opacity: 0; }
-              to { transform: translateY(0); opacity: 1; }
-            }
-            @keyframes smoothNumDownOut {
-              from { transform: translateY(0); opacity: 1; }
-              to { transform: translateY(75%); opacity: 0; }
-            }
-          `}</style>
-
-          {/* Top Arrow Pointer (matching screenshot) */}
-          <div
-            style={{ left: Math.min(220, 16 + popoverShift) }}
-            className="absolute -top-1.5 w-3 h-3 rotate-45 bg-white dark:bg-stone-900 border-t border-l border-stone-200 dark:border-stone-800 rounded-tl-[2px]"
-          />
-
-          {/* Header */}
-          <div className="text-[10px] font-semibold tracking-widest text-stone-400 dark:text-[#88988a] uppercase text-center mb-2.5">
-            SELECT TIME
+      <div
+        style={{ left: -popoverShift }}
+        aria-hidden={!isOpen}
+        className={`absolute top-full mt-2 z-50 w-[260px] rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-2xl dark:shadow-black/70 overflow-hidden select-none origin-top transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isOpen
+            ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
+            : "opacity-0 scale-95 -translate-y-1 pointer-events-none"
+        }`}
+      >
+          {/* Header with 12h / 24h toggle */}
+          <div className="px-4 pt-3.5 pb-2.5 flex items-center justify-between border-b border-stone-100 dark:border-stone-800">
+            <span className="text-xs font-semibold text-stone-700 dark:text-stone-200">
+              Select time
+            </span>
+            <div className="inline-flex items-center rounded-full bg-stone-100 dark:bg-stone-800 p-1 text-xs font-medium gap-0.5">
+              <button
+                type="button"
+                onClick={() => handleToggleFormat(false)}
+                className={`px-2.5 py-1 rounded-full transition-all duration-200 cursor-pointer ${
+                  !is24h
+                    ? "bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs"
+                    : "text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200"
+                }`}
+              >
+                12h
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleFormat(true)}
+                className={`px-2.5 py-1 rounded-full transition-all duration-200 cursor-pointer ${
+                  is24h
+                    ? "bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs"
+                    : "text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200"
+                }`}
+              >
+                24h
+              </button>
+            </div>
           </div>
 
-          {/* Stepper & Format Controls */}
-          <div className="flex items-center justify-between px-0.5">
-            {/* Steppers Area (Hour : Minute) */}
-            <div className="flex items-center gap-1">
-              {/* Hour Column */}
-              <div className="flex flex-col items-center">
-                <button
-                  type="button"
-                  disabled={!canHourUp}
-                  onPointerDown={(e) => {
-                    if (e.pointerType === "mouse" && e.button !== 0) return;
-                    startAutoRepeat(handleHourUp);
-                  }}
-                  onPointerUp={stopAutoRepeat}
-                  onPointerLeave={stopAutoRepeat}
-                  onPointerCancel={stopAutoRepeat}
-                  className={`w-12 h-7.5 rounded-lg flex items-center justify-center transition-all ${
-                    !canHourUp
-                      ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600"
-                      : "text-stone-500 hover:text-stone-900 dark:text-[#9fb0a2] dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#343e35] active:scale-95 cursor-pointer"
-                  }`}
-                  title={canHourUp ? "Increment hour" : "Cannot increment hour"}
-                  aria-label="Increment hour"
-                >
-                  <svg className="w-4.5 h-4.5 text-current" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="m18 15-6-6-6 6" />
-                  </svg>
-                </button>
-
-                <SmoothNumber
-                  value={String(hour).padStart(2, "0")}
-                  direction={hourDirection}
-                  isEditing={isEditingHour}
-                  onStartEdit={() => setIsEditingHour(true)}
-                  inputRef={hourInputRef}
-                  onChange={(e) => {
-                    const val = e.target.value.replace(/\D/g, "").slice(-2);
-                    if (!val) return;
-                    const n = parseInt(val, 10);
-                    const max = is24h ? 23 : 12;
-                    const min = is24h ? 0 : 1;
-                    if (n >= min && n <= max) {
-                      setHour(n);
-                      setHourDirection("none");
-                      emitTime(n, minute, period, is24h);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "ArrowUp") {
-                      e.preventDefault();
-                      if (canHourUp) handleHourUp();
-                    } else if (e.key === "ArrowDown") {
-                      e.preventDefault();
-                      if (canHourDown) handleHourDown();
-                    } else if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleHourBlur();
-                    }
-                  }}
-                  onBlur={handleHourBlur}
-                  onWheel={(e) => {
-                    e.preventDefault();
-                    if (e.deltaY < 0 && canHourUp) handleHourUp();
-                    else if (e.deltaY > 0 && canHourDown) handleHourDown();
-                  }}
-                />
-
-                <button
-                  type="button"
-                  disabled={!canHourDown}
-                  onPointerDown={(e) => {
-                    if (e.pointerType === "mouse" && e.button !== 0) return;
-                    startAutoRepeat(handleHourDown);
-                  }}
-                  onPointerUp={stopAutoRepeat}
-                  onPointerLeave={stopAutoRepeat}
-                  onPointerCancel={stopAutoRepeat}
-                  className={`w-12 h-7.5 rounded-lg flex items-center justify-center transition-all ${
-                    !canHourDown
-                      ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600"
-                      : "text-stone-500 hover:text-stone-900 dark:text-[#9fb0a2] dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#343e35] active:scale-95 cursor-pointer"
-                  }`}
-                  title={canHourDown ? "Decrement hour" : "Cannot select past hour"}
-                  aria-label="Decrement hour"
-                >
-                  <svg className="w-4.5 h-4.5 text-current" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-              </div>
-
-              {/* Colon */}
-              <div className="w-3.5 flex items-center justify-center text-xl font-semibold text-stone-400 dark:text-[#88988a] select-none pb-0.5">
-                :
-              </div>
-
-              {/* Minute Column */}
-              <div className="flex flex-col items-center">
-                <button
-                  type="button"
-                  disabled={!canMinuteUp}
-                  onPointerDown={(e) => {
-                    if (e.pointerType === "mouse" && e.button !== 0) return;
-                    const shift = e.shiftKey;
-                    startAutoRepeat(() => handleMinuteUp(shift));
-                  }}
-                  onPointerUp={stopAutoRepeat}
-                  onPointerLeave={stopAutoRepeat}
-                  onPointerCancel={stopAutoRepeat}
-                  className={`w-12 h-7.5 rounded-lg flex items-center justify-center transition-all ${
-                    !canMinuteUp
-                      ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600"
-                      : "text-stone-500 hover:text-stone-900 dark:text-[#9fb0a2] dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#343e35] active:scale-95 cursor-pointer"
-                  }`}
-                  title="Increment minute (Shift for 1 min)"
-                  aria-label="Increment minute"
-                >
-                  <svg className="w-4.5 h-4.5 text-current" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="m18 15-6-6-6 6" />
-                  </svg>
-                </button>
-
-                <SmoothNumber
-                  value={minute}
-                  direction={minuteDirection}
-                  isEditing={isEditingMinute}
-                  onStartEdit={() => setIsEditingMinute(true)}
-                  inputRef={minuteInputRef}
-                  onChange={(e) => {
-                    const val = e.target.value.replace(/\D/g, "").slice(-2);
-                    if (!val) return;
-                    const n = parseInt(val, 10);
-                    if (n >= 0 && n <= 59) {
-                      const padded = String(n).padStart(2, "0");
-                      setMinute(padded);
-                      setMinuteDirection("none");
-                      emitTime(hour, padded, period, is24h);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "ArrowUp") {
-                      e.preventDefault();
-                      if (canMinuteUp) handleMinuteUp(e.shiftKey);
-                    } else if (e.key === "ArrowDown") {
-                      e.preventDefault();
-                      if (canMinuteDown) handleMinuteDown(e.shiftKey);
-                    } else if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleMinuteBlur();
-                    }
-                  }}
-                  onBlur={handleMinuteBlur}
-                  onWheel={(e) => {
-                    e.preventDefault();
-                    if (e.deltaY < 0 && canMinuteUp) handleMinuteUp(e.shiftKey);
-                    else if (e.deltaY > 0 && canMinuteDown) handleMinuteDown(e.shiftKey);
-                  }}
-                />
-
-                <button
-                  type="button"
-                  disabled={!canMinuteDown}
-                  onPointerDown={(e) => {
-                    if (e.pointerType === "mouse" && e.button !== 0) return;
-                    const shift = e.shiftKey;
-                    startAutoRepeat(() => handleMinuteDown(shift));
-                  }}
-                  onPointerUp={stopAutoRepeat}
-                  onPointerLeave={stopAutoRepeat}
-                  onPointerCancel={stopAutoRepeat}
-                  className={`w-12 h-7.5 rounded-lg flex items-center justify-center transition-all ${
-                    !canMinuteDown
-                      ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600"
-                      : "text-stone-500 hover:text-stone-900 dark:text-[#9fb0a2] dark:hover:text-white hover:bg-stone-100 dark:hover:bg-[#343e35] active:scale-95 cursor-pointer"
-                  }`}
-                  title={canMinuteDown ? "Decrement minute (Shift for 1 min)" : "Cannot select past minute"}
-                  aria-label="Decrement minute"
-                >
-                  <svg className="w-4.5 h-4.5 text-current" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            {/* Vertical Separator */}
-            <div className="w-px h-24 bg-stone-200 dark:bg-stone-800 mx-3" />
-
-            {/* Right Format Column (AM / PM / 24 hr) */}
-            <div className="flex flex-col gap-1.5 justify-center">
-              <button
-                type="button"
-                disabled={!isAMAllowed}
-                onClick={handleSelectAM}
-                className={`w-16 h-7.5 rounded-lg text-xs font-semibold tracking-wider transition-all flex items-center justify-center ${
-                  !isAMAllowed
-                    ? "opacity-25 cursor-not-allowed pointer-events-none text-stone-400 dark:text-stone-600 border border-transparent"
-                    : !is24h && period === "AM"
-                    ? "bg-stone-900 text-white dark:bg-[#38433a] dark:text-[#f0fdf4] dark:border dark:border-[#526356] shadow-sm font-bold cursor-pointer"
-                    : "text-stone-500 hover:text-stone-900 dark:text-[#88988a] dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-[#28312a] border border-transparent cursor-pointer"
-                }`}
-                title={isAMAllowed ? "AM" : "AM already passed today"}
-              >
-                AM
-              </button>
-              <button
-                type="button"
-                onClick={handleSelectPM}
-                className={`w-16 h-7.5 rounded-lg text-xs font-semibold tracking-wider transition-all cursor-pointer flex items-center justify-center ${
-                  !is24h && period === "PM"
-                    ? "bg-stone-900 text-white dark:bg-[#38433a] dark:text-[#f0fdf4] dark:border dark:border-[#526356] shadow-sm font-bold"
-                    : "text-stone-500 hover:text-stone-900 dark:text-[#88988a] dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-[#28312a] border border-transparent"
-                }`}
-              >
-                PM
-              </button>
-              <button
-                type="button"
-                onClick={handleSelect24h}
-                className={`w-16 h-7.5 rounded-lg text-xs font-semibold tracking-tight transition-all cursor-pointer flex items-center justify-center ${
-                  is24h
-                    ? "bg-stone-900 text-white dark:bg-[#38433a] dark:text-[#f0fdf4] dark:border dark:border-[#526356] shadow-sm font-bold"
-                    : "text-stone-500 hover:text-stone-900 dark:text-[#88988a] dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-[#28312a] border border-transparent"
-                }`}
-              >
-                24 hr
-              </button>
-            </div>
+          {/* Scrollable Time Slot List */}
+          <div
+            ref={listRef}
+            className="max-h-[256px] overflow-y-auto p-3.5 flex flex-col gap-2.5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-stone-300/70 dark:[&::-webkit-scrollbar-thumb]:bg-stone-700"
+          >
+            {slots.length === 0 ? (
+              <p className="text-xs text-stone-400 dark:text-stone-500 text-center py-6">
+                No remaining slots today
+              </p>
+            ) : (
+              slots.map((slot) => {
+                const isSelected = selectedMinutes === slot.minutes;
+                const isDefaultScroll = slot.minutes === 9 * 60;
+                return (
+                  <button
+                    key={slot.value}
+                    type="button"
+                    data-selected={isSelected ? "true" : undefined}
+                    data-default-scroll={isDefaultScroll ? "true" : undefined}
+                    onClick={() => {
+                      if (allowClear && isSelected) {
+                        onChange("");
+                      } else {
+                        onChange(slot.value);
+                      }
+                      setIsOpen(false);
+                    }}
+                    className={`w-full h-10 px-4 rounded-full text-[13px] font-medium flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] cursor-pointer shrink-0 ${
+                      isSelected
+                        ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-950 font-semibold shadow-xs"
+                        : "bg-stone-50 dark:bg-stone-800/60 border border-stone-200/80 dark:border-stone-700/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800"
+                    }`}
+                  >
+                    {slot.label}
+                  </button>
+                );
+              })
+            )}
           </div>
 
           {/* Footer */}
-          <div className="pt-2.5 mt-2.5 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between">
+          <div className="px-3 py-2.5 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between gap-2 bg-stone-50/60 dark:bg-stone-900/80">
             {allowClear && value ? (
               <button
                 type="button"
                 onClick={handleClear}
-                className="text-xs font-medium text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 cursor-pointer"
+                className="text-xs font-medium text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer"
               >
                 Clear
               </button>
             ) : (
-              <span />
+              <span className="text-[11px] text-stone-400 dark:text-stone-500">
+                15 min slots
+              </span>
             )}
             <button
               type="button"
               onClick={() => setIsOpen(false)}
-              className="h-8 px-5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white dark:bg-[#38433a] dark:hover:bg-[#455348] dark:text-stone-100 text-xs font-semibold shadow-xs transition-all cursor-pointer ml-auto"
+              className="h-7 px-3.5 rounded-full bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs font-semibold transition-colors cursor-pointer"
             >
               Done
             </button>
           </div>
         </div>
-      )}
     </div>
   );
 };
@@ -1017,6 +590,7 @@ interface ModernDayPickerProps {
   onChange: (day: string) => void;
   options: { day: string; dateStr: string }[];
   fullWidthOnMobile?: boolean;
+  size?: "sm" | "md";
 }
 
 const ModernDayPicker: React.FC<ModernDayPickerProps> = ({
@@ -1024,6 +598,7 @@ const ModernDayPicker: React.FC<ModernDayPickerProps> = ({
   onChange,
   options,
   fullWidthOnMobile = false,
+  size = "sm",
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -1066,7 +641,11 @@ const ModernDayPicker: React.FC<ModernDayPickerProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={`h-9 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all shadow-xs cursor-pointer select-none ${
+        className={`${
+          size === "md"
+            ? "h-9 px-3.5 rounded-full text-xs sm:text-[13px]"
+            : "h-9 px-3 rounded-xl text-xs"
+        } border flex items-center gap-2 font-medium transition-all shadow-xs cursor-pointer select-none ${
           fullWidthOnMobile ? "w-full sm:w-auto justify-center" : ""
         } ${
           isOpen
@@ -1074,7 +653,9 @@ const ModernDayPicker: React.FC<ModernDayPickerProps> = ({
             : "bg-white dark:bg-stone-800 border-stone-300 dark:border-stone-700 hover:border-stone-400 dark:hover:border-stone-600 text-stone-800 dark:text-stone-200"
         }`}
       >
-        <CalendarTodayOutlined className="!text-[14px] text-stone-400 dark:text-stone-500 shrink-0" />
+        <CalendarTodayOutlined
+          className="!text-[14px] text-stone-400 dark:text-stone-500 shrink-0"
+        />
         <span>{displayLabel}</span>
         <svg
           className={`w-3.5 h-3.5 text-stone-400 dark:text-stone-500 transition-transform duration-200 shrink-0 ${
@@ -1123,47 +704,125 @@ const ModernDayPicker: React.FC<ModernDayPickerProps> = ({
 };
 
 // ---------------------------------------------------------------------------
-// Modern Date Picker
+// Modern Combined Date & Time Picker (Calendar + Time Slots)
 // ---------------------------------------------------------------------------
-interface ModernDatePickerProps {
-  value: string;
-  onChange: (dateDisplay: string) => void;
-  disabled?: boolean;
-  onEnable?: () => void;
+interface ModernDateTimePickerProps {
+  dateValue: string;
+  timeValue: string;
+  isNoDate: boolean;
+  onChangeDate: (dateDisplay: string) => void;
+  onChangeTime: (timeDisplay: string) => void;
+  onChangeNoDate: (noDate: boolean) => void;
   minDate?: Date;
   fullWidthOnMobile?: boolean;
+  size?: "sm" | "md";
 }
 
-const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
-  value,
-  onChange,
-  disabled = false,
-  onEnable,
+const ModernDateTimePicker: React.FC<ModernDateTimePickerProps> = ({
+  dateValue,
+  timeValue,
+  isNoDate,
+  onChangeDate,
+  onChangeTime,
+  onChangeNoDate,
   minDate,
   fullWidthOnMobile = false,
+  size = "sm",
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  const [popoverShift, setPopoverShift] = useState(0);
   const [viewDate, setViewDate] = useState(() => new Date());
+  const [monthDirection, setMonthDirection] = useState<"next" | "prev" | "none">("none");
+  const [is24h, setIs24h] = useState(() => parseTimeString(timeValue).is24h);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const timeListRef = useRef<HTMLDivElement>(null);
+  const calendarSwipeRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (timeValue) {
+      setIs24h(parseTimeString(timeValue).is24h);
+    }
+  }, [timeValue]);
 
   const today = useMemo(() => {
     const base = minDate || new Date();
     return new Date(base.getFullYear(), base.getMonth(), base.getDate());
   }, [minDate]);
 
+  const isSelectedDateToday = useMemo(() => {
+    if (isNoDate || !dateValue) return false;
+    const todayStr = today.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return dateValue.trim() === todayStr.trim();
+  }, [isNoDate, dateValue, today]);
+
+  const timeSlots = useMemo(
+    () => buildTimeSlots(is24h, isSelectedDateToday),
+    [is24h, isSelectedDateToday]
+  );
+
+  const selectedMinutes = useMemo(() => {
+    if (!timeValue) return null;
+    const p = parseTimeString(timeValue);
+    return toMinutes(p.hour, p.minute, p.period, p.is24h);
+  }, [timeValue]);
+
+  const handleToggleOpen = () => {
+    const nextOpen = !isOpen;
+    if (nextOpen && popoverRef.current && typeof window !== "undefined") {
+      const rect = popoverRef.current.getBoundingClientRect();
+      const popoverWidth = Math.min(490, window.innerWidth - 24);
+      const maxLeft = Math.max(12, window.innerWidth - 12 - popoverWidth);
+      const desiredLeft = Math.max(12, Math.min(rect.left, maxLeft));
+      setPopoverShift(rect.left - desiredLeft);
+    }
+    setIsOpen(nextOpen);
+  };
+
+  // Scroll selected or 09:00 slot into view when opened
   useEffect(() => {
+    if (!isOpen || !timeListRef.current) return;
+    const target =
+      timeListRef.current.querySelector<HTMLElement>('[data-selected="true"]') ??
+      timeListRef.current.querySelector<HTMLElement>('[data-default-scroll="true"]');
+    if (target) {
+      target.scrollIntoView({ block: "center" });
+    }
+  }, [isOpen, is24h]);
+
+  useEffect(() => {
+    if (!isOpen || isMobile) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
         setIsOpen(false);
       }
     };
-    if (isOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
+    document.addEventListener("mousedown", handleClickOutside);
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [isOpen]);
+  }, [isOpen, isMobile]);
+
+  useEffect(() => {
+    if (!isOpen || isMobile) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [isOpen, isMobile]);
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -1177,12 +836,10 @@ const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
     year: "numeric",
   });
 
-  // Calculate calendar days
   const calendarDays = useMemo(() => {
     const firstDay = new Date(year, month, 1).getDay();
     const totalDays = new Date(year, month + 1, 0).getDate();
     const days: (number | null)[] = [];
-
     for (let i = 0; i < firstDay; i++) {
       days.push(null);
     }
@@ -1192,36 +849,349 @@ const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
     return days;
   }, [year, month]);
 
-  const handlePrevMonth = (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handlePrevMonth = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
     if (isPrevMonthDisabled) return;
+    setMonthDirection("prev");
     setViewDate(new Date(year, month - 1, 1));
   };
 
-  const handleNextMonth = (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleNextMonth = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setMonthDirection("next");
     setViewDate(new Date(year, month + 1, 1));
+  };
+
+  const handleCalendarTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    calendarSwipeRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  };
+
+  const handleCalendarTouchEnd = (e: React.TouchEvent) => {
+    const start = calendarSwipeRef.current;
+    calendarSwipeRef.current = null;
+    if (!start || e.changedTouches.length === 0) return;
+
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx < 0) {
+        handleNextMonth();
+      } else {
+        handlePrevMonth();
+      }
+    }
   };
 
   const handleSelectDay = (day: number) => {
     const d = new Date(year, month, day);
     d.setHours(0, 0, 0, 0);
-    if (d < today) return; // Prevent selecting dates in the past
+    if (d < today) return;
     const dateStr = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    onChange(dateStr);
-    setIsOpen(false);
+    onChangeNoDate(false);
+    onChangeDate(dateStr);
   };
 
-  const handleQuickPreset = (preset: "tomorrow" | "next_week" | "in_2_weeks") => {
-    const d = new Date(today);
-    if (preset === "tomorrow") d.setDate(d.getDate() + 1);
-    else if (preset === "next_week") d.setDate(d.getDate() + 7);
-    else if (preset === "in_2_weeks") d.setDate(d.getDate() + 14);
-
-    const dateStr = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    onChange(dateStr);
-    setIsOpen(false);
+  const handleToggleFormat = (next24h: boolean) => {
+    setIs24h(next24h);
+    if (timeValue) {
+      onChangeTime(formatTimeValueForFormat(timeValue, next24h));
+    }
   };
+
+  // Format summary date for footer (e.g., "Thursday, Dec 17")
+  const summaryDateLabel = useMemo(() => {
+    if (isNoDate || !dateValue) return "";
+    const parsed = new Date(`${dateValue}, ${year}`);
+    if (Number.isNaN(parsed.getTime())) return dateValue;
+    return parsed.toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    });
+  }, [isNoDate, dateValue, year]);
+
+  const triggerDateDisplay = isSelectedDateToday ? "Today" : dateValue;
+
+  const triggerLabel = isNoDate
+    ? "No date"
+    : triggerDateDisplay
+    ? timeValue
+      ? `${triggerDateDisplay} · ${timeValue}`
+      : triggerDateDisplay
+    : "Pick date & time";
+
+  const pickerBody = (
+    <>
+      <style>{`
+        @keyframes monthSlideNext {
+          from { opacity: 0; transform: translateX(12px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes monthSlidePrev {
+          from { opacity: 0; transform: translateX(-12px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+      `}</style>
+          {/* Main Two-Column Body */}
+          <div className="flex flex-col sm:flex-row">
+            {/* Left Column: Calendar */}
+            <div
+              onTouchStart={handleCalendarTouchStart}
+              onTouchEnd={handleCalendarTouchEnd}
+              className="flex-1 p-3.5 sm:p-4 overflow-hidden touch-pan-y"
+            >
+              {/* Month Header */}
+              <div className="flex items-center justify-between mb-3 px-1">
+                <button
+                  type="button"
+                  disabled={isPrevMonthDisabled}
+                  onClick={handlePrevMonth}
+                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                    isPrevMonthDisabled
+                      ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600"
+                      : "hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 cursor-pointer"
+                  }`}
+                  title={isPrevMonthDisabled ? "Previous month disabled" : "Previous month"}
+                >
+                  <ChevronLeft className="!text-[17px]" />
+                </button>
+                <span
+                  key={`header-${year}-${month}`}
+                  style={{
+                    animation:
+                      monthDirection === "next"
+                        ? "monthSlideNext 220ms cubic-bezier(0.22, 1, 0.36, 1)"
+                        : monthDirection === "prev"
+                        ? "monthSlidePrev 220ms cubic-bezier(0.22, 1, 0.36, 1)"
+                        : undefined,
+                  }}
+                  className="text-[13px] font-semibold text-stone-900 dark:text-stone-100"
+                >
+                  {monthName}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleNextMonth}
+                  className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 transition-colors cursor-pointer"
+                  title="Next month"
+                >
+                  <ChevronRight className="!text-[17px]" />
+                </button>
+              </div>
+
+              {/* Day labels */}
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-stone-400 dark:text-stone-500 mb-1.5">
+                <span>Sun</span>
+                <span>Mon</span>
+                <span>Tue</span>
+                <span>Wed</span>
+                <span>Thu</span>
+                <span>Fri</span>
+                <span>Sat</span>
+              </div>
+
+              {/* Calendar Day Grid */}
+              <div
+                key={`grid-${year}-${month}`}
+                style={{
+                  animation:
+                    monthDirection === "next"
+                      ? "monthSlideNext 220ms cubic-bezier(0.22, 1, 0.36, 1)"
+                      : monthDirection === "prev"
+                      ? "monthSlidePrev 220ms cubic-bezier(0.22, 1, 0.36, 1)"
+                      : undefined,
+                }}
+                className="grid grid-cols-7 gap-1 text-center"
+              >
+                {calendarDays.map((d, index) => {
+                  if (d === null) {
+                    return <span key={`empty-${index}`} className="h-8" />;
+                  }
+                  const cellDate = new Date(year, month, d);
+                  cellDate.setHours(0, 0, 0, 0);
+                  const isPast = cellDate < today;
+                  const isToday = cellDate.getTime() === today.getTime();
+                  const dateStr = cellDate.toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                  });
+                  const isSelected = !isNoDate && dateValue.trim() === dateStr.trim();
+
+                  return (
+                    <button
+                      key={`day-${d}`}
+                      type="button"
+                      disabled={isPast}
+                      onClick={() => !isPast && handleSelectDay(d)}
+                      className={`relative h-8 w-8 sm:h-9 sm:w-9 mx-auto rounded-full text-[13px] font-medium flex flex-col items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        isPast
+                          ? "line-through opacity-35 cursor-not-allowed text-stone-400 dark:text-stone-600 select-none"
+                          : isSelected
+                          ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-950 font-semibold shadow-xs cursor-pointer active:scale-95"
+                          : "text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer active:scale-95"
+                      }`}
+                    >
+                      <span className="leading-none">{d}</span>
+                      {isToday && (
+                        <span
+                          className={`absolute bottom-1 w-1 h-1 rounded-full ${
+                            isSelected
+                              ? "bg-white dark:bg-stone-900"
+                              : "bg-stone-900 dark:bg-stone-200"
+                          }`}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Right Column: Scrollable Time Slots */}
+            <div className="sm:w-[208px] border-t sm:border-t-0 sm:border-l border-stone-200 dark:border-stone-800 flex flex-col">
+              <div className="px-3.5 pt-3.5 pb-2.5 flex items-center justify-between border-b border-stone-100 dark:border-stone-800/80">
+                <span className="text-xs font-semibold text-stone-500 dark:text-stone-400">
+                  Time
+                </span>
+                <div className="inline-flex items-center rounded-full bg-stone-100 dark:bg-stone-800 p-1 text-xs font-medium gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFormat(false)}
+                    className={`px-2.5 py-1 rounded-full transition-all duration-200 cursor-pointer ${
+                      !is24h
+                        ? "bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs"
+                        : "text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200"
+                    }`}
+                  >
+                    12h
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFormat(true)}
+                    className={`px-2.5 py-1 rounded-full transition-all duration-200 cursor-pointer ${
+                      is24h
+                        ? "bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs"
+                        : "text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200"
+                    }`}
+                  >
+                    24h
+                  </button>
+                </div>
+              </div>
+
+              <div
+                ref={timeListRef}
+                className="flex flex-row sm:flex-col overflow-x-auto sm:overflow-x-visible sm:overflow-y-auto sm:max-h-[264px] p-3 sm:p-3.5 gap-2 sm:gap-2.5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-stone-300/70 dark:[&::-webkit-scrollbar-thumb]:bg-stone-700"
+              >
+                {timeSlots.map((slot) => {
+                  const isSelected = !isNoDate && selectedMinutes === slot.minutes;
+                  const isDefaultScroll = slot.minutes === 9 * 60;
+                  return (
+                    <button
+                      key={slot.value}
+                      type="button"
+                      data-selected={isSelected ? "true" : undefined}
+                      data-default-scroll={isDefaultScroll ? "true" : undefined}
+                      onClick={() => {
+                        onChangeNoDate(false);
+                        if (isSelected) {
+                          onChangeTime("");
+                        } else {
+                          onChangeTime(slot.value);
+                        }
+                      }}
+                      className={`w-auto sm:w-full h-9 sm:h-10 px-3.5 sm:px-4 rounded-full text-[13px] font-medium whitespace-nowrap flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] cursor-pointer shrink-0 ${
+                        isSelected
+                          ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-950 font-semibold shadow-xs"
+                          : "bg-stone-50 dark:bg-stone-800/60 border border-stone-200/80 dark:border-stone-700/70 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800"
+                      }`}
+                    >
+                      {slot.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Summary Bar */}
+          <div className="px-4 py-3 border-t border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/90 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-stone-600 dark:text-stone-400">
+              {isNoDate ? (
+                <span>No specific date selected.</span>
+              ) : (
+                <>
+                  Scheduled for{" "}
+                  <span className="font-semibold text-stone-900 dark:text-stone-100">
+                    {summaryDateLabel}
+                  </span>
+                  {timeValue && (
+                    <>
+                      {" "}
+                      at{" "}
+                      <span className="font-semibold text-stone-900 dark:text-stone-100">
+                        {timeValue}
+                      </span>
+                    </>
+                  )}
+                  .
+                </>
+              )}
+            </p>
+            <div className="flex items-center gap-1.5 ml-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  if (isSelectedDateToday) {
+                    setIsOpen(false);
+                    return;
+                  }
+                  const todayStr = today.toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                  });
+                  onChangeNoDate(false);
+                  onChangeDate(todayStr);
+                  setViewDate(new Date(today));
+                }}
+                className={`h-8 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                  isSelectedDateToday
+                    ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200"
+                    : "bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
+                }`}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeNoDate(true);
+                  onChangeTime("");
+                  setIsOpen(false);
+                }}
+                className={`h-8 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                  isNoDate
+                    ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200"
+                    : "bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
+                }`}
+              >
+                No date
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="h-8 px-4 rounded-full bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+    </>
+  );
 
   return (
     <div
@@ -1230,132 +1200,48 @@ const ModernDatePicker: React.FC<ModernDatePickerProps> = ({
     >
       <button
         type="button"
-        disabled={disabled && !onEnable}
-        onClick={() => {
-          if (disabled) {
-            onEnable?.();
-            setIsOpen(true);
-            return;
-          }
-          setIsOpen(!isOpen);
-        }}
-        className={`h-9 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all shadow-xs select-none ${
+        onClick={handleToggleOpen}
+        className={`${
+          size === "md"
+            ? "h-10 sm:h-9 px-3.5 rounded-full text-[13px]"
+            : "h-9 px-3 rounded-xl text-xs"
+        } border flex items-center gap-2 font-normal transition-colors cursor-pointer select-none ${
           fullWidthOnMobile ? "w-full sm:w-auto justify-center" : ""
         } ${
-          disabled
-            ? onEnable
-              ? "opacity-45 hover:opacity-85 cursor-pointer bg-stone-100 dark:bg-stone-800/40 border-stone-200 dark:border-stone-800 text-stone-500 dark:text-stone-400"
-              : "opacity-30 cursor-not-allowed bg-stone-100 dark:bg-stone-800/40 border-stone-200 dark:border-stone-800 text-stone-400"
-            : isOpen
-            ? "cursor-pointer bg-white dark:bg-stone-800 border-stone-400 dark:border-stone-500 ring-2 ring-stone-400/20 text-stone-900 dark:text-stone-100"
-            : "cursor-pointer bg-white dark:bg-stone-800 border-stone-300 dark:border-stone-700 hover:border-stone-400 dark:hover:border-stone-600 text-stone-800 dark:text-stone-200"
+          isOpen
+            ? "bg-white dark:bg-stone-900 border-stone-400 dark:border-white/[0.2] text-stone-800 dark:text-stone-200"
+            : "bg-white dark:bg-stone-900/70 border-stone-200/80 dark:border-white/[0.08] hover:border-stone-300 dark:hover:border-white/[0.16] text-stone-600 dark:text-stone-300"
         }`}
       >
         <CalendarMonthOutlined className="!text-[15px] text-stone-400 dark:text-stone-500 shrink-0" />
-        <span className="leading-none">{value || "Pick date"}</span>
+        <span className="leading-none">{triggerLabel}</span>
       </button>
 
-      {isOpen && !disabled && (
-        <div className="absolute left-0 top-full mt-1.5 z-50 w-64 rounded-2xl bg-white/95 dark:bg-stone-900/95 border border-stone-200 dark:border-stone-800 shadow-2xl dark:shadow-black/70 p-3.5 backdrop-blur-xl animate-fadeIn select-none">
-          {/* Quick presets */}
-          <div className="flex items-center gap-1 mb-3 pb-2.5 border-b border-stone-100 dark:border-stone-800 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => handleQuickPreset("tomorrow")}
-              className="px-2 py-1 rounded-md text-[11px] font-medium bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors shrink-0 cursor-pointer"
-            >
-              Tomorrow
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickPreset("next_week")}
-              className="px-2 py-1 rounded-md text-[11px] font-medium bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors shrink-0 cursor-pointer"
-            >
-              Next week
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickPreset("in_2_weeks")}
-              className="px-2 py-1 rounded-md text-[11px] font-medium bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors shrink-0 cursor-pointer"
-            >
-              2 weeks
-            </button>
-          </div>
-
-          {/* Month Header */}
-          <div className="flex items-center justify-between mb-2 px-1">
-            <span className="text-xs font-bold text-stone-900 dark:text-stone-100">
-              {monthName}
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                disabled={isPrevMonthDisabled}
-                onClick={handlePrevMonth}
-                className={`p-1 rounded-md transition-colors ${
-                  isPrevMonthDisabled
-                    ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600"
-                    : "hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 cursor-pointer"
-                }`}
-                title={isPrevMonthDisabled ? "Previous month disabled" : "Previous month"}
-              >
-                <ChevronLeft className="!text-[16px]" />
-              </button>
-              <button
-                type="button"
-                onClick={handleNextMonth}
-                className="p-1 rounded-md hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 cursor-pointer"
-              >
-                <ChevronRight className="!text-[16px]" />
-              </button>
-            </div>
-          </div>
-
-          {/* Day labels */}
-          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-stone-400 dark:text-stone-500 mb-1">
-            <span>Su</span>
-            <span>Mo</span>
-            <span>Tu</span>
-            <span>We</span>
-            <span>Th</span>
-            <span>Fr</span>
-            <span>Sa</span>
-          </div>
-
-          {/* Calendar Day Grid */}
-          <div className="grid grid-cols-7 gap-1 text-center">
-            {calendarDays.map((d, index) => {
-              if (d === null) {
-                return <span key={`empty-${index}`} />;
-              }
-              const cellDate = new Date(year, month, d);
-              cellDate.setHours(0, 0, 0, 0);
-              const isPast = cellDate < today;
-              const isToday = cellDate.getTime() === today.getTime();
-              const dateStr = cellDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-              const isSelected = value.trim() === dateStr.trim();
-
-              return (
-                <button
-                  key={`day-${d}`}
-                  type="button"
-                  disabled={isPast}
-                  onClick={() => !isPast && handleSelectDay(d)}
-                  className={`h-7 w-7 mx-auto rounded-lg text-xs font-medium flex items-center justify-center transition-colors ${
-                    isPast
-                      ? "opacity-25 cursor-not-allowed text-stone-400 dark:text-stone-600 select-none"
-                      : isSelected
-                      ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-950 font-bold shadow-xs cursor-pointer"
-                      : isToday
-                      ? "border border-stone-400 dark:border-stone-500 font-semibold text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
-                      : "text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
-                  }`}
-                >
-                  {d}
-                </button>
-              );
-            })}
-          </div>
+      {isMobile ? (
+        <Dialog
+          open={isOpen}
+          onClose={() => setIsOpen(false)}
+          TransitionComponent={DialogTransition}
+          transitionDuration={{ enter: 220, exit: 160 }}
+          PaperProps={{
+            elevation: 0,
+            className:
+              "!m-3 !rounded-[24px] !p-0 !bg-white dark:!bg-stone-900 !bg-none !border !border-stone-200 dark:!border-stone-800 shadow-2xl w-full max-w-[400px] !overflow-hidden select-none",
+          }}
+        >
+          {pickerBody}
+        </Dialog>
+      ) : (
+        <div
+          style={{ left: -popoverShift }}
+          aria-hidden={!isOpen}
+          className={`absolute top-full mt-2 z-50 w-[min(490px,calc(100vw-24px))] rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-2xl dark:shadow-black/75 overflow-hidden select-none origin-top transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isOpen
+              ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
+              : "opacity-0 scale-95 -translate-y-1 pointer-events-none"
+          }`}
+        >
+          {pickerBody}
         </div>
       )}
     </div>
@@ -1409,7 +1295,9 @@ const SectionSwitch: React.FC<{
   return (
     <div
       ref={containerRef}
-      className={`relative inline-flex items-center rounded-xl p-1 border ${
+      className={`relative inline-flex items-center p-1 border ${
+        variant === "modal" ? "rounded-full" : "rounded-xl"
+      } ${
         fullWidthOnMobile ? "w-full sm:w-fit" : "w-fit"
       } ${
         variant === "modal"
@@ -1419,7 +1307,9 @@ const SectionSwitch: React.FC<{
     >
       <div
         aria-hidden="true"
-        className={`absolute top-1 bottom-1 left-0 rounded-lg bg-white dark:bg-stone-700 shadow-xs pointer-events-none ${
+        className={`absolute top-1 bottom-1 left-0 bg-white dark:bg-stone-700 shadow-xs pointer-events-none ${
+          variant === "modal" ? "rounded-full" : "rounded-lg"
+        } ${
           canAnimate
             ? "transition-[transform,width] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
             : ""
@@ -1440,7 +1330,11 @@ const SectionSwitch: React.FC<{
             }}
             type="button"
             onClick={() => onChange(sec.id)}
-            className={`relative z-10 px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition-colors duration-200 cursor-pointer ${
+            className={`relative z-10 whitespace-nowrap transition-colors duration-200 cursor-pointer ${
+              variant === "modal"
+                ? "rounded-full px-3 sm:px-3.5 py-1.5 text-xs sm:text-[13px]"
+                : "rounded-lg px-2.5 py-1.5 text-xs"
+            } ${
               fullWidthOnMobile ? "flex-1 sm:flex-none text-center" : ""
             } ${
               isSelected
@@ -1731,7 +1625,7 @@ const SectionInputSlot: React.FC<{
 // ---------------------------------------------------------------------------
 const TasksView: React.FC = () => {
   const dispatch = useAppDispatch();
-  const { tasks, selectedDate, suggestedTodos, suggestedNoteTitle } =
+  const { tasks, suggestedTodos, suggestedNoteTitle } =
     useAppSelector((state) => state.tasks);
 
   // Periodic timer (every 30s) to keep visual past-due status and day rollovers accurate in real-time
@@ -1753,84 +1647,6 @@ const TasksView: React.FC = () => {
     }
   }, [todayKey, currentDate, dispatch]);
 
-  // Dynamically compute current week days with due counts for all days
-  const weekDays = useMemo(() => {
-    const days = generateCurrentWeekDays();
-    const now = new Date();
-    const todayIndex = (now.getDay() + 6) % 7; // Monday = 0, ..., Sunday = 6
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - todayIndex);
-
-    return days.map((d, index) => {
-      const targetDate = new Date(monday);
-      targetDate.setDate(monday.getDate() + index);
-      const startOfDay = new Date(
-        targetDate.getFullYear(),
-        targetDate.getMonth(),
-        targetDate.getDate(),
-        0,
-        0,
-        0,
-        0
-      ).getTime();
-      const endOfDay = new Date(
-        targetDate.getFullYear(),
-        targetDate.getMonth(),
-        targetDate.getDate(),
-        23,
-        59,
-        59,
-        999
-      ).getTime();
-
-      const dayCount = tasks.filter((t) => {
-        if (t.completed) return false;
-        const effectiveSection = getEffectiveTaskSection(t, now);
-
-        // 1. Today tasks belong to today's day
-        if (effectiveSection === "today") {
-          return index === todayIndex;
-        }
-
-        // 2. This week tasks belong to the scheduled day
-        if (effectiveSection === "this_week") {
-          const dayIdx = getTaskWeekdayIndex(t.dueDisplay);
-          return dayIdx === index;
-        }
-
-        // 3. Later tasks with specific date falling within this day
-        if (effectiveSection === "later") {
-          const timestamp = getLaterSortKey(t.dueDisplay);
-          if (timestamp !== Infinity) {
-            return timestamp >= startOfDay && timestamp <= endOfDay;
-          }
-          return false;
-        }
-
-        // 4. Overdue tasks belonging to this day of the current week
-        if (effectiveSection === "overdue") {
-          const dayIdx = getTaskWeekdayIndex(t.dueDisplay);
-          if (dayIdx >= 0) {
-            return dayIdx === index;
-          }
-          const timestamp = getOverdueSortKey(t.dueDisplay);
-          if (timestamp > 0) {
-            return timestamp >= startOfDay && timestamp <= endOfDay;
-          }
-          return false;
-        }
-
-        return false;
-      }).length;
-
-      return {
-        ...d,
-        dueCount: dayCount > 0 ? dayCount : null,
-      };
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, todayKey]);
-
   // Days left in current week (excluding Today)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const remainingDays = useMemo(() => getThisWeekRemainingDays(), [todayKey]);
@@ -1839,57 +1655,104 @@ const TasksView: React.FC = () => {
   const [isAdding, setIsAdding] = useState(false);
   const [creatorSettled, setCreatorSettled] = useState(false);
   const [newTitle, setNewTitle] = useState("");
-  const [newSection, setNewSection] = useState<TaskSection>("today");
   const [newTag, setNewTag] = useState("");
-
-  // Today: modern time picker
-  const [todayTime, setTodayTime] = useState("");
-
-  // This week: day picker & modern time picker
-  const [weekDay, setWeekDay] = useState(
-    remainingDays[0]?.day || "Fri"
+  const [newSubtasks, setNewSubtasks] = useState<SubtaskItem[]>([]);
+  const [newSubtaskDraft, setNewSubtaskDraft] = useState("");
+  const [newScheduleDate, setNewScheduleDate] = useState(() =>
+    new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })
   );
-  const [weekTime, setWeekTime] = useState("");
+  const [newScheduleTime, setNewScheduleTime] = useState("");
+  const [newIsNoDate, setNewIsNoDate] = useState(false);
 
-  // Later: modern date picker, modern time picker & "No date" toggle
-  const [laterDate, setLaterDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 7);
-    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  });
-  const [laterTime, setLaterTime] = useState("");
-  const [isNoDate, setIsNoDate] = useState(false);
+  const deriveSectionFromSchedule = useCallback(
+    (scheduleDate: string, isNoDateFlag: boolean): TaskSection => {
+      if (isNoDateFlag || !scheduleDate) return "later";
+      const todayStr = new Date().toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+      });
+      if (scheduleDate.trim() === todayStr) return "today";
 
-  const isLaterToday = useMemo(() => {
-    if (!laterDate) return false;
-    const todayStr = new Date().toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-    });
-    return laterDate.trim() === todayStr;
-  }, [laterDate]);
+      const now = new Date();
+      const mondayIndex = (now.getDay() + 6) % 7;
+      if (mondayIndex < 6) {
+        const isThisWeek = remainingDays.some((item) => {
+          const match = item.dateStr.match(/\(([^)]+)\)/);
+          return match && match[1].trim() === scheduleDate.trim();
+        });
+        if (isThisWeek) return "this_week";
+      }
+      return "later";
+    },
+    [remainingDays]
+  );
+
+  const resolveDueDisplayFromSchedule = useCallback(
+    (
+      section: TaskSection,
+      scheduleDate: string,
+      scheduleTime: string,
+      isNoDateFlag: boolean
+    ): string => {
+      if (section === "today") {
+        return scheduleTime.trim() || "Today";
+      }
+      if (section === "this_week") {
+        const matched = remainingDays.find((item) => {
+          const match = item.dateStr.match(/\(([^)]+)\)/);
+          return match && match[1].trim() === scheduleDate.trim();
+        });
+        const dayLabel = matched?.day || remainingDays[0]?.day || "Fri";
+        return scheduleTime.trim() ? `${dayLabel} ${scheduleTime.trim()}` : dayLabel;
+      }
+      if (isNoDateFlag || !scheduleDate) {
+        return "No date";
+      }
+      return scheduleTime.trim()
+        ? `${scheduleDate} ${scheduleTime.trim()}`
+        : scheduleDate;
+    },
+    [remainingDays]
+  );
+
+  const newDerivedSection = useMemo<TaskSection>(
+    () => deriveSectionFromSchedule(newScheduleDate, newIsNoDate),
+    [deriveSectionFromSchedule, newScheduleDate, newIsNoDate]
+  );
 
   // Edit Task modal state
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [editTitle, setEditTitle] = useState("");
-  const [editSection, setEditSection] = useState<TaskSection>("today");
-  const [editTodayTime, setEditTodayTime] = useState("");
-  const [editWeekDay, setEditWeekDay] = useState("Fri");
-  const [editWeekTime, setEditWeekTime] = useState("");
-  const [editLaterDate, setEditLaterDate] = useState("");
-  const [editLaterTime, setEditLaterTime] = useState("");
+  const [editScheduleDate, setEditScheduleDate] = useState("");
+  const [editScheduleTime, setEditScheduleTime] = useState("");
   const [editIsNoDate, setEditIsNoDate] = useState(false);
   const [editTag, setEditTag] = useState("");
+  const [editSubtasks, setEditSubtasks] = useState<SubtaskItem[]>([]);
+  const [editSubtaskDraft, setEditSubtaskDraft] = useState("");
+  const [editInitialSnapshot, setEditInitialSnapshot] = useState<{
+    title: string;
+    scheduleDate: string;
+    scheduleTime: string;
+    isNoDate: boolean;
+    tag: string;
+    subtasks: SubtaskItem[];
+  } | null>(null);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
   // Delete Task confirmation state
   const [deletingTask, setDeletingTask] = useState<{ id: string; title: string } | null>(null);
   const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
 
+  const editDerivedSection = useMemo<TaskSection>(
+    () => deriveSectionFromSchedule(editScheduleDate, editIsNoDate),
+    [deriveSectionFromSchedule, editScheduleDate, editIsNoDate]
+  );
+
   const newTaskGemini = useGeminiSuggestions({
     enabled: isAdding,
     kind: "task",
     title: newTitle,
-    section: newSection,
+    section: newDerivedSection,
     currentTagString: newTag,
     minChars: 6,
   });
@@ -1899,73 +1762,126 @@ const TasksView: React.FC = () => {
     itemKey: editingTask?.id ?? "edit",
     kind: "task",
     title: editTitle,
-    section: editSection,
+    section: editDerivedSection,
     currentTagString: editTag,
     minChars: 6,
   });
 
-  const isEditLaterToday = useMemo(() => {
-    if (!editLaterDate) return false;
+  const handleStartEdit = (task: TaskItem) => {
+    const initialTag =
+      task.tags && task.tags.length > 0 ? formatTagInput(task.tags.join(" ")) : "";
+    const initialSubtasks = Array.isArray(task.subtasks)
+      ? task.subtasks.map((s) => ({ ...s }))
+      : [];
+
     const todayStr = new Date().toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
     });
-    return editLaterDate.trim() === todayStr;
-  }, [editLaterDate]);
-
-  const handleStartEdit = (task: TaskItem) => {
-    setEditingTask(task);
-    setEditTitle(task.title);
-    setEditSection(task.section);
-    setEditTag(task.tags && task.tags.length > 0 ? formatTagInput(task.tags.join(" ")) : "");
+    const timeMatch = task.dueDisplay.match(/(\d{1,2}:\d{2}(?:\s*[APap][Mm])?)/);
+    let initialScheduleDate = todayStr;
+    let initialScheduleTime = timeMatch ? timeMatch[1] : "";
+    let initialIsNoDate = false;
 
     if (task.section === "today") {
-      const timeMatch = task.dueDisplay.match(/(\d{1,2}:\d{2}(?:\s*[APap][Mm])?)/);
-      setEditTodayTime(timeMatch ? timeMatch[1] : "");
+      initialScheduleDate = todayStr;
     } else if (task.section === "this_week") {
       const dayMatch = task.dueDisplay.match(/(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i);
       const matchedDay = dayMatch
         ? dayMatch[1].charAt(0).toUpperCase() + dayMatch[1].slice(1).toLowerCase()
         : remainingDays[0]?.day || "Fri";
-      setEditWeekDay(matchedDay);
-
-      const timeMatch = task.dueDisplay.match(/(\d{1,2}:\d{2}(?:\s*[APap][Mm])?)/);
-      setEditWeekTime(timeMatch ? timeMatch[1] : "");
+      const weekEntry = remainingDays.find((item) => item.day === matchedDay);
+      const extracted = weekEntry?.dateStr.match(/\(([^)]+)\)/)?.[1];
+      initialScheduleDate = extracted || todayStr;
     } else if (task.section === "later") {
       if (task.dueDisplay.toLowerCase().includes("no date")) {
-        setEditIsNoDate(true);
-        setEditLaterDate("");
-        setEditLaterTime("");
+        initialIsNoDate = true;
+        initialScheduleDate = "";
+        initialScheduleTime = "";
       } else {
-        setEditIsNoDate(false);
         const dateMatch = task.dueDisplay.match(/([A-Za-z]{3}\s+\d{1,2})/);
         const d = new Date();
         d.setDate(d.getDate() + 7);
         const defaultDate = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-        setEditLaterDate(dateMatch ? dateMatch[1] : defaultDate);
-
-        const timeMatch = task.dueDisplay.match(/(\d{1,2}:\d{2}(?:\s*[APap][Mm])?)/);
-        setEditLaterTime(timeMatch ? timeMatch[1] : "");
+        initialScheduleDate = dateMatch ? dateMatch[1] : defaultDate;
       }
     }
+
+    setEditingTask(task);
+    setEditTitle(task.title);
+    setEditTag(initialTag);
+    setEditSubtasks(initialSubtasks);
+    setEditSubtaskDraft("");
+    setEditScheduleDate(initialScheduleDate);
+    setEditScheduleTime(initialScheduleTime);
+    setEditIsNoDate(initialIsNoDate);
+    setShowDiscardConfirm(false);
+    setEditInitialSnapshot({
+      title: task.title,
+      scheduleDate: initialScheduleDate,
+      scheduleTime: initialScheduleTime,
+      isNoDate: initialIsNoDate,
+      tag: initialTag,
+      subtasks: initialSubtasks.map((s) => ({ ...s })),
+    });
+  };
+
+  const hasEditChanges = useMemo(() => {
+    if (!editingTask || !editInitialSnapshot) return false;
+    if (editTitle !== editInitialSnapshot.title) return true;
+    if (editTag !== editInitialSnapshot.tag) return true;
+    if (editSubtaskDraft.trim().length > 0) return true;
+    if (editIsNoDate !== editInitialSnapshot.isNoDate) return true;
+    if (!editIsNoDate) {
+      if (editScheduleDate !== editInitialSnapshot.scheduleDate) return true;
+      if (editScheduleTime !== editInitialSnapshot.scheduleTime) return true;
+    }
+
+    if (editSubtasks.length !== editInitialSnapshot.subtasks.length) return true;
+    return editSubtasks.some((sub, index) => {
+      const orig = editInitialSnapshot.subtasks[index];
+      return !orig || sub.id !== orig.id || sub.title !== orig.title || sub.completed !== orig.completed;
+    });
+  }, [
+    editingTask,
+    editInitialSnapshot,
+    editTitle,
+    editScheduleDate,
+    editScheduleTime,
+    editIsNoDate,
+    editTag,
+    editSubtasks,
+    editSubtaskDraft,
+  ]);
+
+  const closeEditModal = () => {
+    setEditingTask(null);
+    setEditInitialSnapshot(null);
+    setShowDiscardConfirm(false);
+  };
+
+  const handleAttemptCloseEdit = (reason?: "backdropClick" | "escapeKeyDown" | "buttonClick") => {
+    if (hasEditChanges) {
+      if (reason === "escapeKeyDown" && showDiscardConfirm) {
+        setShowDiscardConfirm(false);
+        return;
+      }
+      setShowDiscardConfirm(true);
+      return;
+    }
+    closeEditModal();
   };
 
   const handleSaveEdit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!editingTask || !editTitle.trim()) return;
 
-    let dueDisplay = "Today";
-    if (editSection === "today") {
-      dueDisplay = editTodayTime.trim() || "Today";
-    } else if (editSection === "this_week") {
-      dueDisplay = editWeekTime.trim() ? `${editWeekDay} ${editWeekTime.trim()}` : editWeekDay;
-    } else if (editSection === "later") {
-      if (editIsNoDate || !editLaterDate) {
-        dueDisplay = "No date";
-      } else {
-        dueDisplay = editLaterTime.trim() ? `${editLaterDate} ${editLaterTime.trim()}` : editLaterDate;
-      }
-    }
+    const dueDisplay = resolveDueDisplayFromSchedule(
+      editDerivedSection,
+      editScheduleDate,
+      editScheduleTime,
+      editIsNoDate
+    );
 
     const tags = editTag
       .trim()
@@ -1973,17 +1889,29 @@ const TasksView: React.FC = () => {
       .filter(Boolean)
       .map((t) => (t.startsWith("#") ? t : `#${t}`));
 
+    const finalSubtasks = editSubtaskDraft.trim()
+      ? [
+          ...editSubtasks,
+          {
+            id: `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+            title: editSubtaskDraft.trim(),
+            completed: false,
+          },
+        ]
+      : editSubtasks;
+
     dispatch(
       taskActions.updateTask({
         id: editingTask.id,
         title: editTitle.trim(),
-        section: editSection,
+        section: editDerivedSection,
         tags,
+        subtasks: finalSubtasks,
         dueDisplay,
       })
     );
 
-    setEditingTask(null);
+    closeEditModal();
   };
 
   const handleConfirmDeleteTask = () => {
@@ -1991,7 +1919,7 @@ const TasksView: React.FC = () => {
       triggerHaptic("heavy");
       dispatch(taskActions.deleteTask(deletingTask.id));
       if (editingTask && editingTask.id === deletingTask.id) {
-        setEditingTask(null);
+        closeEditModal();
       }
       setDeletingTask(null);
     }
@@ -2057,41 +1985,111 @@ const TasksView: React.FC = () => {
     [tasks, todayKey]
   );
   const [showCompleted, setShowCompleted] = useState(false);
+  const [selectedTaskTag, setSelectedTaskTag] = useState<string>("All");
   const [mountTime] = useState(() => Date.now());
+
+  const taskTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    const displayMap = new Map<string, string>();
+    for (const t of [...activeTasks, ...pastCompletedTasks]) {
+      for (const raw of t.tags ?? []) {
+        const cleaned = raw.trim().replace(/^#+/, "");
+        if (!cleaned) continue;
+        const key = cleaned.toLowerCase();
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        if (!displayMap.has(key)) {
+          displayMap.set(key, cleaned.charAt(0).toUpperCase() + cleaned.slice(1));
+        }
+      }
+    }
+    const sorted = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([key]) => displayMap.get(key)!)
+      .slice(0, 6);
+    return ["All", ...sorted];
+  }, [activeTasks, pastCompletedTasks]);
+
+  const matchesTagFilter = useCallback(
+    (t: TaskItem) => {
+      if (selectedTaskTag === "All") return true;
+      const target = selectedTaskTag.toLowerCase();
+      return (t.tags ?? []).some(
+        (raw) => raw.trim().replace(/^#+/, "").toLowerCase() === target
+      );
+    },
+    [selectedTaskTag]
+  );
 
   // Group and sort tasks by section
   const overdueTasks = useMemo(
     () =>
       activeTasks
-        .filter((t) => t.section === "overdue" && !t.completed)
+        .filter((t) => t.section === "overdue" && !t.completed && matchesTagFilter(t))
         .sort(sortOverdueTasks),
-    [activeTasks]
+    [activeTasks, matchesTagFilter]
   );
   const completedTasks = useMemo(
     () =>
       [
         ...activeTasks.filter((t) => t.section === "overdue" && t.completed),
         ...pastCompletedTasks,
-      ].sort(
-        (a, b) =>
-          (getTaskCompletedTimestamp(b) ?? 0) -
-          (getTaskCompletedTimestamp(a) ?? 0)
-      ),
-    [activeTasks, pastCompletedTasks]
+      ]
+        .filter(matchesTagFilter)
+        .sort(
+          (a, b) =>
+            (getTaskCompletedTimestamp(b) ?? 0) -
+            (getTaskCompletedTimestamp(a) ?? 0)
+        ),
+    [activeTasks, pastCompletedTasks, matchesTagFilter]
   );
   const todayTasks = useMemo(
-    () => activeTasks.filter((t) => t.section === "today").sort(sortTodayTasks),
-    [activeTasks]
+    () =>
+      activeTasks
+        .filter((t) => t.section === "today" && matchesTagFilter(t))
+        .sort(sortTodayTasks),
+    [activeTasks, matchesTagFilter]
   );
   const weekTasks = useMemo(
-    () => activeTasks.filter((t) => t.section === "this_week").sort(sortThisWeekTasks),
-    [activeTasks]
+    () =>
+      activeTasks
+        .filter((t) => t.section === "this_week" && matchesTagFilter(t))
+        .sort(sortThisWeekTasks),
+    [activeTasks, matchesTagFilter]
   );
   const laterTasks = useMemo(
-    () => activeTasks.filter((t) => t.section === "later").sort(sortLaterTasks),
-    [activeTasks]
+    () =>
+      activeTasks
+        .filter((t) => t.section === "later" && matchesTagFilter(t))
+        .sort(sortLaterTasks),
+    [activeTasks, matchesTagFilter]
   );
   const hasAnyTasks = activeTasks.length > 0 || completedTasks.length > 0;
+
+  const totalTodayCount = todayTasks.length;
+
+  const weekCompletedCount = useMemo(() => {
+    const now = new Date();
+    const mondayOffset = (now.getDay() + 6) % 7;
+    const startOfWeek = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - mondayOffset,
+      0,
+      0,
+      0,
+      0
+    ).getTime();
+
+    return tasks.filter((t) => {
+      if (!t.completed) return false;
+      const ts = getTaskCompletedTimestamp(t) ?? t.updatedAt ?? t.createdAt ?? 0;
+      return ts >= startOfWeek;
+    }).length;
+  }, [tasks]);
+
+  const handleAcceptSuggestion = (id: string) => {
+    dispatch(taskActions.acceptSuggestion(id));
+  };
 
   const handleToggle = (id: string) => {
     const task = tasks.find((t) => t.id === id);
@@ -2102,48 +2100,73 @@ const TasksView: React.FC = () => {
     dispatch(taskActions.toggleTask(id));
   };
 
-  const handleSelectDay = (date: number) => {
-    dispatch(taskActions.setSelectedDate(date));
-  };
-
-  const handleAcceptSuggestion = (id: string) => {
-    dispatch(taskActions.acceptSuggestion(id));
+  const handleToggleSubtask = (task: TaskItem, subtaskId: string) => {
+    const sub = task.subtasks?.find((s) => s.id === subtaskId);
+    triggerHaptic(!sub?.completed ? "success" : "light");
+    if (!sub?.completed) {
+      playPencilScribbleSound();
+    }
+    dispatch(taskActions.toggleSubtask({ taskId: task.id, subtaskId }));
   };
 
   const handleCreateTask = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!newTitle.trim()) return;
 
-    let dueDisplay = "Today";
+    const dueDisplay = resolveDueDisplayFromSchedule(
+      newDerivedSection,
+      newScheduleDate,
+      newScheduleTime,
+      newIsNoDate
+    );
 
-    if (newSection === "today") {
-      dueDisplay = todayTime.trim() || "Today";
-    } else if (newSection === "this_week") {
-      dueDisplay = weekTime.trim() ? `${weekDay} ${weekTime.trim()}` : weekDay;
-    } else if (newSection === "later") {
-      if (isNoDate || !laterDate) {
-        dueDisplay = "No date";
-      } else {
-        dueDisplay = laterTime.trim() ? `${laterDate} ${laterTime.trim()}` : laterDate;
-      }
-    }
+    const finalSubtasks = newSubtaskDraft.trim()
+      ? [
+          ...newSubtasks,
+          {
+            id: `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+            title: newSubtaskDraft.trim(),
+            completed: false,
+          },
+        ]
+      : newSubtasks;
 
     dispatch(
       taskActions.addTask({
         title: newTitle.trim(),
-        section: newSection,
+        section: newDerivedSection,
         tags: parseTagList(newTag),
+        subtasks: finalSubtasks,
         dueDisplay,
       })
     );
 
     setNewTitle("");
     setNewTag("");
-    setWeekTime("");
-    setLaterTime("");
+    setNewSubtasks([]);
+    setNewSubtaskDraft("");
+    setNewScheduleDate(
+      new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    );
+    setNewScheduleTime("");
+    setNewIsNoDate(false);
     setCreatorSettled(false);
     setIsAdding(false);
     inputRef.current?.blur();
+  };
+
+  const handleAddDraftSubtask = () => {
+    const trimmed = newSubtaskDraft.trim();
+    if (!trimmed) return;
+    setNewSubtasks((prev) => [
+      ...prev,
+      {
+        id: `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        title: trimmed,
+        completed: false,
+      },
+    ]);
+    setNewSubtaskDraft("");
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -2155,6 +2178,8 @@ const TasksView: React.FC = () => {
       setIsAdding(false);
       setNewTitle("");
       setNewTag("");
+      setNewSubtasks([]);
+      setNewSubtaskDraft("");
       inputRef.current?.blur();
     }
   };
@@ -2164,61 +2189,37 @@ const TasksView: React.FC = () => {
       id="view-tasks"
       role="tabpanel"
       aria-labelledby="tab-tasks"
-      className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-24"
+      className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-24"
     >
-      {/* Top Header: Title & Week Calendar Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6 mb-6 sm:mb-9">
-        <h1 className="text-[28px] sm:text-4xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 select-none">
-          Tasks
-        </h1>
-
-        {/* 7-Day Week Strip */}
-        <div className="flex sm:grid sm:grid-cols-7 gap-2.5 sm:gap-1.5 w-full sm:w-auto lg:w-[440px] shrink-0 py-1 overflow-x-auto no-scrollbar">
-          {weekDays.map((item) => {
-            const isSelected = selectedDate === item.date;
+      {/* Tag Filter Chips */}
+      {taskTags.length > 1 && (
+        <div className="flex items-center justify-start gap-2 sm:gap-1.5 overflow-x-auto no-scrollbar py-0.5 -mx-5 px-5 sm:mx-0 sm:px-0 mb-4 sm:mb-5">
+          {taskTags.map((tag) => {
+            const isSelected = selectedTaskTag === tag;
             return (
               <button
-                key={item.date}
+                key={tag}
                 type="button"
-                onClick={() => handleSelectDay(item.date)}
-                className={`flex flex-col items-center justify-center flex-1 min-w-[56px] sm:min-w-[52px] py-2.5 sm:py-2 px-2 rounded-2xl sm:rounded-xl border transition-all select-none cursor-pointer ${
+                onClick={() => setSelectedTaskTag(tag)}
+                aria-pressed={isSelected}
+                className={`shrink-0 inline-flex items-center justify-center h-7 px-3.5 rounded-full text-[12.5px] leading-none font-medium tracking-tight transition-colors duration-150 cursor-pointer select-none ${
                   isSelected
-                    ? "bg-[#1c1917] text-white border-[#1c1917] dark:bg-stone-100 dark:text-stone-950 dark:border-stone-100 shadow-sm"
-                    : "bg-white/75 border-stone-200/80 text-stone-800 hover:bg-[#ebece5] hover:border-stone-300/90 dark:bg-stone-900/75 dark:border-stone-800 dark:text-stone-200 dark:hover:bg-stone-800/80 dark:hover:border-stone-700"
+                    ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900"
+                    : "bg-[#e5e7e0] text-stone-800 hover:bg-[#dcdfd6] dark:bg-stone-800/80 dark:text-stone-300 dark:hover:bg-stone-700/90"
                 }`}
               >
-                <span
-                  className={`text-[11px] font-medium leading-none mb-1 ${
-                    isSelected
-                      ? "text-stone-300 dark:text-stone-600"
-                      : "text-stone-500 dark:text-stone-400"
-                  }`}
-                >
-                  {item.day}
-                </span>
-                <span className="text-[16px] sm:text-[17px] font-bold leading-tight">
-                  {item.date}
-                </span>
-                <span
-                  className={`text-[10px] font-medium leading-none mt-1 ${
-                    isSelected
-                      ? "text-stone-300 dark:text-stone-600"
-                      : "text-stone-400 dark:text-stone-500"
-                  }`}
-                >
-                  {item.dueCount !== null ? `${item.dueCount} due` : "."}
-                </span>
+                {tag}
               </button>
             );
           })}
         </div>
-      </div>
+      )}
 
-      {/* Main Content: Two Columns */}
-      <div className="flex flex-col-reverse lg:flex-row gap-5 lg:gap-12 items-start">
-        {/* Left Column: Task Sections Card with Rounded Background */}
+      {/* Main Two-Column Desktop Layout */}
+      <div className="flex flex-col lg:flex-row gap-6 lg:gap-8 items-start">
+        {/* Left Column: Active Task List */}
         <div className="w-full lg:flex-1 min-w-0 flex flex-col">
-          <div className="rounded-[22px] sm:rounded-[28px] bg-white dark:bg-stone-900/90 border border-stone-200/80 dark:border-stone-800 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors">
+          <div className="w-full min-w-0 sm:rounded-[28px] sm:bg-white sm:dark:bg-stone-900/90 sm:border sm:border-stone-200/80 sm:dark:border-stone-800 sm:p-6 sm:shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors flex flex-col">
             {/* New Task Action / Inline Creator at the top of the card */}
             <div
               aria-hidden={isAdding}
@@ -2273,19 +2274,19 @@ const TasksView: React.FC = () => {
                   setCreatorSettled(isAdding);
                 }
               }}
-              className={`grid transition-[grid-template-rows,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              className={`grid grid-cols-1 min-w-0 w-full transition-[grid-template-rows,opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isAdding
-                  ? "grid-rows-[1fr] opacity-100 translate-y-0"
-                  : "grid-rows-[0fr] opacity-0 -translate-y-1 pointer-events-none"
+                  ? "relative z-30 grid-rows-[1fr] opacity-100 translate-y-0"
+                  : "relative z-0 grid-rows-[0fr] opacity-0 -translate-y-1 pointer-events-none"
               }`}
             >
-              <div className={isAdding && creatorSettled ? "overflow-visible" : "overflow-hidden"}>
-                <div className="rounded-2xl bg-white dark:bg-stone-950/35 border border-stone-200/80 dark:border-white/[0.07] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none transition-colors focus-within:border-stone-300 dark:focus-within:border-white/[0.12]">
+              <div className={`min-w-0 w-full ${isAdding && creatorSettled ? "overflow-visible" : "overflow-hidden"}`}>
+                <div className="w-full min-w-0 max-w-full rounded-3xl bg-white dark:bg-stone-950/35 border border-stone-200/80 dark:border-white/[0.07] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none transition-colors focus-within:border-stone-300 dark:focus-within:border-white/[0.12]">
                   {/* Title input row */}
-                  <div className="flex items-center gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3.5 sm:py-3">
+                  <div className="flex items-center gap-2.5 sm:gap-3 px-4 sm:px-5 py-3.5 sm:py-3 min-w-0 w-full">
                     <span
                       aria-hidden="true"
-                      className="w-[18px] h-[18px] rounded-[5px] border border-dashed border-stone-300 dark:border-stone-600 shrink-0"
+                      className="w-[18px] h-[18px] rounded-full border border-dashed border-stone-300 dark:border-stone-600 shrink-0"
                     />
                     <input
                       ref={inputRef}
@@ -2296,17 +2297,8 @@ const TasksView: React.FC = () => {
                       onChange={(e) => setNewTitle(e.target.value)}
                       onKeyDown={handleKeyDown}
                       placeholder="What needs to be done?"
-                      className="flex-1 min-w-0 bg-transparent py-0 leading-none translate-y-[0.5px] text-base sm:text-[15px] font-medium text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+                      className="w-full flex-1 min-w-0 bg-transparent py-0 leading-none translate-y-[0.5px] font-content text-base sm:text-[15px] font-normal text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
                     />
-                    <button
-                      type="button"
-                      tabIndex={isAdding ? 0 : -1}
-                      onClick={handleCreateTask}
-                      disabled={!newTitle.trim()}
-                      className="hidden sm:inline-flex h-8 px-3.5 items-center justify-center rounded-xl bg-[#18181b] hover:bg-[#27272a] text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs leading-none font-semibold whitespace-nowrap shrink-0 transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                    >
-                      Add Task
-                    </button>
                     <button
                       type="button"
                       tabIndex={isAdding ? 0 : -1}
@@ -2314,129 +2306,110 @@ const TasksView: React.FC = () => {
                         setCreatorSettled(false);
                         setIsAdding(false);
                         setNewTitle("");
+                        setNewSubtasks([]);
+                        setNewSubtaskDraft("");
                         inputRef.current?.blur();
                       }}
                       aria-label="Close"
                       title="Cancel (Esc)"
-                      className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-stone-400 hover:text-stone-700 hover:bg-stone-200/70 dark:text-stone-500 dark:hover:text-stone-200 dark:hover:bg-stone-700/60 transition-colors cursor-pointer"
+                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-stone-400 hover:text-stone-700 hover:bg-stone-200/70 dark:text-stone-500 dark:hover:text-stone-200 dark:hover:bg-stone-700/60 transition-colors cursor-pointer"
                     >
                       <Close className="!text-[16px]" />
                     </button>
                   </div>
 
+                  {/* Draft Subtasks in New Task Creator */}
+                  <div className="px-4 sm:px-5 pb-3 pt-0.5 flex flex-col gap-1.5 min-w-0 w-full">
+                    {newSubtasks.map((sub) => (
+                      <div
+                        key={sub.id}
+                        className="flex items-center gap-2.5 pl-6 pr-1 py-0.5 min-w-0"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="w-4 h-4 rounded-full border border-stone-300 dark:border-stone-600 shrink-0"
+                        />
+                        <span className="flex-1 min-w-0 truncate font-content text-[13px] font-normal text-stone-700 dark:text-stone-300">
+                          {sub.title}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewSubtasks((prev) => prev.filter((s) => s.id !== sub.id))
+                          }
+                          aria-label="Remove subtask"
+                          className="w-5 h-5 rounded-full flex items-center justify-center text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer shrink-0"
+                        >
+                          <Close className="!text-[13px]" />
+                        </button>
+                      </div>
+                    ))}
+                    <div className="flex items-center gap-2 pl-6 min-w-0">
+                      <Add className="!text-[14px] text-stone-400 dark:text-stone-500 shrink-0" />
+                      <input
+                        type="text"
+                        disabled={!isAdding}
+                        tabIndex={isAdding ? 0 : -1}
+                        value={newSubtaskDraft}
+                        onChange={(e) => setNewSubtaskDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddDraftSubtask();
+                          }
+                        }}
+                        placeholder="Add subtask (Enter to add)"
+                        className="w-full flex-1 min-w-0 bg-transparent font-content text-base sm:text-[13px] font-normal text-stone-700 dark:text-stone-300 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+                      />
+                      {newSubtaskDraft.trim() && (
+                        <button
+                          type="button"
+                          onClick={handleAddDraftSubtask}
+                          className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-stone-200/80 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-300/80 dark:hover:bg-stone-700 cursor-pointer shrink-0"
+                        >
+                          Add
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
                   {/* Dynamic Pickers & Controls Footer */}
-                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-2 px-3.5 sm:px-5 py-3 sm:py-2.5 border-t border-stone-100 dark:border-stone-800 bg-stone-50/75 dark:bg-stone-800/35 rounded-b-2xl text-xs">
-                    {/* Section picker */}
-                    <SectionSwitch
-                      fullWidthOnMobile
-                      value={newSection}
-                      onChange={(secId) => {
-                        if (secId === "today" && todayTime) {
-                          const p = parseTimeString(todayTime);
+                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-2 px-4 sm:px-5 py-3 sm:py-2.5 border-t border-stone-100 dark:border-stone-800 bg-stone-50/75 dark:bg-stone-800/35 rounded-b-3xl text-xs min-w-0 w-full">
+                    <ModernDateTimePicker
+                      dateValue={newScheduleDate}
+                      timeValue={newScheduleTime}
+                      isNoDate={newIsNoDate}
+                      onChangeDate={(d) => {
+                        setNewScheduleDate(d);
+                        setNewIsNoDate(false);
+                        const todayStr = new Date().toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                        });
+                        if (d.trim() === todayStr && newScheduleTime) {
+                          const p = parseTimeString(newScheduleTime);
                           const now = new Date();
                           const nowMin = now.getHours() * 60 + now.getMinutes();
                           if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
-                            setTodayTime(getDefaultTimeForToday());
+                            const earliest = getEarliestValidTime(p.is24h);
+                            const newTime = p.is24h
+                              ? `${String(earliest.hour).padStart(2, "0")}:${earliest.minute}`
+                              : `${earliest.hour}:${earliest.minute} ${earliest.period}`;
+                            setNewScheduleTime(newTime);
                           }
                         }
-                        setNewSection(secId);
                       }}
-                    />
-
-                    <SectionInputsTransition
-                      section={newSection}
+                      onChangeTime={(t) => setNewScheduleTime(t)}
+                      onChangeNoDate={(noDate) => {
+                        setNewIsNoDate(noDate);
+                        if (noDate) setNewScheduleTime("");
+                      }}
                       fullWidthOnMobile
-                      panels={{
-                        today: (
-                          <div className="flex items-center whitespace-nowrap w-full sm:w-auto">
-                            <ModernTimePicker
-                              value={todayTime}
-                              onChange={(t) => setTodayTime(t)}
-                              placeholder="Add time"
-                              allowClear={true}
-                              isToday={true}
-                              fullWidthOnMobile
-                            />
-                          </div>
-                        ),
-                        this_week: (
-                          <div className="flex flex-wrap items-center gap-2 whitespace-nowrap w-full sm:w-auto">
-                            <ModernDayPicker
-                              value={weekDay}
-                              onChange={(day) => setWeekDay(day)}
-                              options={remainingDays}
-                              fullWidthOnMobile
-                            />
-                            <ModernTimePicker
-                              value={weekTime}
-                              onChange={(t) => setWeekTime(t)}
-                              placeholder="Add time"
-                              allowClear={true}
-                              fullWidthOnMobile
-                            />
-                          </div>
-                        ),
-                        later: (
-                          <div className="flex flex-wrap items-center gap-2 whitespace-nowrap w-full sm:w-auto">
-                            <ModernDatePicker
-                              value={laterDate}
-                              disabled={isNoDate}
-                              onEnable={() => setIsNoDate(false)}
-                              fullWidthOnMobile
-                              onChange={(d) => {
-                                setLaterDate(d);
-                                setIsNoDate(false);
-                                const todayStr = new Date().toLocaleDateString("en-US", {
-                                  month: "short",
-                                  day: "numeric",
-                                });
-                                if (d.trim() === todayStr && laterTime) {
-                                  const p = parseTimeString(laterTime);
-                                  const now = new Date();
-                                  const nowMin = now.getHours() * 60 + now.getMinutes();
-                                  if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
-                                    const earliest = getEarliestValidTime(p.is24h);
-                                    const newTime = p.is24h
-                                      ? `${String(earliest.hour).padStart(2, "0")}:${earliest.minute}`
-                                      : `${earliest.hour}:${earliest.minute} ${earliest.period}`;
-                                    setLaterTime(newTime);
-                                  }
-                                }
-                              }}
-                            />
-
-                            <SectionInputSlot active={!isNoDate} activeClassName="flex-1 sm:flex-none">
-                              <ModernTimePicker
-                                value={laterTime}
-                                onChange={(t) => setLaterTime(t)}
-                                placeholder="Add time"
-                                allowClear={true}
-                                isToday={isLaterToday}
-                                fullWidthOnMobile
-                              />
-                            </SectionInputSlot>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsNoDate(!isNoDate);
-                                if (!isNoDate) setLaterTime("");
-                              }}
-                              className={`h-9 px-3 inline-flex items-center justify-center rounded-xl text-xs leading-none font-medium transition-colors border cursor-pointer flex-1 sm:flex-none text-center ${
-                                isNoDate
-                                  ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
-                                  : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-200/80 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
-                              }`}
-                            >
-                              No date
-                            </button>
-                          </div>
-                        ),
-                      }}
+                      size="md"
                     />
 
                     {/* Tag quick input with inline suggestions */}
-                    <div className="h-9 px-3 flex-1 min-w-[160px] flex items-center gap-2 rounded-xl bg-white dark:bg-stone-900/70 border border-stone-200/80 dark:border-white/[0.08] focus-within:border-stone-400 dark:focus-within:border-white/[0.16] transition-colors overflow-hidden">
+                    <div className="h-9 px-3.5 w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[160px] flex items-center gap-2 rounded-full bg-white dark:bg-stone-900/70 border border-stone-200/80 dark:border-white/[0.08] focus-within:border-stone-400 dark:focus-within:border-white/[0.16] transition-colors overflow-hidden">
                       <input
                         type="text"
                         disabled={!isAdding}
@@ -2444,7 +2417,7 @@ const TasksView: React.FC = () => {
                         value={newTag}
                         onChange={(e) => setNewTag(formatTagInput(e.target.value))}
                         placeholder="#tag"
-                        className="flex-1 min-w-[48px] bg-transparent text-base sm:text-xs leading-normal -translate-y-[1px] text-stone-800 dark:text-stone-200 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+                        className="flex-1 min-w-[48px] bg-transparent text-base sm:text-[13px] leading-normal -translate-y-[1px] text-stone-800 dark:text-stone-200 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
                       />
                       <TagSuggestionStrip
                         suggestions={newTaskGemini.suggestions}
@@ -2462,13 +2435,13 @@ const TasksView: React.FC = () => {
                       />
                     </div>
 
-                    {/* Mobile Add Task CTA */}
+                    {/* Add Task CTA */}
                     <button
                       type="button"
                       tabIndex={isAdding ? 0 : -1}
                       onClick={handleCreateTask}
                       disabled={!newTitle.trim()}
-                      className="sm:hidden w-full h-10 inline-flex items-center justify-center rounded-xl bg-[#18181b] hover:bg-[#27272a] text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-[13px] leading-none font-semibold transition-all active:scale-[0.99] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                      className="w-full sm:w-auto h-10 sm:h-9 px-4 sm:px-5 inline-flex items-center justify-center rounded-full bg-[#18181b] hover:bg-[#27272a] text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-[13px] leading-none font-semibold whitespace-nowrap shrink-0 transition-all active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
                     >
                       Add Task
                     </button>
@@ -2499,6 +2472,13 @@ const TasksView: React.FC = () => {
                       onToggle={() => handleToggle(task.id)}
                       onEdit={() => handleStartEdit(task)}
                       onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
+                      onToggleSubtask={(subtaskId) => handleToggleSubtask(task, subtaskId)}
+                      onAddSubtask={(title) =>
+                        dispatch(taskActions.addSubtask({ taskId: task.id, title }))
+                      }
+                      onDeleteSubtask={(subtaskId) =>
+                        dispatch(taskActions.deleteSubtask({ taskId: task.id, subtaskId }))
+                      }
                       isOverdue={isTaskOverdue(task, currentDate)}
                       isNew={typeof task.createdAt === "number" && task.createdAt > mountTime}
                     />
@@ -2530,6 +2510,13 @@ const TasksView: React.FC = () => {
                         onToggle={() => handleToggle(task.id)}
                         onEdit={() => handleStartEdit(task)}
                         onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
+                        onToggleSubtask={(subtaskId) => handleToggleSubtask(task, subtaskId)}
+                        onAddSubtask={(title) =>
+                          dispatch(taskActions.addSubtask({ taskId: task.id, title }))
+                        }
+                        onDeleteSubtask={(subtaskId) =>
+                          dispatch(taskActions.deleteSubtask({ taskId: task.id, subtaskId }))
+                        }
                         isOverdue={isTaskOverdue(task, currentDate)}
                         isNew={typeof task.createdAt === "number" && task.createdAt > mountTime}
                       />
@@ -2567,6 +2554,13 @@ const TasksView: React.FC = () => {
                       onToggle={() => handleToggle(task.id)}
                       onEdit={() => handleStartEdit(task)}
                       onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
+                      onToggleSubtask={(subtaskId) => handleToggleSubtask(task, subtaskId)}
+                      onAddSubtask={(title) =>
+                        dispatch(taskActions.addSubtask({ taskId: task.id, title }))
+                      }
+                      onDeleteSubtask={(subtaskId) =>
+                        dispatch(taskActions.deleteSubtask({ taskId: task.id, subtaskId }))
+                      }
                       isOverdue={isTaskOverdue(task, currentDate)}
                       isNew={typeof task.createdAt === "number" && task.createdAt > mountTime}
                     />
@@ -2599,6 +2593,13 @@ const TasksView: React.FC = () => {
                       onToggle={() => handleToggle(task.id)}
                       onEdit={() => handleStartEdit(task)}
                       onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
+                      onToggleSubtask={(subtaskId) => handleToggleSubtask(task, subtaskId)}
+                      onAddSubtask={(title) =>
+                        dispatch(taskActions.addSubtask({ taskId: task.id, title }))
+                      }
+                      onDeleteSubtask={(subtaskId) =>
+                        dispatch(taskActions.deleteSubtask({ taskId: task.id, subtaskId }))
+                      }
                       isOverdue={isTaskOverdue(task, currentDate)}
                       isNew={typeof task.createdAt === "number" && task.createdAt > mountTime}
                     />
@@ -2611,7 +2612,7 @@ const TasksView: React.FC = () => {
               </div>
             )}
 
-            {/* Section 5: COMPLETED (past days + completed overdue, collapsed by default) */}
+            {/* Section 5: COMPLETED */}
             {completedTasks.length > 0 && (
               <div>
                 <button
@@ -2652,6 +2653,13 @@ const TasksView: React.FC = () => {
                           onToggle={() => handleToggle(task.id)}
                           onEdit={() => handleStartEdit(task)}
                           onDelete={() => setDeletingTask({ id: task.id, title: task.title })}
+                          onToggleSubtask={(subtaskId) => handleToggleSubtask(task, subtaskId)}
+                          onAddSubtask={(title) =>
+                            dispatch(taskActions.addSubtask({ taskId: task.id, title }))
+                          }
+                          onDeleteSubtask={(subtaskId) =>
+                            dispatch(taskActions.deleteSubtask({ taskId: task.id, subtaskId }))
+                          }
                           displayLabel={formatCompletedDateLabel(task, currentDate)}
                         />
                       ))}
@@ -2675,41 +2683,47 @@ const TasksView: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Column: Gemini Task Summary Card */}
-        <TaskSummaryCard
-          tasks={activeTasks}
-          overdueCount={overdueTasks.length}
-          todayPendingCount={todayTasks.filter((t) => !t.completed).length}
-          completedCount={activeTasks.filter((t) => t.completed).length}
-          suggestedTodos={suggestedTodos}
-          suggestedNoteTitle={suggestedNoteTitle}
-          onAcceptSuggestion={handleAcceptSuggestion}
-          onOpenGeminiSettings={() => setGeminiSettingsOpen(true)}
-        />
+        {/* Right Sidebar: AI Task Summary */}
+        <aside className="w-full lg:w-[340px] xl:w-[360px] shrink-0 flex flex-col gap-5">
+          {/* Gemini Task Summary Card */}
+          <TaskSummaryCard
+            tasks={activeTasks}
+            overdueCount={overdueTasks.length}
+            todayPendingCount={todayTasks.filter((t) => !t.completed).length}
+            totalTodayCount={totalTodayCount}
+            completedCount={activeTasks.filter((t) => t.completed).length}
+            weekCompletedCount={weekCompletedCount}
+            suggestedTodos={suggestedTodos}
+            suggestedNoteTitle={suggestedNoteTitle}
+            onAcceptSuggestion={handleAcceptSuggestion}
+            onOpenGeminiSettings={() => setGeminiSettingsOpen(true)}
+          />
+        </aside>
       </div>
 
       {/* Edit Task Modal Dialog */}
-      {editingTask && (
-        <Dialog
-          open={Boolean(editingTask)}
-          onClose={() => setEditingTask(null)}
-          PaperProps={{
-            elevation: 0,
-            className:
-              "!m-4 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white dark:!bg-stone-900 !bg-none !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[560px] w-full select-none !overflow-visible",
-          }}
-        >
-          <div className="p-5 sm:p-6 flex flex-col">
+      <Dialog
+        open={Boolean(editingTask)}
+        TransitionComponent={DialogTransition}
+        transitionDuration={{ enter: 240, exit: 180 }}
+        onClose={(_event, reason) => handleAttemptCloseEdit(reason)}
+        PaperProps={{
+          elevation: 0,
+          className:
+            "!m-2.5 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white dark:!bg-stone-900 !bg-none !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[540px] !w-[calc(100%-20px)] sm:!w-full select-none !overflow-visible",
+        }}
+      >
+          <div className="p-4 sm:p-6 flex flex-col">
             {/* Header */}
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+            <div className="flex items-center justify-between min-h-8 mb-4">
+              <h3 className="text-[18px] sm:text-[20px] font-display font-bold tracking-tight leading-none m-0 text-stone-900 dark:text-stone-100">
                 Edit task
               </h3>
               <button
                 type="button"
-                onClick={() => setEditingTask(null)}
+                onClick={() => handleAttemptCloseEdit("buttonClick")}
                 aria-label="Close"
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+                className="w-8 h-8 -mr-1.5 rounded-full flex items-center justify-center leading-none text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
               >
                 <Close className="!text-[18px]" />
               </button>
@@ -2725,8 +2739,6 @@ const TasksView: React.FC = () => {
                   if (e.key === "Enter") {
                     e.preventDefault();
                     handleSaveEdit();
-                  } else if (e.key === "Escape") {
-                    setEditingTask(null);
                   }
                 }}
                 placeholder="What needs to be done?"
@@ -2734,134 +2746,215 @@ const TasksView: React.FC = () => {
                   typeof window !== "undefined" &&
                   window.matchMedia("(pointer: fine)").matches
                 }
-                className="w-full h-11 bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl px-4 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 dark:focus:ring-stone-600 transition-all"
+                className="w-full h-11 bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-full px-5 font-content text-base sm:text-[15px] font-normal text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 dark:focus:ring-stone-600 transition-all"
               />
             </div>
 
             {/* Pickers & Controls */}
-            <div className="flex flex-col gap-2.5 text-xs mb-4">
-              <div className="flex flex-wrap items-center sm:justify-between gap-2 sm:gap-2.5">
-                {/* Section picker */}
-                <SectionSwitch
-                  variant="modal"
-                  fullWidthOnMobile
-                  value={editSection}
-                  onChange={(secId) => {
-                    if (secId === "today" && editTodayTime) {
-                      const p = parseTimeString(editTodayTime);
+            <div className="flex flex-col gap-3 text-xs sm:text-[13px] mb-4">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <ModernDateTimePicker
+                  dateValue={editScheduleDate}
+                  timeValue={editScheduleTime}
+                  isNoDate={editIsNoDate}
+                  onChangeDate={(d) => {
+                    setEditScheduleDate(d);
+                    setEditIsNoDate(false);
+                    const todayStr = new Date().toLocaleDateString("en-US", {
+                      month: "short",
+                      day: "numeric",
+                    });
+                    if (d.trim() === todayStr && editScheduleTime) {
+                      const p = parseTimeString(editScheduleTime);
                       const now = new Date();
                       const nowMin = now.getHours() * 60 + now.getMinutes();
                       if (toMinutes(p.hour, p.minute, p.period, p.is24h) <= nowMin) {
-                        setEditTodayTime(getDefaultTimeForToday());
+                        const earliest = getEarliestValidTime(p.is24h);
+                        const newTime = p.is24h
+                          ? `${String(earliest.hour).padStart(2, "0")}:${earliest.minute}`
+                          : `${earliest.hour}:${earliest.minute} ${earliest.period}`;
+                        setEditScheduleTime(newTime);
                       }
                     }
-                    setEditSection(secId);
                   }}
+                  onChangeTime={(t) => setEditScheduleTime(t)}
+                  onChangeNoDate={(noDate) => {
+                    setEditIsNoDate(noDate);
+                    if (noDate) setEditScheduleTime("");
+                  }}
+                  fullWidthOnMobile
+                  size="md"
                 />
 
-                <SectionInputsTransition
-                  section={editSection}
-                  fullWidthOnMobile
-                  panels={{
-                    today: (
-                      <div className="flex items-center whitespace-nowrap w-full sm:w-auto">
-                        <ModernTimePicker
-                          value={editTodayTime}
-                          onChange={(t) => setEditTodayTime(t)}
-                          placeholder="Add time"
-                          allowClear={true}
-                          isToday={true}
-                          fullWidthOnMobile
-                        />
-                      </div>
-                    ),
-                    this_week: (
-                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 whitespace-nowrap w-full sm:w-auto">
-                        <ModernDayPicker
-                          value={editWeekDay}
-                          onChange={(day) => setEditWeekDay(day)}
-                          options={remainingDays}
-                          fullWidthOnMobile
-                        />
-                        <ModernTimePicker
-                          value={editWeekTime}
-                          onChange={(t) => setEditWeekTime(t)}
-                          placeholder="Add time"
-                          allowClear={true}
-                          fullWidthOnMobile
-                        />
-                      </div>
-                    ),
-                    later: (
-                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 whitespace-nowrap w-full sm:w-auto">
-                        <ModernDatePicker
-                          value={editLaterDate}
-                          disabled={editIsNoDate}
-                          onEnable={() => setEditIsNoDate(false)}
-                          fullWidthOnMobile
-                          onChange={(d) => {
-                            setEditLaterDate(d);
-                            setEditIsNoDate(false);
-                          }}
-                        />
-                        <SectionInputSlot active={!editIsNoDate} collapseMarginClass="sm:-ml-2.5" activeClassName="flex-1 sm:flex-none">
-                          <ModernTimePicker
-                            value={editLaterTime}
-                            onChange={(t) => setEditLaterTime(t)}
-                            placeholder="Add time"
-                            allowClear={true}
-                            isToday={isEditLaterToday}
-                            fullWidthOnMobile
-                          />
-                        </SectionInputSlot>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditIsNoDate(!editIsNoDate);
-                            if (!editIsNoDate) setEditLaterTime("");
-                          }}
-                          className={`h-9 px-3 inline-flex items-center justify-center rounded-xl text-xs leading-none font-medium transition-colors border cursor-pointer flex-1 sm:flex-none text-center ${
-                            editIsNoDate
-                              ? "bg-stone-800 text-white dark:bg-stone-200 dark:text-stone-900 border-stone-800 dark:border-stone-200 shadow-xs"
-                              : "bg-white/90 dark:bg-stone-800/90 text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700"
-                          }`}
-                        >
-                          No date
-                        </button>
-                      </div>
-                    ),
-                  }}
-                />
+                {/* Inline Tag input with suggestions */}
+                <div className="h-10 sm:h-9 px-3.5 w-full sm:flex-1 min-w-0 flex items-center gap-2 rounded-full bg-white dark:bg-stone-900/70 border border-stone-200/80 dark:border-white/[0.08] focus-within:border-stone-400 dark:focus-within:border-white/[0.16] transition-colors overflow-hidden">
+                  <input
+                    type="text"
+                    value={editTag}
+                    onChange={(e) => setEditTag(formatTagInput(e.target.value))}
+                    placeholder="#tag"
+                    className="flex-1 min-w-[60px] bg-transparent text-base sm:text-[13px] text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none"
+                  />
+                  <TagSuggestionStrip
+                    suggestions={editTaskGemini.suggestions}
+                    loading={editTaskGemini.loading}
+                    error={editTaskGemini.error}
+                    needsApiKey={editTaskGemini.needsApiKey}
+                    disabled={editTaskGemini.disabled}
+                    tone="neutral"
+                    inline
+                    onSelectTag={(suggested) =>
+                      setEditTag((prev) => appendTagToString(prev, suggested))
+                    }
+                    onRefresh={editTaskGemini.refresh}
+                    onOpenSettings={() => setGeminiSettingsOpen(true)}
+                  />
+                </div>
               </div>
 
-              {/* Full-width Tag input with inline suggestions */}
-              <div className="h-9 px-3 w-full flex items-center gap-2 rounded-xl bg-white dark:bg-stone-800/80 border border-stone-300 dark:border-stone-700/80 focus-within:ring-1 focus-within:ring-stone-400 dark:focus-within:ring-stone-600 shadow-xs overflow-hidden">
-                <input
-                  type="text"
-                  value={editTag}
-                  onChange={(e) => setEditTag(formatTagInput(e.target.value))}
-                  placeholder="#tag"
-                  className="flex-1 min-w-[60px] bg-transparent text-base sm:text-xs text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none"
-                />
-                <TagSuggestionStrip
-                  suggestions={editTaskGemini.suggestions}
-                  loading={editTaskGemini.loading}
-                  error={editTaskGemini.error}
-                  needsApiKey={editTaskGemini.needsApiKey}
-                  disabled={editTaskGemini.disabled}
-                  tone="neutral"
-                  inline
-                  onSelectTag={(suggested) =>
-                    setEditTag((prev) => appendTagToString(prev, suggested))
-                  }
-                  onRefresh={editTaskGemini.refresh}
-                  onOpenSettings={() => setGeminiSettingsOpen(true)}
-                />
+              {/* Subtasks Editor */}
+              <div className="pt-1 flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-display text-[13px] font-semibold text-stone-700 dark:text-stone-200">
+                    Subtasks
+                  </span>
+                  {editSubtasks.length > 0 && (
+                    <span className="text-[12px] font-normal text-stone-500 dark:text-stone-400">
+                      {editSubtasks.filter((s) => s.completed).length} of {editSubtasks.length} done
+                    </span>
+                  )}
+                </div>
+
+                {editSubtasks.length > 0 && (
+                  <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto pr-0.5">
+                    {editSubtasks.map((sub) => (
+                      <div
+                        key={sub.id}
+                        className="flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-stone-50 dark:bg-stone-800/60 border border-stone-200/70 dark:border-stone-700/60"
+                      >
+                        <TaskCheckbox
+                          checked={sub.completed}
+                          size="sm"
+                          onToggle={() => {
+                            triggerHaptic(!sub.completed ? "success" : "light");
+                            if (!sub.completed) {
+                              playPencilScribbleSound();
+                            }
+                            setEditSubtasks((prev) =>
+                              prev.map((s) =>
+                                s.id === sub.id ? { ...s, completed: !s.completed } : s
+                              )
+                            );
+                          }}
+                          ariaLabel={sub.completed ? "Mark subtask incomplete" : "Mark subtask complete"}
+                        />
+                        <input
+                          type="text"
+                          value={sub.title}
+                          onChange={(e) =>
+                            setEditSubtasks((prev) =>
+                              prev.map((s) =>
+                                s.id === sub.id ? { ...s, title: e.target.value } : s
+                              )
+                            )
+                          }
+                          className={`flex-1 min-w-0 bg-transparent font-content text-base sm:text-[13px] font-normal focus:outline-none ${
+                            sub.completed
+                              ? "line-through text-stone-400 dark:text-stone-500"
+                              : "text-stone-800 dark:text-stone-200"
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditSubtasks((prev) => prev.filter((s) => s.id !== sub.id))
+                          }
+                          aria-label="Delete subtask"
+                          className="w-6 h-6 rounded-full flex items-center justify-center text-stone-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer shrink-0"
+                        >
+                          <Close className="!text-[14px]" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="h-9 sm:h-10 px-4 w-full flex items-center gap-2 rounded-full bg-white dark:bg-stone-800/80 border border-stone-300 dark:border-stone-700/80 focus-within:ring-1 focus-within:ring-stone-400 dark:focus-within:ring-stone-600 shadow-xs">
+                  <Add className="!text-[16px] text-stone-400 shrink-0" />
+                  <input
+                    type="text"
+                    value={editSubtaskDraft}
+                    onChange={(e) => setEditSubtaskDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const trimmed = editSubtaskDraft.trim();
+                        if (!trimmed) return;
+                        setEditSubtasks((prev) => [
+                          ...prev,
+                          {
+                            id: `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+                            title: trimmed,
+                            completed: false,
+                          },
+                        ]);
+                        setEditSubtaskDraft("");
+                      }
+                    }}
+                    placeholder="Add subtask (Enter)"
+                    className="flex-1 min-w-0 bg-transparent font-content text-base sm:text-[13px] font-normal text-stone-800 dark:text-stone-200 placeholder-stone-400 focus:outline-none"
+                  />
+                  {editSubtaskDraft.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = editSubtaskDraft.trim();
+                        if (!trimmed) return;
+                        setEditSubtasks((prev) => [
+                          ...prev,
+                          {
+                            id: `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+                            title: trimmed,
+                            completed: false,
+                          },
+                        ]);
+                        setEditSubtaskDraft("");
+                      }}
+                      className="px-2.5 py-1 rounded-full text-xs font-semibold bg-stone-200 dark:bg-stone-700 text-stone-700 dark:text-stone-200 cursor-pointer shrink-0"
+                    >
+                      Add
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
+            {showDiscardConfirm && hasEditChanges && (
+              <div className="mb-3 px-4 py-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-medium text-amber-900 dark:text-amber-200">
+                  You have unsaved changes.
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDiscardConfirm(false)}
+                    className="h-8 px-3.5 rounded-full text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                  >
+                    Keep editing
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeEditModal}
+                    className="h-8 px-3.5 rounded-full text-xs sm:text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-100/70 dark:hover:bg-red-950/50 transition-colors cursor-pointer"
+                  >
+                    Discard
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Dialog Footer Actions */}
-            <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 dark:border-stone-800/80">
+            <div className="flex items-center justify-between gap-2 pt-3.5 border-t border-stone-100 dark:border-stone-800/80">
               <button
                 type="button"
                 onClick={() => {
@@ -2869,7 +2962,7 @@ const TasksView: React.FC = () => {
                     setDeletingTask({ id: editingTask.id, title: editingTask.title });
                   }
                 }}
-                className="h-9 px-2.5 sm:px-3 rounded-xl text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="h-10 sm:h-9 px-2.5 sm:px-3.5 rounded-full text-[13px] font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <DeleteOutline className="!text-[17px]" />
                 <span>Delete task</span>
@@ -2878,8 +2971,8 @@ const TasksView: React.FC = () => {
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
-                  onClick={() => setEditingTask(null)}
-                  className="h-9 px-3 sm:px-4 rounded-xl text-xs font-semibold text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap cursor-pointer"
+                  onClick={() => handleAttemptCloseEdit("buttonClick")}
+                  className="h-10 sm:h-9 px-3 sm:px-4 rounded-full text-[13px] font-medium text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -2887,7 +2980,7 @@ const TasksView: React.FC = () => {
                   type="button"
                   onClick={handleSaveEdit}
                   disabled={!editTitle.trim()}
-                  className="h-9 px-4 sm:px-5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs font-semibold shadow-xs transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap cursor-pointer"
+                  className="h-10 sm:h-9 px-4 sm:px-5 rounded-full bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-[13px] font-semibold shadow-xs transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap cursor-pointer"
                 >
                   Save changes
                 </button>
@@ -2895,7 +2988,6 @@ const TasksView: React.FC = () => {
             </div>
           </div>
         </Dialog>
-      )}
 
       {/* Delete Task Confirmation Dialog */}
       <Dialog
@@ -2950,6 +3042,9 @@ interface TaskRowProps {
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onToggleSubtask: (subtaskId: string) => void;
+  onAddSubtask: (title: string) => void;
+  onDeleteSubtask: (subtaskId: string) => void;
   isOverdue?: boolean;
   isNew?: boolean;
   displayLabel?: string;
@@ -2960,15 +3055,27 @@ const TaskRow: React.FC<TaskRowProps> = ({
   onToggle,
   onEdit,
   onDelete,
+  onToggleSubtask,
+  onAddSubtask,
+  onDeleteSubtask,
   isOverdue = false,
   isNew = false,
   displayLabel,
 }) => {
   const isPastDue = isOverdue && !task.completed;
+  const subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
+  const [subtaskDraft, setSubtaskDraft] = useState("");
+
+  const handleSubmitInlineSubtask = () => {
+    const trimmed = subtaskDraft.trim();
+    if (!trimmed) return;
+    onAddSubtask(trimmed);
+    setSubtaskDraft("");
+  };
 
   return (
     <div
-      className={`group flex items-center justify-between gap-4 select-none -mx-2.5 px-2.5 py-1.5 rounded-xl transition-all ${
+      className={`group flex flex-col select-none -mx-2.5 px-2.5 py-1.5 rounded-xl transition-all ${
         isNew ? "animate-mori-task-enter" : ""
       } ${
         isPastDue
@@ -2976,99 +3083,166 @@ const TaskRow: React.FC<TaskRowProps> = ({
           : "border border-transparent hover:bg-stone-100/50 dark:hover:bg-stone-800/40"
       }`}
     >
-      {/* Left: Checkbox & Task details */}
-      <div className="flex items-center gap-3.5 min-w-0">
-        {/* Custom Checkbox */}
-        <TaskCheckbox
-          checked={task.completed}
-          onToggle={onToggle}
-          isPastDue={isPastDue}
-          title={isPastDue ? "Task is past due - click to complete" : undefined}
-        />
+      <div className="flex items-center justify-between gap-4 min-w-0">
+        {/* Left: Checkbox & Task details */}
+        <div className="flex items-center gap-3.5 min-w-0">
+          {/* Custom Checkbox */}
+          <TaskCheckbox
+            checked={task.completed}
+            onToggle={onToggle}
+            isPastDue={isPastDue}
+            title={isPastDue ? "Task is past due - click to complete" : undefined}
+          />
 
-        {/* Content & Metadata */}
-        <div className="min-w-0 flex flex-col">
-          <div className="leading-snug font-content">
-            <ScribbleText
-              struck={task.completed}
-              onClick={onToggle}
-              className={`text-[14px] leading-snug cursor-pointer ${
-                task.completed
-                  ? "text-stone-400 dark:text-stone-500 font-medium"
-                  : isPastDue
-                  ? "text-stone-900 dark:text-stone-100 font-semibold"
-                  : "text-stone-900 dark:text-stone-100 font-medium"
-              }`}
+          {/* Content & Metadata */}
+          <div className="min-w-0 flex flex-col">
+            <div className="leading-snug font-content">
+              <ScribbleText
+                struck={task.completed}
+                onClick={onToggle}
+                className={`text-[14px] leading-snug cursor-pointer ${
+                  task.completed
+                    ? "text-stone-400 dark:text-stone-500 font-medium"
+                    : isPastDue
+                    ? "text-stone-900 dark:text-stone-100 font-semibold"
+                    : "text-stone-900 dark:text-stone-100 font-medium"
+                }`}
+              >
+                {task.title}
+              </ScribbleText>
+            </div>
+
+            {/* Tags & Note Source */}
+            {((task.tags && task.tags.length > 0) || task.sourceNote) && (
+              <div className="flex flex-wrap items-center gap-2 mt-1 text-[12px] text-stone-500 dark:text-stone-400 leading-none">
+                {task.tags && task.tags.length > 0 && (
+                  <span className="flex items-center gap-1.5 font-normal">
+                    {task.tags
+                      .map((t) => (t.startsWith("#") ? t : `#${t}`))
+                      .join(" ")}
+                  </span>
+                )}
+                {task.sourceNote && (
+                  <span className="font-normal">
+                    from{" "}
+                    <span className="font-medium text-stone-600 dark:text-stone-300 hover:underline cursor-pointer">
+                      {task.sourceNote}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Quick Action Buttons & Due display / timestamp */}
+        <div className="shrink-0 flex items-center gap-2">
+          {/* Quick Action Buttons: Edit & Delete (to the left of timestamp) */}
+          <div
+            className="flex items-center gap-0.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={onEdit}
+              title="Edit task"
+              aria-label="Edit task"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-stone-400 hover:text-stone-800 dark:text-stone-500 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors cursor-pointer"
             >
-              {task.title}
-            </ScribbleText>
+              <EditOutlined className="!text-[15px]" />
+            </button>
+            <button
+              type="button"
+              onClick={onDelete}
+              title="Delete task"
+              aria-label="Delete task"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-stone-400 hover:text-red-600 dark:text-stone-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+            >
+              <DeleteOutline className="!text-[16px]" />
+            </button>
           </div>
 
-          {/* Tags and Note Source */}
-          {((task.tags && task.tags.length > 0) || task.sourceNote) && (
-            <div className="flex items-center gap-2 mt-0.5 text-[12px] text-stone-500 dark:text-stone-400 leading-none">
-              {task.tags && task.tags.length > 0 && (
-                <span className="flex items-center gap-1.5 font-normal">
-                  {task.tags
-                    .map((t) => (t.startsWith("#") ? t : `#${t}`))
-                    .join(" ")}
-                </span>
-              )}
-              {task.sourceNote && (
-                <span className="font-normal">
-                  from{" "}
-                  <span className="font-medium text-stone-600 dark:text-stone-300 hover:underline cursor-pointer">
-                    {task.sourceNote}
-                  </span>
-                </span>
-              )}
-            </div>
+          {/* Due display / timestamp */}
+          {isPastDue ? (
+            <span
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#c85a32]/10 dark:bg-[#f87171]/15 text-[#c85a32] dark:text-[#f87171] text-[11.5px] font-semibold border border-[#c85a32]/25 dark:border-[#f87171]/30"
+              title="Task time has passed"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#c85a32] dark:bg-[#f87171] animate-pulse shrink-0" />
+              <span>{task.dueDisplay}</span>
+            </span>
+          ) : (
+            <span className="text-[12px] font-medium text-stone-500 dark:text-stone-400">
+              {displayLabel ?? task.dueDisplay}
+            </span>
           )}
         </div>
       </div>
 
-      {/* Right: Quick Action Buttons & Due display / timestamp */}
-      <div className="shrink-0 flex items-center gap-2">
-        {/* Quick Action Buttons: Edit & Delete (to the left of timestamp) */}
-        <div
-          className="flex items-center gap-0.5"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            onClick={onEdit}
-            title="Edit task"
-            aria-label="Edit task"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-stone-400 hover:text-stone-800 dark:text-stone-500 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-800 transition-colors cursor-pointer"
-          >
-            <EditOutlined className="!text-[15px]" />
-          </button>
-          <button
-            type="button"
-            onClick={onDelete}
-            title="Delete task"
-            aria-label="Delete task"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-stone-400 hover:text-red-600 dark:text-stone-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
-          >
-            <DeleteOutline className="!text-[16px]" />
-          </button>
+      {/* Connected Tree Subtasks */}
+      {subtasks.length > 0 && (
+        <div className="ml-[10px] pl-5 pr-1 mt-2 mb-0.5 border-l border-stone-200/90 dark:border-stone-800 flex flex-col gap-1.5">
+          {subtasks.map((sub) => (
+            <div
+              key={sub.id}
+              className="group/sub flex items-center gap-2.5 py-0.5 min-w-0"
+            >
+              <TaskCheckbox
+                checked={sub.completed}
+                size="sm"
+                onToggle={() => onToggleSubtask(sub.id)}
+                ariaLabel={sub.completed ? "Mark subtask incomplete" : "Mark subtask complete"}
+              />
+              <div className="flex-1 min-w-0 leading-snug font-content">
+                <ScribbleText
+                  struck={sub.completed}
+                  onClick={() => onToggleSubtask(sub.id)}
+                  className={`text-[13px] leading-snug cursor-pointer ${
+                    sub.completed
+                      ? "text-stone-400 dark:text-stone-500 font-normal"
+                      : "text-stone-700 dark:text-stone-300 font-normal"
+                  }`}
+                >
+                  {sub.title}
+                </ScribbleText>
+              </div>
+              <button
+                type="button"
+                onClick={() => onDeleteSubtask(sub.id)}
+                aria-label="Delete subtask"
+                className="opacity-100 sm:opacity-0 sm:group-hover/sub:opacity-100 w-5 h-5 rounded-full flex items-center justify-center text-stone-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-all cursor-pointer shrink-0"
+              >
+                <Close className="!text-[13px]" />
+              </button>
+            </div>
+          ))}
+          <div className="flex items-center gap-2 pt-0.5 min-w-0 opacity-65 hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            <Add className="!text-[14px] text-stone-400 shrink-0" />
+            <input
+              type="text"
+              value={subtaskDraft}
+              onChange={(e) => setSubtaskDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleSubmitInlineSubtask();
+                }
+              }}
+              placeholder="Add subtask..."
+              className="flex-1 min-w-0 bg-transparent text-base sm:text-[12.5px] text-stone-700 dark:text-stone-300 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+            />
+            {subtaskDraft.trim() && (
+              <button
+                type="button"
+                onClick={handleSubmitInlineSubtask}
+                className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-stone-200/80 dark:bg-stone-800 text-stone-700 dark:text-stone-200 cursor-pointer shrink-0"
+              >
+                Add
+              </button>
+            )}
+          </div>
         </div>
-
-        {/* Due display / timestamp */}
-        {isPastDue ? (
-          <span
-            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#c85a32]/10 dark:bg-[#f87171]/15 text-[#c85a32] dark:text-[#f87171] text-[11.5px] font-semibold border border-[#c85a32]/25 dark:border-[#f87171]/30"
-            title="Task time has passed"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#c85a32] dark:bg-[#f87171] animate-pulse shrink-0" />
-            <span>{task.dueDisplay}</span>
-          </span>
-        ) : (
-          <span className="text-[12px] font-medium text-stone-500 dark:text-stone-400">
-            {displayLabel ?? task.dueDisplay}
-          </span>
-        )}
-      </div>
+      )}
     </div>
   );
 };

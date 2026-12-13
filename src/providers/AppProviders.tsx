@@ -7,6 +7,7 @@ import store, { hydrationPromise, useAppDispatch, useAppSelector } from "@/store
 import { themeActions } from "@/store/Theme";
 import { useSession } from "@/lib/auth-client";
 import { startCloudSync, stopCloudSync } from "@/lib/syncEngine";
+import { registerServiceWorker } from "@/lib/pushClient";
 
 function ThemeController({ children }: { children: ReactNode }) {
   const dispatch = useAppDispatch();
@@ -80,6 +81,10 @@ function ThemeController({ children }: { children: ReactNode }) {
 function SyncController() {
   const { data: session } = useSession();
   const userId = session?.user?.id;
+
+  useEffect(() => {
+    void registerServiceWorker();
+  }, []);
 
   useEffect(() => {
     if (userId) {

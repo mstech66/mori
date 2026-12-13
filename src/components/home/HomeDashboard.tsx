@@ -10,13 +10,12 @@ import {
 } from "@mui/icons-material";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import {
-  DEFAULT_TAGS,
   getNoteImages,
-  normalizeTag,
   noteActions,
-  noteHasTag,
   NoteItem,
+  sortPinnedNotes,
 } from "@/store/Note";
+import { usePinnedReorder } from "@/lib/usePinnedReorder";
 import { modalActions } from "@/store/Modal";
 import { taskActions, TaskSection } from "@/store/Task";
 import { ActiveTab } from "@/store/View";
@@ -228,6 +227,7 @@ const getBoardColumnSnapshot = (): number => {
   if (typeof window === "undefined") return 3;
   const width = window.innerWidth;
   if (width >= 1024) return 3;
+  if (width >= 640) return 3;
   return 2;
 };
 
@@ -258,15 +258,20 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const [greetingSeed] = useState(() => Math.random());
   const tasks = useAppSelector((state) => state.tasks.tasks);
   const notes = useAppSelector((state) => state.notes.notes);
-  const selectedTag = useAppSelector((state) => state.notes.selectedTag) || "All";
 
   const [captureInput, setCaptureInput] = useState("");
   const [mountTime] = useState(() => Date.now());
   const [captureMode, setCaptureMode] = useState<CaptureMode>("task");
   const [tasksCountVisible, setTasksCountVisible] = useState(true);
   const [notesCountVisible, setNotesCountVisible] = useState(true);
+  const [tasksPillExpanded, setTasksPillExpanded] = useState(true);
+  const [notesPillExpanded, setNotesPillExpanded] = useState(true);
+  const [tasksPillHovered, setTasksPillHovered] = useState(false);
+  const [notesPillHovered, setNotesPillHovered] = useState(false);
   const tasksTimerRef = useRef<number | null>(null);
   const notesTimerRef = useRef<number | null>(null);
+  const tasksCollapseTimerRef = useRef<number | null>(null);
+  const notesCollapseTimerRef = useRef<number | null>(null);
   const lastTasksTapRef = useRef<number>(0);
   const lastNotesTapRef = useRef<number>(0);
   const captureTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -279,19 +284,29 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
     ) {
       setTasksCountVisible(false);
       setNotesCountVisible(false);
+      setTasksPillExpanded(false);
+      setNotesPillExpanded(false);
       return;
     }
 
     tasksTimerRef.current = window.setTimeout(() => {
       setTasksCountVisible(false);
-    }, 1800);
+    }, 900);
     notesTimerRef.current = window.setTimeout(() => {
       setNotesCountVisible(false);
-    }, 2100);
+    }, 1100);
+    tasksCollapseTimerRef.current = window.setTimeout(() => {
+      setTasksPillExpanded(false);
+    }, 2600);
+    notesCollapseTimerRef.current = window.setTimeout(() => {
+      setNotesPillExpanded(false);
+    }, 2900);
 
     return () => {
       if (tasksTimerRef.current) window.clearTimeout(tasksTimerRef.current);
       if (notesTimerRef.current) window.clearTimeout(notesTimerRef.current);
+      if (tasksCollapseTimerRef.current) window.clearTimeout(tasksCollapseTimerRef.current);
+      if (notesCollapseTimerRef.current) window.clearTimeout(notesCollapseTimerRef.current);
     };
   }, [mounted]);
 
@@ -381,77 +396,92 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const progressPct =
     totalTodayCount > 0 ? Math.round((doneTodayCount / totalTodayCount) * 100) : 0;
 
-  // Tag chips sorted by frequency (matching TagChips.tsx)
-  const boardTags = useMemo(() => {
-    const tagCounts = new Map<string, number>();
-    const tagDisplayMap = new Map<string, string>();
-
-    DEFAULT_TAGS.forEach((tag) => {
-      if (tag.toLowerCase() === "all") return;
-      const normalized = normalizeTag(tag);
-      tagCounts.set(normalized, 0);
-      tagDisplayMap.set(normalized, tag);
-    });
-
-    notes.forEach((note) => {
-      if (!note.tag) return;
-      const parts = note.tag
-        .split(/[\s,;]+/)
-        .map(normalizeTag)
-        .filter(Boolean);
-      new Set(parts).forEach((tagPart) => {
-        tagCounts.set(tagPart, (tagCounts.get(tagPart) || 0) + 1);
-        if (!tagDisplayMap.has(tagPart)) {
-          tagDisplayMap.set(
-            tagPart,
-            tagPart.charAt(0).toUpperCase() + tagPart.slice(1)
-          );
-        }
-      });
-    });
-
-    const sortedTags = Array.from(tagDisplayMap.keys()).sort((a, b) => {
-      const countA = tagCounts.get(a) || 0;
-      const countB = tagCounts.get(b) || 0;
-      if (countB !== countA) return countB - countA;
-      const indexA = DEFAULT_TAGS.findIndex((t) => normalizeTag(t) === a);
-      const indexB = DEFAULT_TAGS.findIndex((t) => normalizeTag(t) === b);
-      if (indexA !== -1 && indexB !== -1) return indexA - indexB;
-      if (indexA !== -1) return -1;
-      if (indexB !== -1) return 1;
-      return a.localeCompare(b);
-    });
-
-    return ["All", ...sortedTags.map((k) => tagDisplayMap.get(k)!)].slice(0, 7);
-  }, [notes]);
-
-  const hasPinnedNotes = useMemo(
-    () => notes.some((note) => Boolean(note.pinned)),
-    [notes]
+  const pendingTaskCount = useMemo(
+    () => activeTasks.filter((t) => !t.completed).length,
+    [activeTasks]
   );
 
-  const filteredNotes = useMemo(() => {
-    const baseNotes = hasPinnedNotes
-      ? notes.filter((note) => Boolean(note.pinned))
-      : [...notes]
-          .sort(
-            (a, b) =>
-              (b.updatedAt ?? b.createdAt ?? 0) -
-              (a.updatedAt ?? a.createdAt ?? 0)
-          )
-          .slice(0, 9);
+  const [settlingFocusId, setSettlingFocusId] = useState<string | null>(null);
+  const focusSettleTimerRef = useRef<number | null>(null);
 
-    return baseNotes.filter((note) => noteHasTag(note.tag, selectedTag));
-  }, [notes, hasPinnedNotes, selectedTag]);
+  useEffect(() => {
+    return () => {
+      if (focusSettleTimerRef.current) {
+        window.clearTimeout(focusSettleTimerRef.current);
+      }
+    };
+  }, []);
+
+  const focusTask = useMemo(() => {
+    if (settlingFocusId) {
+      const settling = activeTasks.find((t) => t.id === settlingFocusId);
+      if (settling) return settling;
+    }
+    return (
+      overdueTasks[0] ??
+      todayTasks.find((t) => !t.completed) ??
+      activeTasks.find((t) => !t.completed) ??
+      null
+    );
+  }, [settlingFocusId, overdueTasks, todayTasks, activeTasks]);
+
+  const handleToggleFocusTask = () => {
+    if (!focusTask) return;
+    const willComplete = !focusTask.completed;
+    triggerHaptic(willComplete ? "success" : "light");
+    if (willComplete) {
+      playPencilScribbleSound();
+      if (focusSettleTimerRef.current) {
+        window.clearTimeout(focusSettleTimerRef.current);
+      }
+      setSettlingFocusId(focusTask.id);
+      focusSettleTimerRef.current = window.setTimeout(() => {
+        setSettlingFocusId(null);
+      }, 700);
+    } else {
+      if (focusSettleTimerRef.current) {
+        window.clearTimeout(focusSettleTimerRef.current);
+      }
+      setSettlingFocusId(null);
+    }
+    dispatch(taskActions.toggleTask(focusTask.id));
+  };
+
+  const allPinnedNotes = useMemo(() => sortPinnedNotes(notes), [notes]);
+  const hasPinnedNotes = allPinnedNotes.length > 0;
+
+  const deskNotes = useMemo(() => {
+    const baseNotes = hasPinnedNotes
+      ? allPinnedNotes
+      : [...notes].sort(
+          (a, b) =>
+            (b.updatedAt ?? b.createdAt ?? 0) -
+            (a.updatedAt ?? a.createdAt ?? 0)
+        );
+
+    return baseNotes.slice(0, 6);
+  }, [notes, hasPinnedNotes, allPinnedNotes]);
+
+  const allPinnedIds = useMemo(
+    () => allPinnedNotes.map((n) => n.id),
+    [allPinnedNotes]
+  );
+
+  const { draggingId, dragOverId, getDragProps } = usePinnedReorder({
+    allPinnedIds,
+    onReorder: (orderedIds) =>
+      dispatch(noteActions.reorderPinnedNotes({ orderedIds })),
+    enabled: hasPinnedNotes,
+  });
 
   const masonryItems = useMemo<BoardGridItem[]>(() => {
     if (!mounted) return [];
-    return filteredNotes.map((note) => ({
+    return deskNotes.map((note) => ({
       key: String(note.id),
       note,
       estimatedHeight: estimateNoteHeight(note),
     }));
-  }, [mounted, filteredNotes]);
+  }, [mounted, deskNotes]);
 
   const columnCount = useSyncExternalStore(
     subscribeResize,
@@ -500,10 +530,6 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   };
 
   const handleNewNote = () => {
-    const defaultTag =
-      selectedTag && selectedTag.toLowerCase() !== "all"
-        ? `#${selectedTag.toLowerCase()}`
-        : undefined;
     dispatch(
       modalActions.showModal({
         data: {
@@ -511,7 +537,6 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           content: null,
           color: "#fbe89d",
           type: "text",
-          tag: defaultTag,
         },
       })
     );
@@ -546,9 +571,6 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
     }
   };
 
-  const displayTags = mounted ? boardTags : DEFAULT_TAGS.slice(0, 6);
-  const currentSelectedTag = mounted ? selectedTag : "All";
-
   const firstName = session?.user?.name?.trim().split(/\s+/)[0] || "";
   const greeting =
     mounted && session?.user ? pickGreeting(firstName, greetingSeed) : null;
@@ -576,6 +598,8 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 pb-0.5 sm:pb-1 select-none">
             <button
               type="button"
+              onMouseEnter={() => setTasksPillHovered(true)}
+              onMouseLeave={() => setTasksPillHovered(false)}
               onClick={() => {
                 triggerHaptic("light");
                 if (typeof window !== "undefined" && window.innerWidth < 640) {
@@ -614,9 +638,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   : "Clear day"
               }
               className={`touch-manipulation inline-flex items-center justify-center w-9 h-9 sm:w-auto sm:h-8 rounded-full text-[12.5px] font-medium border cursor-pointer overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.97] dark:hover:brightness-110 ${
-                tasksCountVisible
-                  ? "sm:px-[7.5px] sm:gap-0"
-                  : "sm:px-3.5 sm:gap-2"
+                tasksPillExpanded
+                  ? "sm:px-3.5 sm:gap-2"
+                  : "sm:px-[7.5px] sm:gap-0"
               } ${
                 pendingTodayCount === 0 && totalTodayCount > 0
                   ? "bg-emerald-100/75 text-emerald-900 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/45"
@@ -625,11 +649,11 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   : "bg-stone-200/60 text-stone-700 border-stone-300/60 dark:bg-stone-800/70 dark:text-stone-300 dark:border-stone-700/60"
               }`}
             >
-              {/* Animated count -> icon slot (mobile & desktop) */}
+              {/* Animated count -> icon slot (mobile tap & desktop hover) */}
               <span className="relative w-full h-full sm:w-[15px] sm:h-[15px] flex items-center justify-center shrink-0 overflow-hidden">
                 <span
                   className={`absolute inset-0 flex items-center justify-center text-[13px] sm:text-[12px] font-bold tabular-nums transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                    tasksCountVisible
+                    tasksCountVisible || tasksPillHovered
                       ? "translate-y-0 opacity-100"
                       : "-translate-y-full opacity-0"
                   }`}
@@ -638,7 +662,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 </span>
                 <span
                   className={`flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                    tasksCountVisible
+                    tasksCountVisible || tasksPillHovered
                       ? "translate-y-full opacity-0"
                       : "translate-y-0 opacity-100"
                   }`}
@@ -656,9 +680,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               {/* Desktop: expanding pill label */}
               <span
                 className={`hidden sm:inline-block overflow-hidden whitespace-nowrap leading-normal py-0.5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                  tasksCountVisible
-                    ? "sm:max-w-0 sm:opacity-0"
-                    : "sm:max-w-[140px] sm:opacity-100"
+                  tasksPillExpanded
+                    ? "sm:max-w-[140px] sm:opacity-100"
+                    : "sm:max-w-0 sm:opacity-0"
                 }`}
               >
                 {pendingTodayCount === 0 && totalTodayCount > 0
@@ -671,6 +695,8 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
             <button
               type="button"
+              onMouseEnter={() => setNotesPillHovered(true)}
+              onMouseLeave={() => setNotesPillHovered(false)}
               onClick={() => {
                 triggerHaptic("light");
                 if (typeof window !== "undefined" && window.innerWidth < 640) {
@@ -681,7 +707,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                       window.clearTimeout(notesTimerRef.current);
                     }
                     setNotesCountVisible(false);
-                    onNavigateTab("board");
+                    onNavigateTab("notes");
                     return;
                   }
                   lastNotesTapRef.current = now;
@@ -692,21 +718,21 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   window.clearTimeout(notesTimerRef.current);
                 }
                 setNotesCountVisible(false);
-                onNavigateTab("board");
+                onNavigateTab("notes");
               }}
-              aria-label={`${notes.length} ${notes.length === 1 ? "note" : "notes"} — double tap on mobile or click to view board`}
+              aria-label={`${notes.length} ${notes.length === 1 ? "note" : "notes"} — double tap on mobile or click to view notes`}
               title={`${notes.length} ${notes.length === 1 ? "note" : "notes"}`}
               className={`touch-manipulation inline-flex items-center justify-center w-9 h-9 sm:w-auto sm:h-8 rounded-full text-[12.5px] font-medium bg-[#fbe89d]/65 text-stone-800 border border-amber-200/70 dark:bg-amber-950/35 dark:text-amber-200 dark:border-amber-800/45 cursor-pointer overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.97] dark:hover:brightness-110 ${
-                notesCountVisible
-                  ? "sm:px-[7.5px] sm:gap-0"
-                  : "sm:px-3.5 sm:gap-2"
+                notesPillExpanded
+                  ? "sm:px-3.5 sm:gap-2"
+                  : "sm:px-[7.5px] sm:gap-0"
               }`}
             >
-              {/* Animated count -> icon slot (mobile & desktop) */}
+              {/* Animated count -> icon slot (mobile tap & desktop hover) */}
               <span className="relative w-full h-full sm:w-[15px] sm:h-[15px] flex items-center justify-center shrink-0 overflow-hidden">
                 <span
                   className={`absolute inset-0 flex items-center justify-center text-[13px] sm:text-[12px] font-bold tabular-nums transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                    notesCountVisible
+                    notesCountVisible || notesPillHovered
                       ? "translate-y-0 opacity-100"
                       : "-translate-y-full opacity-0"
                   }`}
@@ -715,7 +741,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 </span>
                 <span
                   className={`flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                    notesCountVisible
+                    notesCountVisible || notesPillHovered
                       ? "translate-y-full opacity-0"
                       : "translate-y-0 opacity-100"
                   }`}
@@ -727,9 +753,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               {/* Desktop: expanding pill label */}
               <span
                 className={`hidden sm:inline-block overflow-hidden whitespace-nowrap leading-normal py-0.5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                  notesCountVisible
-                    ? "sm:max-w-0 sm:opacity-0"
-                    : "sm:max-w-[120px] sm:opacity-100"
+                  notesPillExpanded
+                    ? "sm:max-w-[120px] sm:opacity-100"
+                    : "sm:max-w-0 sm:opacity-0"
                 }`}
               >
                 {notes.length} {notes.length === 1 ? "note" : "notes"}
@@ -742,7 +768,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       {/* Quick Capture Bar */}
       <form
         onSubmit={handleCaptureSubmit}
-        className="w-full rounded-[24px] bg-white dark:bg-stone-900 border border-stone-200/75 dark:border-stone-800 shadow-[0_2px_10px_rgba(0,0,0,0.035)] dark:shadow-none flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 mb-6 sm:mb-7 transition-shadow focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:focus-within:shadow-none"
+        className="w-full rounded-full bg-white dark:bg-stone-900 border border-stone-200/75 dark:border-stone-800 shadow-[0_2px_10px_rgba(0,0,0,0.035)] dark:shadow-none flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 mb-6 sm:mb-7 transition-shadow focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:focus-within:shadow-none"
       >
         <textarea
           ref={captureTextareaRef}
@@ -780,7 +806,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               <span className="hidden sm:inline">
                 {captureMode === "task"
                   ? `Task · ${parsed.previewMeta}`
-                  : `Note${parsed.tags.length > 0 ? ` · ${parsed.tags.join(" ")}` : " · Board"}`}
+                  : `Note${parsed.tags.length > 0 ? ` · ${parsed.tags.join(" ")}` : " · Notes"}`}
               </span>
               <span className="sm:hidden">
                 {captureMode === "task" ? "Task" : "Note"}
@@ -791,7 +817,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           <button
             type="submit"
             disabled={!captureInput.trim()}
-            className="rounded-full bg-[#18181b] hover:bg-[#27272a] dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 px-4 sm:px-5 py-2 sm:py-2.5 text-[13.5px] sm:text-[14px] font-medium inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            className="rounded-full bg-[#18181b] hover:bg-[#27272a] dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 px-4 sm:px-5 py-2 sm:py-2.5 text-[13.5px] sm:text-[14px] font-medium inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:bg-stone-200 disabled:text-stone-400 dark:disabled:bg-stone-800 dark:disabled:text-stone-500 disabled:cursor-not-allowed"
           >
             Add
           </button>
@@ -800,11 +826,106 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
       {/* Main Two-Column Content */}
       <div className="flex flex-col lg:flex-row items-start gap-7">
-        {/* Left Column: Today Tasks Card */}
-        <section
-          aria-label="Today's tasks"
-          className="w-full lg:w-[340px] xl:w-[360px] shrink-0 bg-white dark:bg-stone-900/90 rounded-[22px] border border-stone-200/75 dark:border-stone-800 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
-        >
+        {/* Left Column: AI Focus + Today Tasks */}
+        <div className="w-full lg:w-[340px] xl:w-[360px] shrink-0 flex flex-col gap-5">
+          {/* Calm AI Focus Card */}
+          {mounted && (
+            <section
+              aria-label="Your focus right now"
+              className="w-full rounded-[22px] bg-[#efe9fb] dark:bg-[#241f31] border border-purple-950/[0.06] dark:border-purple-400/15 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] text-stone-900 dark:text-purple-50"
+            >
+              <div className="flex items-center gap-1.5 text-[12px] font-semibold text-purple-950/80 dark:text-purple-200/90 mb-2 select-none">
+                <span aria-hidden="true" className="text-purple-700 dark:text-purple-300">✦</span>
+                <span>
+                  {focusTask
+                    ? "Your focus right now"
+                    : totalTodayCount > 0 && doneTodayCount === totalTodayCount
+                    ? "All caught up"
+                    : "Calm slate"}
+                </span>
+              </div>
+
+              {focusTask ? (
+                <>
+                  <h2 className="text-[17px] font-display font-bold leading-snug tracking-tight mb-1 text-stone-950 dark:text-stone-50">
+                    {focusTask.section === "overdue"
+                      ? "Clear this overdue task first"
+                      : focusTask.section === "today"
+                      ? "Start with one thing today"
+                      : "Next up on your radar"}
+                  </h2>
+                  <p className="text-[12.5px] leading-relaxed text-stone-700/90 dark:text-purple-100/75 mb-3.5">
+                    {pendingTaskCount === 1
+                      ? "One task left — finishing this clears your plate."
+                      : `${pendingTaskCount} tasks pending. Finishing this one first builds calm momentum.`}
+                  </p>
+
+                  <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-white/80 dark:bg-black/25 border border-purple-950/[0.06] dark:border-white/10">
+                    <TaskCheckbox
+                      checked={focusTask.completed}
+                      onToggle={handleToggleFocusTask}
+                      isPastDue={isTaskOverdue(focusTask, currentDate) && !focusTask.completed}
+                      ariaLabel={`Mark "${focusTask.title}" as ${
+                        focusTask.completed ? "incomplete" : "complete"
+                      }`}
+                    />
+                    <div className="min-w-0 flex-1 flex items-center justify-between gap-2.5">
+                      <p className="min-w-0 flex-1 text-[13.5px] font-semibold leading-snug break-words">
+                        <ScribbleText
+                          struck={focusTask.completed}
+                          onClick={handleToggleFocusTask}
+                          className={`cursor-pointer ${
+                            focusTask.completed
+                              ? "text-stone-400 dark:text-stone-500"
+                              : "text-stone-900 dark:text-stone-100"
+                          }`}
+                        >
+                          {focusTask.title}
+                        </ScribbleText>
+                      </p>
+                      {focusTask.dueDisplay && (
+                        <span
+                          className={`shrink-0 whitespace-nowrap text-[11.5px] ${
+                            focusTask.completed
+                              ? "text-stone-400 dark:text-stone-500"
+                              : isTaskOverdue(focusTask, currentDate)
+                              ? "text-[#c85a32] dark:text-[#f87171] font-medium"
+                              : "text-stone-500 dark:text-stone-400"
+                          }`}
+                        >
+                          {focusTask.dueDisplay}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </>
+              ) : totalTodayCount > 0 && doneTodayCount === totalTodayCount ? (
+                <>
+                  <h2 className="text-[17px] font-display font-bold leading-snug tracking-tight mb-1 text-stone-950 dark:text-stone-50">
+                    Breathe easy — today is clear
+                  </h2>
+                  <p className="text-[12.5px] leading-relaxed text-stone-700/90 dark:text-purple-100/75">
+                    You finished all {totalTodayCount}{" "}
+                    {totalTodayCount === 1 ? "task" : "tasks"} scheduled for today.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2 className="text-[17px] font-display font-bold leading-snug tracking-tight mb-1 text-stone-950 dark:text-stone-50">
+                    Nothing urgent right now
+                  </h2>
+                  <p className="text-[12.5px] leading-relaxed text-stone-700/90 dark:text-purple-100/75">
+                    Capture a thought or task above whenever you&apos;re ready.
+                  </p>
+                </>
+              )}
+            </section>
+          )}
+
+          <section
+            aria-label="Today's tasks"
+            className="w-full bg-white dark:bg-stone-900/90 rounded-[22px] border border-stone-200/75 dark:border-stone-800 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
+          >
           {/* Card Header */}
           <div className="flex items-center justify-between">
             <h2 className="text-[18px] font-display font-bold tracking-tight text-stone-900 dark:text-stone-100">
@@ -874,7 +995,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                     />
 
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13.5px] leading-snug font-content">
+                      <p className="text-[13.5px] leading-snug font-content break-words">
                         <ScribbleText
                           struck={task.completed}
                           onClick={() => {
@@ -906,6 +1027,12 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                         >
                           {task.completed ? completedLabel : task.dueDisplay}
                         </span>
+
+                        {Array.isArray(task.subtasks) && task.subtasks.length > 0 && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 text-[10.5px] font-medium text-stone-600 dark:text-stone-300">
+                            {task.subtasks.filter((s) => s.completed).length}/{task.subtasks.length}
+                          </span>
+                        )}
 
                         {task.tags && task.tags.length > 0 && (
                           <span className="text-stone-500 dark:text-stone-400">
@@ -946,68 +1073,44 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
             <ArrowForward className="!text-[16px] text-stone-500 group-hover:translate-x-0.5 transition-transform" />
           </button>
         </section>
+        </div>
 
-        {/* Right Column: Board Masonry */}
-        <section aria-label="Board notes" className="flex-1 min-w-0 w-full">
-          {/* Board Header & Filter Chips */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        {/* Right Column: On Your Desk (Notes Masonry) */}
+        <section aria-label="On your desk" className="flex-1 min-w-0 w-full">
+          {/* Header with All notes link */}
+          <div className="flex items-center justify-between gap-3 mb-4">
             <h2 className="text-[18px] font-display font-bold tracking-tight text-stone-900 dark:text-stone-100">
-              Board
+              On your desk
             </h2>
 
-            <div className="flex items-center gap-2 sm:gap-1.5 overflow-x-auto no-scrollbar py-0.5 -mx-5 px-5 sm:mx-0 sm:px-0 sm:max-w-full">
-              {displayTags.map((tag) => {
-                const isSelected =
-                  currentSelectedTag.toLowerCase() === tag.toLowerCase();
-                return (
-                  <button
-                    key={tag}
-                    ref={attachHapticRef}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic("light");
-                      dispatch(noteActions.setSelectedTag(tag));
-                    }}
-                    aria-pressed={isSelected}
-                    className={`shrink-0 inline-flex items-center justify-center h-7 px-3.5 rounded-full text-[12.5px] leading-none font-medium tracking-tight transition-colors duration-150 cursor-pointer select-none ${
-                      isSelected
-                        ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900"
-                        : "bg-[#e5e7e0] text-stone-800 hover:bg-[#dcdfd6] dark:bg-stone-800/80 dark:text-stone-300 dark:hover:bg-stone-700/90"
-                    }`}
-                  >
-                    <span>{tag}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <button
+              ref={attachHapticRef}
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                onNavigateTab("notes");
+              }}
+              className="inline-flex items-center gap-1 text-[13px] font-semibold text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 transition-colors cursor-pointer group"
+            >
+              <span>All notes</span>
+              <ArrowForward className="!text-[15px] group-hover:translate-x-0.5 transition-transform" />
+            </button>
           </div>
 
           {/* Notes Masonry Grid */}
-          {mounted && filteredNotes.length === 0 ? (
+          {mounted && deskNotes.length === 0 ? (
             <div className="w-full min-h-[180px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 p-6 flex flex-col items-center justify-center text-center">
               <p className="text-[13.5px] font-medium text-stone-600 dark:text-stone-400 mb-2">
-                {currentSelectedTag.toLowerCase() === "all"
-                  ? "Your board is empty."
-                  : `No notes in #${currentSelectedTag.toLowerCase()}.`}
+                No notes yet.
               </p>
-              {currentSelectedTag.toLowerCase() === "all" ? (
-                <button
-                  type="button"
-                  onClick={handleNewNote}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-[12.5px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
-                >
-                  <Add className="!text-[16px]" />
-                  <span>New note</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => dispatch(noteActions.setSelectedTag("All"))}
-                  className="text-[12.5px] font-semibold text-stone-700 dark:text-stone-300 underline hover:text-stone-900 dark:hover:text-stone-100 cursor-pointer"
-                >
-                  Show all notes
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleNewNote}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-[12.5px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
+              >
+                <Add className="!text-[16px]" />
+                <span>New note</span>
+              </button>
             </div>
           ) : (
             <div className="flex items-start gap-3 sm:gap-4">
@@ -1016,11 +1119,22 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   {columnItems.map((item, rowIndex) => {
                     const { note } = item;
                     const dropDelayMs = Math.min(rowIndex * 80 + colIndex * 45, 700);
+                    const idStr = String(note.id);
+                    const isDragging = draggingId === idStr;
+                    const isDragOver = dragOverId === idStr;
                     return (
                       <div
                         key={item.key}
                         data-masonry-key={item.key}
                         ref={registerItem(item.key)}
+                        {...(note.pinned ? getDragProps(note.id) : {})}
+                        className={`transition-all duration-150 ${
+                          isDragging ? "opacity-45 scale-[0.97]" : ""
+                        } ${
+                          isDragOver
+                            ? "ring-2 ring-stone-900/35 dark:ring-white/45 rounded-[24px]"
+                            : ""
+                        }`}
                       >
                         <div
                           className="animate-mori-card-drop"

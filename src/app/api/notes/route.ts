@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { notifyUserSync } from "@/lib/syncBus";
 import {
   getMinValidCursor,
   noteInclude,
@@ -76,6 +77,8 @@ export async function POST(request: NextRequest) {
     content?: string | null;
     color?: string;
     type?: string;
+    pinned?: boolean;
+    pinOrder?: number | null;
     tag?: string;
     images?: string[];
     imageMeta?: Array<{ url: string; sizeBytes?: number; width?: number; height?: number }>;
@@ -117,6 +120,8 @@ export async function POST(request: NextRequest) {
           content: body.content ?? null,
           color: body.color ?? "#ffffff",
           type: body.type === "photo" ? "photo" : "text",
+          pinned: Boolean(body.pinned),
+          pinOrder: typeof body.pinOrder === "number" ? body.pinOrder : null,
           deletedAt: null,
           version: { increment: 1 },
           lastMutationId: body.mutationId ?? null,
@@ -129,6 +134,8 @@ export async function POST(request: NextRequest) {
         include: noteInclude,
       });
     });
+
+    notifyUserSync(user.id, "notes", { noteCursor: Number(updated.syncCursor) });
 
     return NextResponse.json({
       note: serializeNote(updated),
@@ -146,6 +153,8 @@ export async function POST(request: NextRequest) {
         content: body.content ?? null,
         color: body.color ?? "#ffffff",
         type: body.type === "photo" ? "photo" : "text",
+        pinned: Boolean(body.pinned),
+        pinOrder: typeof body.pinOrder === "number" ? body.pinOrder : null,
         version: 1,
         lastMutationId: body.mutationId ?? null,
         ...(body.createdAt ? { createdAt: new Date(body.createdAt) } : {}),
@@ -159,6 +168,8 @@ export async function POST(request: NextRequest) {
       include: noteInclude,
     });
   });
+
+  notifyUserSync(user.id, "notes", { noteCursor: Number(created.syncCursor) });
 
   return NextResponse.json(
     {

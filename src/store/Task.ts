@@ -2,12 +2,19 @@ import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
 export type TaskSection = "overdue" | "today" | "this_week" | "later";
 
+export interface SubtaskItem {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
 export interface TaskItem {
   id: string;
   title: string;
   completed: boolean;
   section: TaskSection;
   tags: string[];
+  subtasks?: SubtaskItem[];
   sourceNote?: string;
   dueDisplay: string;
   completedAt?: string | null;
@@ -90,6 +97,7 @@ const taskSlice = createSlice({
         title: string;
         section?: TaskSection;
         tags?: string[];
+        subtasks?: SubtaskItem[];
         sourceNote?: string;
         dueDisplay?: string;
       }>
@@ -98,6 +106,7 @@ const taskSlice = createSlice({
         title,
         section = "today",
         tags = [],
+        subtasks = [],
         sourceNote,
         dueDisplay = "Today",
       } = action.payload;
@@ -109,6 +118,7 @@ const taskSlice = createSlice({
         completed: false,
         section,
         tags,
+        subtasks,
         sourceNote,
         dueDisplay,
         createdAt: now,
@@ -129,6 +139,7 @@ const taskSlice = createSlice({
         title?: string;
         section?: TaskSection;
         tags?: string[];
+        subtasks?: SubtaskItem[];
         dueDisplay?: string;
       }>
     ) {
@@ -137,7 +148,52 @@ const taskSlice = createSlice({
         if (action.payload.title !== undefined) task.title = action.payload.title.trim();
         if (action.payload.section !== undefined) task.section = action.payload.section;
         if (action.payload.tags !== undefined) task.tags = action.payload.tags;
+        if (action.payload.subtasks !== undefined) task.subtasks = action.payload.subtasks;
         if (action.payload.dueDisplay !== undefined) task.dueDisplay = action.payload.dueDisplay;
+        task.updatedAt = Date.now();
+      }
+    },
+    toggleSubtask(
+      state,
+      action: PayloadAction<{ taskId: string; subtaskId: string }>
+    ) {
+      const task = state.tasks.find((t) => t.id === action.payload.taskId);
+      if (task && Array.isArray(task.subtasks)) {
+        const sub = task.subtasks.find((s) => s.id === action.payload.subtaskId);
+        if (sub) {
+          sub.completed = !sub.completed;
+          task.updatedAt = Date.now();
+        }
+      }
+    },
+    addSubtask(
+      state,
+      action: PayloadAction<{ taskId: string; title: string }>
+    ) {
+      const trimmed = action.payload.title.trim();
+      if (!trimmed) return;
+      const task = state.tasks.find((t) => t.id === action.payload.taskId);
+      if (task) {
+        if (!Array.isArray(task.subtasks)) {
+          task.subtasks = [];
+        }
+        task.subtasks.push({
+          id: `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+          title: trimmed,
+          completed: false,
+        });
+        task.updatedAt = Date.now();
+      }
+    },
+    deleteSubtask(
+      state,
+      action: PayloadAction<{ taskId: string; subtaskId: string }>
+    ) {
+      const task = state.tasks.find((t) => t.id === action.payload.taskId);
+      if (task && Array.isArray(task.subtasks)) {
+        task.subtasks = task.subtasks.filter(
+          (s) => s.id !== action.payload.subtaskId
+        );
         task.updatedAt = Date.now();
       }
     },

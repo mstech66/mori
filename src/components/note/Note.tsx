@@ -42,6 +42,89 @@ export interface NoteProps
   updatedAt?: number;
 }
 
+// Helper to compute HSL tonal chip styles matching the note card's own hue
+const getTonalChipStyle = (
+  hexColor: string,
+  isDark: boolean
+): React.CSSProperties => {
+  const hex = hexColor.replace("#", "");
+  let r = 251;
+  let g = 232;
+  let b = 157;
+  if (hex.length === 3) {
+    r = parseInt(hex[0] + hex[0], 16);
+    g = parseInt(hex[1] + hex[1], 16);
+    b = parseInt(hex[2] + hex[2], 16);
+  } else if (hex.length >= 6) {
+    r = parseInt(hex.substring(0, 2), 16);
+    g = parseInt(hex.substring(2, 4), 16);
+    b = parseInt(hex.substring(4, 6), 16);
+  }
+
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case rn:
+        h = (gn - bn) / d + (gn < bn ? 6 : 0);
+        break;
+      case gn:
+        h = (bn - rn) / d + 2;
+        break;
+      case bn:
+        h = (rn - gn) / d + 4;
+        break;
+    }
+    h *= 60;
+  }
+
+  const satPct = Math.round(s * 100);
+  const lightPct = Math.round(l * 100);
+  const hue = Math.round(h);
+
+  if (isDark) {
+    if (satPct < 12) {
+      return {
+        backgroundColor: "rgba(255, 255, 255, 0.11)",
+        borderColor: "rgba(255, 255, 255, 0.24)",
+        color: "#f4f4f5",
+      };
+    }
+    const chipSat = Math.min(95, satPct + 15);
+    return {
+      backgroundColor: `hsla(${hue}, ${chipSat}%, 88%, 0.18)`,
+      borderColor: `hsla(${hue}, ${chipSat}%, 88%, 0.42)`,
+      color: `hsl(${hue}, ${chipSat}%, 92%)`,
+    };
+  }
+
+  if (satPct < 10) {
+    return {
+      backgroundColor: "rgba(28, 25, 23, 0.07)",
+      borderColor: "rgba(28, 25, 23, 0.18)",
+      color: "#292524",
+    };
+  }
+
+  const chipSat = Math.min(100, satPct + 10);
+  const tintLight = Math.max(25, lightPct - 35);
+  const borderLight = Math.max(22, lightPct - 40);
+  return {
+    backgroundColor: `hsla(${hue}, ${chipSat}%, ${tintLight}%, 0.16)`,
+    borderColor: `hsla(${hue}, ${chipSat}%, ${borderLight}%, 0.38)`,
+    color: `hsl(${hue}, ${Math.min(100, satPct + 14)}%, 26%)`,
+  };
+};
+
 // Helper to determine if a hex color is dark, for adaptive high-contrast styling
 const isDarkColor = (hexColor?: string): boolean => {
   if (!hexColor) return false;
@@ -158,7 +241,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
     let createdDateWithTime = "";
 
     if (isEdited && updatedAt) {
-      displayDate = `Edited ${formatUserDate(updatedAt)}`;
+      displayDate = formatUserDate(updatedAt);
       displayTime = formatUserTime(updatedAt);
       const originalDate = createdAt
         ? formatUserDate(createdAt)
@@ -203,29 +286,52 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
       fullFooterTooltip = [fullDateWithTime, tag].filter(Boolean).join(" · ");
     }
 
-    const renderFooter = () => {
+    const chipStyle = getTonalChipStyle(noteColor, isDark);
+
+    const renderCardFooter = (compact = false) => {
       if (!displayDate && rawTags.length === 0) return null;
       return (
-        <div className="mt-1.5 px-0.5 overflow-hidden" title={fullFooterTooltip}>
-          <p className="text-[11px] font-normal text-stone-500 dark:text-stone-400 truncate leading-tight">
-            {displayDate}
-            {rawTags.length > 0 && (
-              <>
-                {displayDate ? " · " : ""}
-                {rawTags.slice(0, 2).map((t, idx) => (
-                  <span
-                    key={idx}
-                    onClick={(e) => handleTagClick(e, t)}
-                    className="hover:underline hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer"
-                  >
-                    {t}
-                    {idx < Math.min(rawTags.length, 2) - 1 ? " " : ""}
-                  </span>
-                ))}
-                {rawTags.length > 2 && ` · +${rawTags.length - 2}`}
-              </>
+        <div
+          title={fullFooterTooltip}
+          className={`relative z-20 flex items-center justify-between gap-1.5 flex-nowrap flex-shrink-0 ${
+            compact ? "px-3.5 pt-1.5 pb-3" : "px-3 sm:px-4 pt-2 pb-2.5 sm:pb-3"
+          }`}
+        >
+          <div className="flex flex-nowrap items-center gap-1 min-w-0 overflow-hidden">
+            {rawTags.slice(0, 2).map((t, idx) => {
+              const clean = t.replace(/^#+/, "");
+              const label = clean.charAt(0).toUpperCase() + clean.slice(1);
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={(e) => handleTagClick(e, t)}
+                  style={chipStyle}
+                  className="inline-flex items-center px-2 py-[2px] rounded-full border text-[10px] font-semibold leading-tight tracking-tight transition-opacity hover:opacity-80 cursor-pointer select-none min-w-0 truncate"
+                >
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+            {rawTags.length > 2 && (
+              <span
+                style={chipStyle}
+                className="inline-flex items-center px-1.5 py-[2px] rounded-full border text-[10px] font-semibold leading-tight tracking-tight select-none shrink-0"
+              >
+                +{rawTags.length - 2}
+              </span>
             )}
-          </p>
+          </div>
+
+          {displayDate && (
+            <span
+              className={`text-[10px] font-medium whitespace-nowrap shrink-0 ${
+                isDark ? "text-white/55" : "text-stone-900/50"
+              }`}
+            >
+              {displayDate}
+            </span>
+          )}
         </div>
       );
     };
@@ -328,7 +434,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
 
               {/* Note details inside the colored card (just like regular notes) */}
               {(title || content) && (
-                <div className="p-3.5 pt-3">
+                <div className="px-3.5 pt-3 pb-1">
                   {title && (
                     <h3
                       className={`text-[14px] font-display font-bold leading-snug tracking-tight ${
@@ -352,10 +458,10 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                   )}
                 </div>
               )}
-            </div>
 
-            {/* Note metadata below card */}
-            {renderFooter()}
+              {/* Inclusive tonal chips & date inside photo card */}
+              {renderCardFooter(true)}
+            </div>
           </div>
         ) : (
           /* Text Note Style */
@@ -372,10 +478,8 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                   className={`w-full min-h-[110px] max-h-[236px] rounded-[22px] sm:rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] dark:group-hover:border-white/[0.14] ${
                     endsWithFullBleedBlock
                       ? ""
-                      : content
-                      ? "pt-3 sm:pt-4"
-                      : "pt-3 sm:pt-4 pb-3 sm:pb-4"
-                  } flex flex-col justify-start overflow-hidden relative transition-[box-shadow,border-color] duration-200 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.08),0_2px_6px_-1px_rgba(28,25,23,0.04)] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_0_rgba(255,255,255,0.1)] group-hover:shadow-[0_12px_28px_-6px_rgba(28,25,23,0.12),0_4px_10px_-2px_rgba(28,25,23,0.06)] dark:group-hover:shadow-[0_16px_34px_-6px_rgba(0,0,0,0.72),inset_0_1px_0_0_rgba(255,255,255,0.16)]`}
+                      : "pt-3 sm:pt-4"
+                  } flex flex-col justify-between overflow-hidden relative transition-[box-shadow,border-color] duration-200 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.08),0_2px_6px_-1px_rgba(28,25,23,0.04)] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_0_rgba(255,255,255,0.1)] group-hover:shadow-[0_12px_28px_-6px_rgba(28,25,23,0.12),0_4px_10px_-2px_rgba(28,25,23,0.06)] dark:group-hover:shadow-[0_16px_34px_-6px_rgba(0,0,0,0.72),inset_0_1px_0_0_rgba(255,255,255,0.16)]`}
                 >
                   {/* Pin button on text card */}
                   <button
@@ -424,7 +528,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                   {content && (
                     <div
                       ref={contentRef}
-                      className={`flex-1 overflow-hidden relative z-10 flex flex-col ${
+                      className={`flex-1 min-h-0 overflow-hidden relative z-10 flex flex-col ${
                         endsWithFullBleedBlock && !title ? "pt-3 sm:pt-4" : ""
                       }`}
                     >
@@ -465,10 +569,9 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                         ))}
                     </div>
                   )}
+                  {/* Inclusive tonal chips & date inside text card */}
+                  {renderCardFooter(false)}
                 </div>
-
-                {/* Note metadata below text card */}
-                {renderFooter()}
               </div>
             );
           })()

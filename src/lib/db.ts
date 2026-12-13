@@ -54,8 +54,10 @@ export interface SyncQueueEntry {
 
 export interface SyncMeta {
   userId: string;
-  /** The last syncCursor received from the server. */
+  /** The last syncCursor received from the server for notes. */
   lastCursor: number;
+  /** The last syncCursor received from the server for tasks. */
+  lastTaskCursor?: number;
   /** Whether a full resync has been requested (e.g. 410 Gone). */
   fullResyncRequired: boolean;
 }
@@ -252,6 +254,17 @@ export const userNotes = {
     const store = await getStore(Stores.USER_NOTES, "readwrite");
     store.delete([userId, noteId]);
     await txDone(store.transaction);
+  },
+
+  async deleteMany(userId: string, noteIds: (string | number)[]): Promise<void> {
+    if (noteIds.length === 0) return;
+    const db = await openDB();
+    const tx = db.transaction(Stores.USER_NOTES, "readwrite");
+    const store = tx.objectStore(Stores.USER_NOTES);
+    for (const noteId of noteIds) {
+      store.delete([userId, noteId]);
+    }
+    await txDone(tx);
   },
 
   async clearForUser(userId: string): Promise<void> {

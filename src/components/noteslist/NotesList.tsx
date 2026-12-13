@@ -3,7 +3,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Add } from "@mui/icons-material";
 import { modalActions } from "@/store/Modal";
-import { noteActions, noteHasTag, NoteItem, getNoteImages } from "@/store/Note";
+import {
+  noteActions,
+  noteHasTag,
+  NoteItem,
+  getNoteImages,
+  sortPinnedNotes,
+} from "@/store/Note";
+import { usePinnedReorder } from "@/lib/usePinnedReorder";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { MORI_RELOAD_EVENT } from "@/lib/shortcuts";
 import { useMounted } from "@/lib/useMounted";
@@ -104,28 +111,60 @@ const NotesList: React.FC = () => {
 
   const filteredNotes = useMemo(() => {
     const q = isSearchFilterActive ? searchQuery.trim().toLowerCase() : "";
-    return notes
-      .filter((note) => {
-        if (!noteHasTag(note.tag, selectedTag)) return false;
-        if (!q) return true;
-        const haystack = `${note.title || ""} ${note.content || ""} ${note.tag || ""}`.toLowerCase();
-        return haystack.includes(q);
-      })
-      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+    return notes.filter((note) => {
+      if (!noteHasTag(note.tag, selectedTag)) return false;
+      if (!q) return true;
+      const haystack = `${note.title || ""} ${note.content || ""} ${note.tag || ""}`.toLowerCase();
+      return haystack.includes(q);
+    });
   }, [notes, selectedTag, searchQuery, isSearchFilterActive]);
+
+  const pinnedNotes = useMemo(
+    () => sortPinnedNotes(filteredNotes),
+    [filteredNotes]
+  );
+
+  const otherNotes = useMemo(
+    () => filteredNotes.filter((note) => !note.pinned),
+    [filteredNotes]
+  );
+
+  const allPinnedIds = useMemo(
+    () => sortPinnedNotes(notes).map((n) => n.id),
+    [notes]
+  );
+
+  const { draggingId, dragOverId, getDragProps } = usePinnedReorder({
+    allPinnedIds,
+    onReorder: (orderedIds) =>
+      dispatch(noteActions.reorderPinnedNotes({ orderedIds })),
+    enabled: mounted && pinnedNotes.length > 0,
+  });
 
   const showEmptyState =
     mounted &&
     (selectedTag.toLowerCase() !== "all" || isSearchFilterActive) &&
     filteredNotes.length === 0;
 
-  const masonryItems = useMemo<GridItem[]>(() => {
+  const hasPinnedSection = mounted && pinnedNotes.length > 0;
+
+  const pinnedMasonryItems = useMemo<GridItem[]>(() => {
+    if (!hasPinnedSection) return [];
+    return pinnedNotes.map((note) => ({
+      key: String(note.id),
+      kind: "note",
+      note,
+      estimatedHeight: estimateNoteHeight(note),
+    }));
+  }, [hasPinnedSection, pinnedNotes]);
+
+  const otherMasonryItems = useMemo<GridItem[]>(() => {
     const items: GridItem[] = [{ key: "__new__", kind: "new", estimatedHeight: 110 }];
     if (showEmptyState) {
       items.push({ key: "__empty__", kind: "empty", estimatedHeight: 110 });
     }
     if (mounted) {
-      for (const note of filteredNotes) {
+      for (const note of otherNotes) {
         items.push({
           key: String(note.id),
           kind: "note",
@@ -135,10 +174,142 @@ const NotesList: React.FC = () => {
       }
     }
     return items;
-  }, [mounted, showEmptyState, filteredNotes]);
+  }, [mounted, showEmptyState, otherNotes]);
 
   const columnCount = useColumnCount();
-  const { columns, registerItem } = useMasonryColumns(masonryItems, columnCount);
+  const { columns: pinnedColumns, registerItem: registerPinnedItem } =
+    useMasonryColumns(pinnedMasonryItems, columnCount);
+  const { columns: otherColumns, registerItem: registerOtherItem } =
+    useMasonryColumns(otherMasonryItems, columnCount);
+
+  const renderMasonryColumns = (
+    cols: GridItem[][],
+    registerFn: (key: string) => (el: HTMLElement | null) => void,
+    isPinnedGroup: boolean
+  ) =>
+    cols.map((columnItems, colIndex) => (
+      <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
+        {columnItems.map((item, rowIndex) => {
+          if (item.kind === "new") {
+            return (
+              <div
+                key={item.key}
+                data-masonry-key={item.key}
+                ref={registerFn(item.key)}
+              >
+                <button
+                  ref={attachHapticRef}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic("light");
+                    addNoteHandler();
+                  }}
+                  aria-label="Create new note"
+                  title="New note (N)"
+                  className="relative w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 hover:bg-[#e4e5dd] dark:hover:bg-stone-800/60 hover:border-stone-400 dark:hover:border-stone-500 transition-all duration-200 cursor-pointer flex flex-col items-center justify-center group focus:outline-none focus:ring-2 focus:ring-stone-400"
+                >
+                  <Add className="!text-[22px] text-stone-500 dark:text-stone-400 group-hover:scale-110 transition-transform mb-1" />
+                  <span className="text-[12.5px] font-medium text-stone-700 dark:text-stone-300">
+                    New note
+                  </span>
+                  <kbd
+                    aria-hidden="true"
+                    className="hidden sm:inline-flex items-center justify-center absolute top-2.5 right-2.5 w-[20px] h-[20px] rounded-md border border-stone-300/80 dark:border-stone-700 bg-white/70 dark:bg-stone-900/60 text-stone-400 dark:text-stone-500 select-none"
+                  >
+                    <svg
+                      viewBox="0 0 12 12"
+                      fill="none"
+                      aria-hidden="true"
+                      className="w-2.5 h-2.5"
+                    >
+                      <path
+                        d="M3.25 9.25V2.75L8.75 9.25V2.75"
+                        stroke="currentColor"
+                        strokeWidth="1.25"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </kbd>
+                </button>
+              </div>
+            );
+          }
+
+          if (item.kind === "empty") {
+            return (
+              <div
+                key={item.key}
+                data-masonry-key={item.key}
+                ref={registerFn(item.key)}
+              >
+                <div className="w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 px-3 py-2 text-center flex flex-col items-center justify-center">
+                  <p className="text-[12.5px] font-medium text-stone-600 dark:text-stone-400 truncate max-w-full px-2">
+                    {isSearchFilterActive
+                      ? "No matching notes"
+                      : `No notes in #${selectedTag.toLowerCase()}`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      dispatch(noteActions.setSelectedTag("All"));
+                    }}
+                    className="mt-1.5 text-[11.5px] font-semibold text-stone-700 dark:text-stone-300 underline hover:text-stone-900 dark:hover:text-stone-100 cursor-pointer"
+                  >
+                    Show all notes
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
+          const { note } = item;
+          const dropDelayMs = Math.min(rowIndex * 80 + colIndex * 45, 700);
+          const idStr = String(note.id);
+          const isDragging = isPinnedGroup && draggingId === idStr;
+          const isDragOver = isPinnedGroup && dragOverId === idStr;
+          return (
+            <div
+              key={item.key}
+              data-masonry-key={item.key}
+              ref={registerFn(item.key)}
+              {...(isPinnedGroup ? getDragProps(note.id) : {})}
+              className={`transition-all duration-150 ${
+                isDragging ? "opacity-45 scale-[0.97]" : ""
+              } ${
+                isDragOver
+                  ? "ring-2 ring-stone-900/35 dark:ring-white/45 rounded-[24px]"
+                  : ""
+              }`}
+            >
+              <div
+                key={reloadAnimKey}
+                className="animate-mori-card-drop"
+                style={{ animationDelay: `${dropDelayMs}ms` }}
+              >
+                <Note
+                  id={note.id}
+                  title={note.title}
+                  content={note.content}
+                  color={note.color}
+                  type={note.type}
+                  photoHeight={note.photoHeight}
+                  imageUrl={note.imageUrl}
+                  images={note.images}
+                  date={note.date}
+                  time={note.time}
+                  tag={note.tag}
+                  pinned={note.pinned}
+                  createdAt={note.createdAt}
+                  updatedAt={note.updatedAt}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    ));
 
   return (
     <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-3 sm:pt-0 pb-20">
@@ -153,120 +324,31 @@ const NotesList: React.FC = () => {
       {/* Tag Navigation Chips */}
       <TagChips />
 
-      <div className="flex items-start gap-3 sm:gap-4">
-        {columns.map((columnItems, colIndex) => (
-          <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
-            {columnItems.map((item, rowIndex) => {
-              if (item.kind === "new") {
-                return (
-                  <div
-                    key={item.key}
-                    data-masonry-key={item.key}
-                    ref={registerItem(item.key)}
-                  >
-                    <button
-                      ref={attachHapticRef}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic("light");
-                        addNoteHandler();
-                      }}
-                      aria-label="Create new note"
-                      title="New note (N)"
-                      className="relative w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 hover:bg-[#e4e5dd] dark:hover:bg-stone-800/60 hover:border-stone-400 dark:hover:border-stone-500 transition-all duration-200 cursor-pointer flex flex-col items-center justify-center group focus:outline-none focus:ring-2 focus:ring-stone-400"
-                    >
-                      <Add className="!text-[22px] text-stone-500 dark:text-stone-400 group-hover:scale-110 transition-transform mb-1" />
-                      <span className="text-[12.5px] font-medium text-stone-700 dark:text-stone-300">
-                        New note
-                      </span>
-                      <kbd
-                        aria-hidden="true"
-                        className="hidden sm:inline-flex items-center justify-center absolute top-2.5 right-2.5 w-[20px] h-[20px] rounded-md border border-stone-300/80 dark:border-stone-700 bg-white/70 dark:bg-stone-900/60 text-stone-400 dark:text-stone-500 select-none"
-                      >
-                        <svg
-                          viewBox="0 0 12 12"
-                          fill="none"
-                          aria-hidden="true"
-                          className="w-2.5 h-2.5"
-                        >
-                          <path
-                            d="M3.25 9.25V2.75L8.75 9.25V2.75"
-                            stroke="currentColor"
-                            strokeWidth="1.25"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      </kbd>
-                    </button>
-                  </div>
-                );
-              }
+      {hasPinnedSection ? (
+        <>
+          <section aria-label="Pinned notes" className="mb-8">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400 mb-3">
+              Pinned
+            </h2>
+            <div className="flex items-start gap-3 sm:gap-4">
+              {renderMasonryColumns(pinnedColumns, registerPinnedItem, true)}
+            </div>
+          </section>
 
-              if (item.kind === "empty") {
-                return (
-                  <div
-                    key={item.key}
-                    data-masonry-key={item.key}
-                    ref={registerItem(item.key)}
-                  >
-                    <div className="w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 px-3 py-2 text-center flex flex-col items-center justify-center">
-                      <p className="text-[12.5px] font-medium text-stone-600 dark:text-stone-400 truncate max-w-full px-2">
-                        {isSearchFilterActive
-                          ? "No matching notes"
-                          : `No notes in #${selectedTag.toLowerCase()}`}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery("");
-                          dispatch(noteActions.setSelectedTag("All"));
-                        }}
-                        className="mt-1.5 text-[11.5px] font-semibold text-stone-700 dark:text-stone-300 underline hover:text-stone-900 dark:hover:text-stone-100 cursor-pointer"
-                      >
-                        Show all notes
-                      </button>
-                    </div>
-                  </div>
-                );
-              }
-
-              const { note } = item;
-              const dropDelayMs = Math.min(rowIndex * 80 + colIndex * 45, 700);
-              return (
-                <div
-                  key={item.key}
-                  data-masonry-key={item.key}
-                  ref={registerItem(item.key)}
-                >
-                  <div
-                    key={reloadAnimKey}
-                    className="animate-mori-card-drop"
-                    style={{ animationDelay: `${dropDelayMs}ms` }}
-                  >
-                    <Note
-                      id={note.id}
-                      title={note.title}
-                      content={note.content}
-                      color={note.color}
-                      type={note.type}
-                      photoHeight={note.photoHeight}
-                      imageUrl={note.imageUrl}
-                      images={note.images}
-                      date={note.date}
-                      time={note.time}
-                      tag={note.tag}
-                      pinned={note.pinned}
-                      createdAt={note.createdAt}
-                      updatedAt={note.updatedAt}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ))}
-      </div>
+          <section aria-label="Other notes">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400 mb-3">
+              Others
+            </h2>
+            <div className="flex items-start gap-3 sm:gap-4">
+              {renderMasonryColumns(otherColumns, registerOtherItem, false)}
+            </div>
+          </section>
+        </>
+      ) : (
+        <div className="flex items-start gap-3 sm:gap-4">
+          {renderMasonryColumns(otherColumns, registerOtherItem, false)}
+        </div>
+      )}
 
       <NoteModal />
       <GeminiSettingsDialog

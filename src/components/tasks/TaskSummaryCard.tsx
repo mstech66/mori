@@ -1,7 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Refresh } from "@mui/icons-material";
+import {
+  Refresh,
+  ScheduleOutlined,
+  CheckCircleOutlineRounded,
+  FormatListBulletedRounded,
+  ErrorOutlineRounded,
+} from "@mui/icons-material";
 import { SuggestedTodo, TaskItem } from "@/store/Task";
 import { useSession } from "@/lib/auth-client";
 import {
@@ -9,15 +15,139 @@ import {
   getLocalGeminiConfig,
 } from "@/lib/geminiClient";
 
+interface AnimatedCountPillProps {
+  count: number;
+  label: string;
+  icon: React.ReactNode;
+  className: string;
+  delayMs?: number;
+  onClick?: () => void;
+  title?: string;
+  classNameWrapper?: string;
+  size?: "sm" | "md";
+  circleOnly?: boolean;
+}
+
+const AnimatedCountPill: React.FC<AnimatedCountPillProps> = ({
+  count,
+  label,
+  icon,
+  className,
+  delayMs = 1700,
+  onClick,
+  title,
+  classNameWrapper = "",
+  size = "md",
+  circleOnly = false,
+}) => {
+  const [countVisible, setCountVisible] = useState(true);
+  const [hovered, setHovered] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  const replay = useCallback(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setCountVisible(false);
+      return;
+    }
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    setCountVisible(true);
+    timerRef.current = window.setTimeout(() => {
+      setCountVisible(false);
+    }, delayMs);
+  }, [delayMs]);
+
+  useEffect(() => {
+    replay();
+    return () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, [replay, count]);
+
+  const isSmall = size === "sm";
+  const showLabel = !circleOnly && !countVisible;
+  const showNumberInSlot = countVisible || hovered;
+
+  return (
+    <button
+      type="button"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onClick={() => {
+        if (onClick) {
+          onClick();
+        } else {
+          replay();
+        }
+      }}
+      title={title ?? label}
+      aria-label={label}
+      className={`touch-manipulation inline-flex items-center justify-center shrink-0 ${
+        isSmall ? "h-7 text-[11.5px]" : "h-8 text-[12px]"
+      } rounded-full font-medium border cursor-pointer overflow-hidden transition-[padding,gap,filter,transform] duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.97] dark:hover:brightness-110 select-none ${
+        circleOnly
+          ? isSmall
+            ? "w-7 px-0 gap-0"
+            : "w-8 px-0 gap-0"
+          : showLabel
+          ? isSmall
+            ? "px-2.5 gap-1.5"
+            : "px-3 gap-1.5"
+          : isSmall
+          ? "px-[6px] gap-0"
+          : "px-[7.5px] gap-0"
+      } ${classNameWrapper} ${className}`}
+    >
+      <span
+        className={`relative ${
+          isSmall ? "w-[14px] h-[14px]" : "w-[18px] h-[18px]"
+        } flex items-center justify-center shrink-0 overflow-hidden`}
+      >
+        <span
+          className={`absolute inset-0 flex items-center justify-center ${
+            isSmall ? "text-[11px]" : "text-[12.5px]"
+          } font-bold tabular-nums transition-[transform,opacity] duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            showNumberInSlot ? "translate-y-0 opacity-100" : "-translate-y-full opacity-0"
+          }`}
+        >
+          {count}
+        </span>
+        <span
+          className={`absolute inset-0 flex items-center justify-center transition-[transform,opacity] duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            showNumberInSlot ? "translate-y-full opacity-0" : "translate-y-0 opacity-100"
+          }`}
+        >
+          {icon}
+        </span>
+      </span>
+
+      {!circleOnly && (
+        <span
+          className={`grid transition-[grid-template-columns,opacity] duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            showLabel ? "grid-cols-[1fr] opacity-100" : "grid-cols-[0fr] opacity-0"
+          }`}
+        >
+          <span className="overflow-hidden whitespace-nowrap leading-normal py-0.5">
+            {label}
+          </span>
+        </span>
+      )}
+    </button>
+  );
+};
+
 interface TaskSummaryCardProps {
   tasks: TaskItem[];
   overdueCount: number;
   todayPendingCount: number;
+  totalTodayCount?: number;
   completedCount: number;
+  weekCompletedCount?: number;
   suggestedTodos: SuggestedTodo[];
   suggestedNoteTitle: string;
   onAcceptSuggestion: (id: string) => void;
   onOpenGeminiSettings: () => void;
+  onNavigateTasks?: () => void;
+  variant?: "card" | "banner";
 }
 
 interface SummaryData {
@@ -152,11 +282,15 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
   tasks,
   overdueCount,
   todayPendingCount,
+  totalTodayCount = todayPendingCount,
   completedCount,
+  weekCompletedCount = 0,
   suggestedTodos,
   suggestedNoteTitle,
   onAcceptSuggestion,
   onOpenGeminiSettings,
+  onNavigateTasks,
+  variant = "card",
 }) => {
   const { data: session } = useSession();
   const isSignedIn = Boolean(session?.user?.id);
@@ -394,37 +528,286 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
     />
   );
 
+  if (variant === "banner") {
+    if (!hasTasks && suggestedTodos.length === 0) {
+      return null;
+    }
+
+    const bannerHeadline =
+      aiSummary && !needsApiKey && !disabled
+        ? typedHeadline || aiSummary.headline
+        : loading && !needsApiKey && !disabled
+        ? "Summarizing tasks..."
+        : pendingCount === 0
+        ? "All tasks completed"
+        : `${pendingCount} pending ${pendingCount === 1 ? "task" : "tasks"}`;
+
+    return (
+      <div className="w-full animate-mori-fade-up">
+        <div
+          className={`text-stone-900 dark:text-stone-100 lg:border-l lg:border-stone-300/60 dark:lg:border-stone-700/60 lg:pl-7 transition-opacity duration-300 ${
+            loading ? "opacity-85" : "opacity-100"
+          }`}
+        >
+          {/* Top Row: Headline + Refresh (mobile & desktop) + Pills (inline on desktop, clean strip on mobile) */}
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`text-[13px] leading-none text-amber-600 dark:text-amber-400 shrink-0 ${
+                    loading ? "animate-pulse" : ""
+                  }`}
+                >
+                  ✦
+                </span>
+                <h2 className="text-[15px] sm:text-[16px] font-display font-semibold tracking-tight text-stone-900 dark:text-stone-100 leading-snug">
+                  {bannerHeadline}
+                  {isTyping && activeLineIndex === 0 && TypingCursor}
+                </h2>
+              </div>
+
+              {hasTasks && !needsApiKey && !disabled && (
+                <button
+                  type="button"
+                  onClick={() => void fetchSummary(true)}
+                  disabled={loading}
+                  aria-label="Refresh task summary"
+                  title={
+                    isSummaryStale
+                      ? "Tasks updated — click to refresh summary"
+                      : "Refresh summary"
+                  }
+                  className={`lg:hidden shrink-0 flex items-center gap-1 rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
+                    isSummaryStale && !loading
+                      ? "px-2.5 py-1 text-[11px] font-medium bg-black/[0.07] text-stone-800 hover:bg-black/15 dark:bg-white/10 dark:text-amber-100 dark:hover:bg-white/20"
+                      : "p-1 text-stone-600 hover:text-stone-900 hover:bg-black/5 dark:text-amber-200/70 dark:hover:text-amber-100 dark:hover:bg-white/10"
+                  }`}
+                >
+                  {isSummaryStale && !loading && <span>Updated</span>}
+                  <Refresh className={`!text-[16px] ${loading ? "animate-spin" : ""}`} />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+              {overdueCount > 0 && (
+                <AnimatedCountPill
+                  count={overdueCount}
+                  label={`${overdueCount} overdue`}
+                  delayMs={1800}
+                  onClick={onNavigateTasks}
+                  icon={<ErrorOutlineRounded className="!text-[15px] opacity-85" />}
+                  classNameWrapper="w-full sm:w-auto"
+                  className="bg-[#c85a32]/12 text-[#a94420] border-[#c85a32]/25 dark:bg-[#f87171]/15 dark:text-[#fca5a5] dark:border-[#f87171]/30"
+                />
+              )}
+              <AnimatedCountPill
+                count={todayPendingCount}
+                label={
+                  todayPendingCount === 0 && totalTodayCount > 0
+                    ? "All caught up"
+                    : todayPendingCount > 0
+                    ? `${todayPendingCount} ${todayPendingCount === 1 ? "task" : "tasks"} left`
+                    : "Clear day"
+                }
+                delayMs={2000}
+                onClick={onNavigateTasks}
+                icon={
+                  todayPendingCount > 0 ? (
+                    <ScheduleOutlined className="!text-[15px] opacity-85" />
+                  ) : (
+                    <CheckCircleOutlineRounded className="!text-[15px] opacity-85" />
+                  )
+                }
+                classNameWrapper="w-full sm:w-auto"
+                className={
+                  todayPendingCount === 0 && totalTodayCount > 0
+                    ? "bg-emerald-100/75 text-emerald-900 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/45"
+                    : todayPendingCount > 0
+                    ? "bg-[#cbe5fa]/75 text-stone-800 border-sky-200/80 dark:bg-sky-950/50 dark:text-sky-200 dark:border-sky-800/50"
+                    : "bg-stone-200/60 text-stone-700 border-stone-300/60 dark:bg-stone-800/70 dark:text-stone-300 dark:border-stone-700/60"
+                }
+              />
+              <AnimatedCountPill
+                count={pendingCount}
+                label={`${pendingCount} pending`}
+                delayMs={2200}
+                icon={<FormatListBulletedRounded className="!text-[15px] opacity-85" />}
+                classNameWrapper="w-full sm:w-auto"
+                className="bg-white/70 text-stone-800 border-stone-900/10 dark:bg-white/[0.08] dark:text-amber-100 dark:border-white/10"
+              />
+              {weekCompletedCount > 0 && (
+                <AnimatedCountPill
+                  count={weekCompletedCount}
+                  label={`${weekCompletedCount} completed this week`}
+                  delayMs={2400}
+                  onClick={onNavigateTasks}
+                  icon={<CheckCircleOutlineRounded className="!text-[15px] opacity-85" />}
+                  classNameWrapper={`w-full sm:w-auto ${
+                    overdueCount === 0 ? "col-span-2 sm:col-span-1" : ""
+                  }`}
+                  className="bg-[#e5f0da]/85 text-[#2f5222] border-emerald-300/60 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-800/45"
+                />
+              )}
+
+              {hasTasks && !needsApiKey && !disabled && (
+                <button
+                  type="button"
+                  onClick={() => void fetchSummary(true)}
+                  disabled={loading}
+                  aria-label="Refresh task summary"
+                  title={
+                    isSummaryStale
+                      ? "Tasks updated — click to refresh summary"
+                      : "Refresh summary"
+                  }
+                  className={`hidden lg:flex items-center gap-1 rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
+                    isSummaryStale && !loading
+                      ? "px-2.5 py-1 text-[11px] font-medium bg-black/[0.07] text-stone-800 hover:bg-black/15 dark:bg-white/10 dark:text-amber-100 dark:hover:bg-white/20"
+                      : "p-1.5 text-stone-600 hover:text-stone-900 hover:bg-black/5 dark:text-amber-200/70 dark:hover:text-amber-100 dark:hover:bg-white/10"
+                  }`}
+                >
+                  {isSummaryStale && !loading && <span>Updated</span>}
+                  <Refresh className={`!text-[15px] ${loading ? "animate-spin" : ""}`} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Always-Expanded Summary */}
+          <div className="mt-2">
+            {loading && !aiSummary && !needsApiKey && !disabled ? (
+              <div className="space-y-1.5 py-0.5" aria-busy="true">
+                <div className="h-3 w-full rounded-full bg-black/[0.06] dark:bg-white/10 animate-pulse" />
+                <div className="h-3 w-3/4 rounded-full bg-black/[0.06] dark:bg-white/10 animate-pulse" />
+              </div>
+            ) : aiSummary && !needsApiKey && !disabled ? (
+              aiSummary.summary ? (
+                <p className="text-[13px] sm:text-[13.5px] text-stone-600 dark:text-stone-400 leading-relaxed">
+                  {typedSummary || aiSummary.summary}
+                  {isTyping && activeLineIndex === 1 && TypingCursor}
+                </p>
+              ) : null
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-stone-700 dark:text-amber-200/80 leading-relaxed">
+                  {error
+                    ? error
+                    : disabled
+                    ? "Gemini AI is currently paused in your settings."
+                    : needsApiKey
+                    ? "Connect your personal Gemini API key to generate an AI summary of your tasks."
+                    : "Your task overview updates automatically as you add or complete tasks."}
+                </p>
+                {(needsApiKey || error) && (
+                  <button
+                    type="button"
+                    onClick={onOpenGeminiSettings}
+                    className="bg-stone-900 hover:bg-stone-800 active:scale-95 text-white dark:bg-stone-100 dark:text-stone-950 dark:hover:bg-white text-xs font-semibold px-3.5 py-1.5 rounded-full transition-all shadow-sm cursor-pointer"
+                  >
+                    {needsApiKey ? "Add personal Gemini key" : "Check Gemini settings"}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {suggestedTodos.length > 0 && (
+              <div className="mt-3 pt-2.5 border-t border-amber-900/10 dark:border-amber-200/10 flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold text-stone-600 dark:text-amber-300 mr-1">
+                  From “{suggestedNoteTitle || "Notes"}”:
+                </span>
+                {suggestedTodos.map((sugg) => (
+                  <button
+                    key={sugg.id}
+                    type="button"
+                    onClick={() => onAcceptSuggestion(sugg.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/[0.06] hover:bg-black/[0.12] dark:bg-white/10 dark:hover:bg-white/20 text-xs font-medium text-stone-900 dark:text-amber-100 transition-colors cursor-pointer"
+                  >
+                    <span>+ {sugg.title}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="w-full lg:w-[440px] shrink-0 flex flex-col">
-      <div className="rounded-[24px] bg-[#f7ebb2] dark:bg-[#2e2714] dark:border dark:border-amber-900/40 p-6 sm:p-7 shadow-[0_1px_4px_rgba(0,0,0,0.02)] text-stone-900 dark:text-amber-50">
-        {/* Header badge */}
-        <div className="flex items-center justify-between gap-2 mb-3 select-none">
-          <div className="flex items-center gap-1.5 text-stone-700 dark:text-amber-300">
-            <span className={`text-[13px] leading-none ${loading ? "animate-pulse" : ""}`}>
+    <div className="w-full flex flex-col">
+      <div className="rounded-[24px] bg-[#efe9fb] border border-purple-950/[0.06] dark:bg-[#241f31] dark:border-purple-400/15 p-6 sm:p-7 shadow-[0_1px_4px_rgba(0,0,0,0.02)] text-stone-900 dark:text-purple-50">
+        {/* Header badge + inline status circles & refresh */}
+        <div className="flex items-center justify-between gap-2 mb-4 select-none">
+          <div className="flex items-center gap-1.5 h-8 text-purple-950/80 dark:text-purple-200/90 min-w-0">
+            <span className={`text-[13px] leading-none shrink-0 text-purple-700 dark:text-purple-300 ${loading ? "animate-pulse" : ""}`}>
               ✦
             </span>
-            <span className="text-[12px] font-semibold">
-              {loading ? "Summarizing tasks..." : "Task summary"}
+            <span className="text-[13px] font-semibold tracking-tight leading-normal py-0.5 whitespace-nowrap truncate">
+              {loading ? "Summarizing..." : "Task summary"}
             </span>
           </div>
 
-          {hasTasks && !needsApiKey && !disabled && (
-            <button
-              type="button"
-              onClick={() => void fetchSummary(true)}
-              disabled={loading}
-              aria-label="Refresh task summary"
-              title={isSummaryStale ? "Tasks updated — click to refresh summary" : "Refresh summary"}
-              className={`flex items-center gap-1 rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
-                isSummaryStale && !loading
-                  ? "px-2 py-0.5 text-[11px] font-medium bg-black/[0.07] text-stone-800 hover:bg-black/15 dark:bg-white/10 dark:text-amber-100 dark:hover:bg-white/20"
-                  : "p-1 text-stone-600 hover:text-stone-900 hover:bg-black/5 dark:text-amber-200/70 dark:hover:text-amber-100 dark:hover:bg-white/10"
-              }`}
-            >
-              {isSummaryStale && !loading && <span>Updated</span>}
-              <Refresh className={`!text-[15px] ${loading ? "animate-spin" : ""}`} />
-            </button>
-          )}
+          <div className="flex items-center justify-end gap-1.5 shrink-0">
+            {hasTasks && (
+              <>
+                {overdueCount > 0 && (
+                  <AnimatedCountPill
+                    circleOnly
+                    count={overdueCount}
+                    label={`${overdueCount} overdue`}
+                    delayMs={1200}
+                    icon={<ErrorOutlineRounded className="!text-[16px]" />}
+                    className="bg-[#fde2dc] text-[#b9381c] border-[#e07a62]/45 dark:bg-[#f87171]/20 dark:text-[#fca5a5] dark:border-[#f87171]/35"
+                  />
+                )}
+                <AnimatedCountPill
+                  circleOnly
+                  count={todayPendingCount}
+                  label={`${todayPendingCount} today`}
+                  delayMs={1400}
+                  icon={<ScheduleOutlined className="!text-[16px]" />}
+                  className="bg-[#d6ecfc] text-[#155a96] border-[#60a5fa]/45 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-700/50"
+                />
+                <AnimatedCountPill
+                  circleOnly
+                  count={pendingCount}
+                  label={`${pendingCount} pending`}
+                  delayMs={1600}
+                  icon={<FormatListBulletedRounded className="!text-[16px]" />}
+                  className="bg-[#fcebb8] text-[#8a5b04] border-[#d4a11c]/45 dark:bg-amber-950/55 dark:text-amber-300 dark:border-amber-700/50"
+                />
+                {completedCount > 0 && (
+                  <AnimatedCountPill
+                    circleOnly
+                    count={completedCount}
+                    label={`${completedCount} done`}
+                    delayMs={1800}
+                    icon={<CheckCircleOutlineRounded className="!text-[16px]" />}
+                    className="bg-[#d7f0d3] text-[#1e5c24] border-[#5ca856]/40 dark:bg-emerald-950/55 dark:text-emerald-300 dark:border-emerald-700/50"
+                  />
+                )}
+              </>
+            )}
+
+            {hasTasks && !needsApiKey && !disabled && (
+              <button
+                type="button"
+                onClick={() => void fetchSummary(true)}
+                disabled={loading}
+                aria-label="Refresh task summary"
+                title={isSummaryStale ? "Tasks updated — click to refresh summary" : "Refresh summary"}
+                className={`inline-flex items-center justify-center shrink-0 h-8 rounded-full border transition-all duration-150 cursor-pointer active:scale-[0.95] disabled:opacity-40 ${
+                  isSummaryStale && !loading
+                    ? "px-2.5 gap-1 text-[11.5px] font-semibold bg-stone-900 text-white border-stone-900 hover:bg-stone-800 dark:bg-purple-200 dark:text-stone-950 dark:border-purple-200"
+                    : "w-8 bg-white/80 text-stone-800 border-stone-900/12 hover:bg-white dark:bg-white/10 dark:text-purple-100 dark:border-white/15 dark:hover:bg-white/20"
+                }`}
+              >
+                {isSummaryStale && !loading && <span>Updated</span>}
+                <Refresh className={`!text-[16px] ${loading ? "animate-spin" : ""}`} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Main Task Summary Body */}
@@ -439,25 +822,6 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
           </>
         ) : (
           <>
-            {/* Quick status pills */}
-            <div className="flex flex-wrap items-center gap-1.5 mb-3.5">
-              {overdueCount > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#c85a32]/15 text-[#a94420] dark:bg-[#f87171]/20 dark:text-[#fca5a5]">
-                  {overdueCount} overdue
-                </span>
-              )}
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-black/[0.07] text-stone-800 dark:bg-white/10 dark:text-amber-100">
-                {todayPendingCount} today
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-black/[0.07] text-stone-800 dark:bg-white/10 dark:text-amber-100">
-                {pendingCount} pending
-              </span>
-              {completedCount > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-900/10 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200">
-                  {completedCount} done
-                </span>
-              )}
-            </div>
 
             {loading && !aiSummary && !needsApiKey && !disabled ? (
               <div className="space-y-3 py-1 animate-mori-fade-up" aria-busy="true">
@@ -477,12 +841,12 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
                   loading ? "opacity-55" : "opacity-100"
                 }`}
               >
-                <h2 className="text-lg sm:text-[19px] font-bold text-stone-900 dark:text-stone-100 leading-snug tracking-tight mb-2 min-h-[1.4em]">
+                <h2 className="font-display text-[20px] sm:text-[21px] font-bold text-stone-950 dark:text-stone-50 leading-[1.25] tracking-[-0.02em] mb-2 min-h-[1.3em]">
                   {typedHeadline}
                   {isTyping && activeLineIndex === 0 && TypingCursor}
                 </h2>
                 {aiSummary.summary && (typedSummary.length > 0 || activeLineIndex >= 1) && (
-                  <p className="text-[12.5px] text-stone-700 dark:text-amber-100/85 leading-relaxed">
+                  <p className="text-[13px] font-normal text-stone-700/90 dark:text-amber-100/80 leading-[1.58]">
                     {typedSummary}
                     {isTyping && activeLineIndex === 1 && TypingCursor}
                   </p>
@@ -490,7 +854,7 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
                 {aiSummary.focusItems.length > 0 &&
                   (typedFocusItems.some((item) => item.length > 0) ||
                     activeLineIndex >= focusOffset) && (
-                    <ul className="mt-3 space-y-1.5 border-t border-black/10 dark:border-amber-200/15 pt-3">
+                    <ul className="mt-3.5 space-y-2 border-t border-black/10 dark:border-amber-200/15 pt-3.5">
                       {aiSummary.focusItems.map((_, idx) => {
                         const text = typedFocusItems[idx] || "";
                         const isLineActive =
@@ -499,9 +863,9 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
                         return (
                           <li
                             key={idx}
-                            className="flex items-start gap-2 text-xs font-medium text-stone-800 dark:text-amber-100"
+                            className="flex items-start gap-2.5 text-[12.5px] font-medium leading-snug text-stone-900 dark:text-amber-50"
                           >
-                            <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-stone-800 dark:bg-amber-300 shrink-0" />
+                            <span className="mt-[6px] w-1.5 h-1.5 rounded-full bg-stone-800 dark:bg-amber-300 shrink-0" />
                             <span>
                               {text}
                               {isLineActive && TypingCursor}
@@ -514,12 +878,12 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
               </div>
             ) : (
               <>
-                <h2 className="text-lg sm:text-[19px] font-bold text-stone-900 dark:text-stone-100 leading-snug tracking-tight mb-2">
+                <h2 className="font-display text-[20px] sm:text-[21px] font-bold text-stone-950 dark:text-stone-50 leading-[1.25] tracking-[-0.02em] mb-2">
                   {pendingCount === 0
                     ? "All tasks completed"
                     : `${pendingCount} pending ${pendingCount === 1 ? "task" : "tasks"}`}
                 </h2>
-                <p className="text-xs text-stone-700 dark:text-amber-200/80 leading-relaxed">
+                <p className="text-[13px] font-normal text-stone-700/90 dark:text-amber-200/80 leading-[1.58]">
                   {error
                     ? error
                     : disabled

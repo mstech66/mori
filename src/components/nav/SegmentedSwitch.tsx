@@ -40,7 +40,7 @@ const TABS: {
 }[] = [
   { id: "home", label: "Home", path: "/", Icon: CuteHomeIcon },
   { id: "tasks", label: "Tasks", path: "/tasks", Icon: CheckCircleOutlineRounded },
-  { id: "board", label: "Board", path: "/board", Icon: StickyNote2Outlined },
+  { id: "notes", label: "Notes", path: "/notes", Icon: StickyNote2Outlined },
 ];
 
 const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({

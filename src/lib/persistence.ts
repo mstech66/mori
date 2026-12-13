@@ -9,7 +9,7 @@
  * serialized JSON blob.
  */
 
-import { guestNotes, appState } from "./db";
+import { guestNotes, userNotes, appState } from "./db";
 import type { NoteItem, NotesState } from "@/store/Note";
 import type { ThemeMode, ThemeState } from "@/store/Theme";
 import { getSystemTheme } from "@/store/Theme";
@@ -24,6 +24,21 @@ export interface PersistedState {
   theme?: ThemeState;
   tasks?: TaskState;
   alwaysOpenNotesFullscreen?: boolean;
+}
+
+// Track active authenticated user so cloud notes persist to `user_notes`
+// instead of polluting `guest_notes`.
+let persistenceUserId: string | null = null;
+
+export function setPersistenceUserId(userId: string | null): void {
+  if (persistenceUserId !== userId) {
+    persistenceUserId = userId;
+    lastSavedNotes = null;
+  }
+}
+
+export function markNotesPersisted(notes: NoteItem[]): void {
+  lastSavedNotes = notes;
 }
 
 // Track last persisted references so unchanged slices/notes are not rewritten
@@ -150,13 +165,39 @@ export async function savePersistedState(state: PersistedState): Promise<void> {
       promises.push(appState.set("selectedTag", state.notes.selectedTag));
     }
 
-    // Persist guest notes incrementally using reference equality
+    // Persist notes incrementally using reference equality to either user_notes or guest_notes
     if (state.notes?.notes && state.notes.notes !== lastSavedNotes) {
       const currentNotes = state.notes.notes;
       const prevNotes = lastSavedNotes;
+      const targetUserId = persistenceUserId;
       lastSavedNotes = currentNotes;
 
-      if (prevNotes === null) {
+      if (targetUserId) {
+        if (prevNotes === null) {
+          promises.push(
+            userNotes.putAll(currentNotes.map((n) => ({ ...n, userId: targetUserId })))
+          );
+        } else {
+          const prevMap = new Map(prevNotes.map((n) => [n.id, n]));
+          const currentIds = new Set(currentNotes.map((n) => n.id));
+
+          const removedIds = prevNotes
+            .filter((n) => !currentIds.has(n.id))
+            .map((n) => n.id);
+          const changedNotes = currentNotes.filter((n) => prevMap.get(n.id) !== n);
+
+          if (removedIds.length > 0) {
+            promises.push(userNotes.deleteMany(targetUserId, removedIds));
+          }
+          if (changedNotes.length > 0) {
+            promises.push(
+              userNotes.putAll(
+                changedNotes.map((n) => ({ ...n, userId: targetUserId }))
+              )
+            );
+          }
+        }
+      } else if (prevNotes === null) {
         promises.push(
           (async () => {
             await guestNotes.clear();

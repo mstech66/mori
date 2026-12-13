@@ -10,6 +10,7 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@reduxjs/toolkit": "^1.9.2",
+    "@types/web-push": "^3.6.4",
     "better-auth": "^1.7.28",
     "idb-keyval": "^6.3.0",
     "ios-haptics": "^3.3.0",
@@ -18,7 +19,8 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-redux": "^8.0.5",
-    "uuid": "^14.0.3"
+    "uuid": "^14.0.3",
+    "web-push": "^4.0.0"
   },
   "scripts": {
     "dev": "next dev",

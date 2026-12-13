@@ -20,7 +20,13 @@ function createPrismaClient(): PrismaClient {
   });
 }
 
-export const prisma = globalForPrisma.prisma ?? createPrismaClient();
+const cachedPrisma = globalForPrisma.prisma;
+const hasLatestModels =
+  cachedPrisma && "pushSubscription" in cachedPrisma;
+
+export const prisma = hasLatestModels
+  ? cachedPrisma
+  : createPrismaClient();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

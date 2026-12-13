@@ -1,6 +1,6 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
-export type ActiveTab = "home" | "tasks" | "board";
+export type ActiveTab = "home" | "tasks" | "notes";
 
 export interface ViewState {
   activeTab: ActiveTab;

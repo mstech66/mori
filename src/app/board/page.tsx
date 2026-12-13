@@ -1,5 +1,5 @@
-import HomeView from "@/components/home/HomeView";
+import { redirect } from "next/navigation";
 
 export default function BoardPage() {
-  return <HomeView initialTab="board" />;
+  redirect("/notes");
 }

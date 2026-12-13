@@ -57,6 +57,8 @@ export function serializeNote(note: NoteWithTags) {
     content: note.content,
     color: note.color ?? "#ffffff",
     type: note.type === "photo" ? "photo" : "text",
+    pinned: Boolean(note.pinned),
+    pinOrder: typeof note.pinOrder === "number" ? note.pinOrder : undefined,
     images: imageUrls.length > 0 ? imageUrls : undefined,
     tag: tagNames.length > 0 ? tagNames.join(", ") : undefined,
     version: note.version,
@@ -67,12 +69,35 @@ export function serializeNote(note: NoteWithTags) {
   };
 }
 
+export function sanitizeSubtasks(raw: unknown): Array<{
+  id: string;
+  title: string;
+  completed: boolean;
+}> {
+  if (!Array.isArray(raw)) return [];
+  const result: Array<{ id: string; title: string; completed: boolean }> = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === "string" ? rec.id : "";
+    const title = typeof rec.title === "string" ? rec.title.trim() : "";
+    if (!id || !title) continue;
+    result.push({
+      id,
+      title,
+      completed: Boolean(rec.completed),
+    });
+  }
+  return result;
+}
+
 export function serializeTask(task: {
   id: string;
   title: string;
   completed: boolean;
   section: string;
   tags: string[];
+  subtasks?: unknown;
   sourceNote: string | null;
   dueDisplay: string;
   completedAt: string | null;
@@ -88,6 +113,7 @@ export function serializeTask(task: {
     completed: task.completed,
     section: task.section,
     tags: task.tags ?? [],
+    subtasks: sanitizeSubtasks(task.subtasks),
     sourceNote: task.sourceNote ?? undefined,
     dueDisplay: task.dueDisplay,
     completedAt: task.completedAt ?? undefined,
@@ -113,19 +139,29 @@ export async function syncNoteTags(
 
   if (tagNames.length === 0) return;
 
-  for (const name of tagNames) {
-    const tag = await tx.tag.upsert({
-      where: { userId_name: { userId, name } },
-      update: { deletedAt: null },
-      create: { userId, name },
-    });
+  await tx.tag.createMany({
+    data: tagNames.map((name) => ({ userId, name })),
+    skipDuplicates: true,
+  });
 
-    await tx.noteTag.create({
-      data: {
+  await tx.tag.updateMany({
+    where: { userId, name: { in: tagNames }, deletedAt: { not: null } },
+    data: { deletedAt: null },
+  });
+
+  const tags = await tx.tag.findMany({
+    where: { userId, name: { in: tagNames } },
+    select: { id: true },
+  });
+
+  if (tags.length > 0) {
+    await tx.noteTag.createMany({
+      data: tags.map((tag) => ({
         noteUserId: userId,
         noteId,
         tagId: tag.id,
-      },
+      })),
+      skipDuplicates: true,
     });
   }
 }
@@ -162,11 +198,10 @@ export async function syncNoteImages(
     (imageMeta ?? []).map((m) => [m.url, m])
   );
 
-  for (let i = 0; i < remoteUrls.length; i++) {
-    const url = remoteUrls[i];
-    const meta = metaMap.get(url);
-    await tx.noteImage.create({
-      data: {
+  await tx.noteImage.createMany({
+    data: remoteUrls.map((url, i) => {
+      const meta = metaMap.get(url);
+      return {
         noteUserId: userId,
         noteId,
         userId,
@@ -175,9 +210,9 @@ export async function syncNoteImages(
         width: meta?.width ?? null,
         height: meta?.height ?? null,
         position: i,
-      },
-    });
-  }
+      };
+    }),
+  });
 
   return removedUrls;
 }

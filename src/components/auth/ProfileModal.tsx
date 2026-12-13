@@ -20,6 +20,7 @@ import {
   CheckCircleOutlineRounded,
   LocalOfferOutlined,
   EditOutlined,
+  NotificationsNoneOutlined,
 } from "@mui/icons-material";
 import DialogTransition from "@/components/modal/DialogTransition";
 import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
@@ -35,6 +36,15 @@ import {
   triggerHaptic,
   useHapticsPreference,
 } from "@/lib/haptics";
+import {
+  getCurrentPushSubscription,
+  isIosDevice,
+  isPushSubscribedOnServer,
+  isStandalonePwa,
+  sendTestPushNotification,
+  subscribeToPushNotifications,
+  unsubscribeFromPushNotifications,
+} from "@/lib/pushClient";
 
 interface ProfileData {
   user: {
@@ -110,6 +120,10 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [geminiDialogOpen, setGeminiDialogOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushTestSent, setPushTestSent] = useState(false);
+  const [iosNeedsInstall, setIosNeedsInstall] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -133,6 +147,15 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           const data: ProfileData = await res.json();
           setProfile(data);
           setNameInput(data.user.name || "");
+        }
+      } catch {}
+
+      try {
+        setIosNeedsInstall(isIosDevice() && !isStandalonePwa());
+        const sub = await getCurrentPushSubscription();
+        const synced = sub ? await isPushSubscribedOnServer(sub.endpoint) : false;
+        if (!cancelled) {
+          setPushEnabled(Boolean(sub && synced));
         }
       } catch {}
     })();
@@ -544,6 +567,97 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
               }`}
             />
           </button>
+        </div>
+
+        {/* Task Reminders (Web Push) */}
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-stone-100 dark:bg-stone-700/70 text-stone-700 dark:text-stone-200 flex items-center justify-center shrink-0">
+              <NotificationsNoneOutlined className="!text-[16px]" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                Task reminders
+              </div>
+              <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                {iosNeedsInstall
+                  ? "Add to Home Screen in Safari first"
+                  : "Push notifications on this device"}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {pushEnabled && (
+              <button
+                ref={attachHapticRef}
+                type="button"
+                disabled={pushBusy}
+                onClick={async () => {
+                  triggerHaptic("light");
+                  setPushBusy(true);
+                  setError(null);
+                  const res = await sendTestPushNotification();
+                  setPushBusy(false);
+                  if (!res.ok) {
+                    setError(res.error || "Failed to send test notification");
+                  } else {
+                    setPushTestSent(true);
+                    setTimeout(() => setPushTestSent(false), 2500);
+                  }
+                }}
+                className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-stone-100 dark:bg-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-200 dark:hover:bg-stone-600 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {pushTestSent ? "Sent!" : "Test"}
+              </button>
+            )}
+            <button
+              ref={attachHapticRef}
+              type="button"
+              role="switch"
+              aria-checked={pushEnabled}
+              aria-label="Enable task reminder notifications"
+              disabled={pushBusy}
+              onClick={async () => {
+                triggerHaptic("light");
+                setPushBusy(true);
+                setError(null);
+                if (pushEnabled) {
+                  const res = await unsubscribeFromPushNotifications();
+                  if (res.ok) {
+                    setPushEnabled(false);
+                  } else {
+                    setError(res.error || "Failed to disable notifications");
+                  }
+                } else {
+                  const res = await subscribeToPushNotifications();
+                  if (res.ok) {
+                    setPushEnabled(true);
+                  } else {
+                    setError(res.error || "Failed to enable notifications");
+                  }
+                }
+                setPushBusy(false);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-stone-400/60 dark:focus:ring-stone-500 disabled:opacity-50 ${
+                pushEnabled
+                  ? "bg-stone-900 dark:bg-stone-100"
+                  : "bg-stone-200 dark:bg-stone-700"
+              }`}
+            >
+              <span
+                style={{
+                  transform: pushEnabled
+                    ? "translateX(20px)"
+                    : "translateX(0px)",
+                }}
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full shadow-sm transition-transform duration-200 ease-in-out ${
+                  pushEnabled
+                    ? "bg-white dark:bg-stone-900"
+                    : "bg-white dark:bg-stone-300"
+                }`}
+              />
+            </button>
+          </div>
         </div>
 
         {/* Personal Gemini AI */}

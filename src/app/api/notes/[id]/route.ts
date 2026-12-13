@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { deleteImageKitUrls } from "@/lib/imagekitServer";
+import { notifyUserSync } from "@/lib/syncBus";
 import {
   noteInclude,
+  parseTagNames,
   requireSessionUser,
   serializeNote,
   syncNoteImages,
@@ -28,6 +30,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     content?: string | null;
     color?: string;
     type?: string;
+    pinned?: boolean;
+    pinOrder?: number | null;
     tag?: string;
     images?: string[];
     imageMeta?: Array<{ url: string; sizeBytes?: number; width?: number; height?: number }>;
@@ -84,6 +88,12 @@ export async function PUT(request: NextRequest, context: RouteContext) {
             content: body.content ?? null,
             color: body.color ?? "#ffffff",
             type: body.type === "photo" ? "photo" : "text",
+            ...(body.pinned !== undefined ? { pinned: Boolean(body.pinned) } : {}),
+            ...(body.pinned === false
+              ? { pinOrder: null }
+              : body.pinOrder !== undefined
+              ? { pinOrder: typeof body.pinOrder === "number" ? body.pinOrder : null }
+              : {}),
             version: { increment: 1 },
             lastMutationId: body.mutationId ?? null,
           },
@@ -93,17 +103,37 @@ export async function PUT(request: NextRequest, context: RouteContext) {
           return null;
         }
 
-        if (body.tag !== undefined) {
+        const existingTagNames = existing.tags
+          .map((nt) => nt.tag?.name)
+          .filter((name): name is string => Boolean(name));
+        const nextTagNames = body.tag !== undefined ? parseTagNames(body.tag) : null;
+        const tagsChanged =
+          nextTagNames !== null &&
+          (nextTagNames.length !== existingTagNames.length ||
+            nextTagNames.some((t, i) => t !== existingTagNames[i]));
+
+        if (tagsChanged) {
           await syncNoteTags(tx, user.id, id, body.tag);
         }
+
         if (body.images !== undefined) {
-          removedUrls = await syncNoteImages(
-            tx,
-            user.id,
-            id,
-            body.images,
-            body.imageMeta
+          const existingUrls = (existing.images ?? []).map((img) => img.storageKey);
+          const nextRemoteUrls = body.images.filter(
+            (url) => typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://"))
           );
+          const imagesChanged =
+            nextRemoteUrls.length !== existingUrls.length ||
+            nextRemoteUrls.some((u, i) => u !== existingUrls[i]);
+
+          if (imagesChanged) {
+            removedUrls = await syncNoteImages(
+              tx,
+              user.id,
+              id,
+              body.images,
+              body.imageMeta
+            );
+          }
         }
 
         return tx.note.findUniqueOrThrow({
@@ -135,6 +165,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
         { status: 409 }
       );
     }
+
+    notifyUserSync(user.id, "notes", { noteCursor: Number(result.syncCursor) });
 
     return NextResponse.json({
       note: serializeNote(result),
@@ -186,6 +218,8 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       user.id
     );
   }
+
+  notifyUserSync(user.id, "notes");
 
   return NextResponse.json({ deleted: true, id });
 }
