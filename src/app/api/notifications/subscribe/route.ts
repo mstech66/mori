@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSessionUser } from "@/lib/syncServer";
-import { isWebPushConfigured } from "@/lib/webPushServer";
+import { getVapidPublicKey, isWebPushConfigured } from "@/lib/webPushServer";
 
 export async function GET(request: NextRequest) {
   const user = await requireSessionUser(request);
@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
   if (!user && !endpoint) {
     return NextResponse.json({
       configured: isWebPushConfigured(),
+      publicKey: getVapidPublicKey() ?? null,
       subscribed: false,
       subscriptionCount: 0,
     });
@@ -24,6 +25,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     configured: isWebPushConfigured(),
+    publicKey: getVapidPublicKey() ?? null,
     subscribed: count > 0,
     subscriptionCount: count,
   });

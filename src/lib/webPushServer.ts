@@ -3,16 +3,22 @@ import { prisma } from "@/lib/prisma";
 
 let vapidConfigured = false;
 
-export function isWebPushConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY &&
-      process.env.VAPID_PRIVATE_KEY
+export function getVapidPublicKey(): string | undefined {
+  return (
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ||
+    process.env.NEXT_VAPID_KEY ||
+    process.env.VAPID_PUBLIC_KEY ||
+    undefined
   );
+}
+
+export function isWebPushConfigured(): boolean {
+  return Boolean(getVapidPublicKey() && process.env.VAPID_PRIVATE_KEY);
 }
 
 function ensureVapidConfigured(): boolean {
   if (vapidConfigured) return true;
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+  const publicKey = getVapidPublicKey();
   const privateKey = process.env.VAPID_PRIVATE_KEY;
   if (!publicKey || !privateKey) {
     return false;

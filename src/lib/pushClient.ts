@@ -82,7 +82,19 @@ export async function subscribeToPushNotifications(): Promise<{
     };
   }
 
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+  let publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+  if (!publicKey) {
+    try {
+      const cfgRes = await fetch("/api/notifications/subscribe");
+      if (cfgRes.ok) {
+        const cfg = await cfgRes.json().catch(() => ({}));
+        if (typeof cfg.publicKey === "string" && cfg.publicKey) {
+          publicKey = cfg.publicKey;
+        }
+      }
+    } catch {}
+  }
+
   if (!publicKey) {
     return {
       ok: false,
