@@ -362,7 +362,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
       {/* Search & Ask Pill Bar */}
       <form
         onSubmit={handleAsk}
-        className="w-full rounded-full bg-white dark:bg-stone-900 border border-stone-200/75 dark:border-stone-800 shadow-[0_2px_10px_rgba(0,0,0,0.035)] dark:shadow-none flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 transition-shadow focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:focus-within:shadow-none"
+        className="w-full rounded-full mori-glass flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 transition-colors focus-within:border-stone-900/15 dark:focus-within:border-white/20"
       >
         <Search className="!text-[20px] text-stone-400 dark:text-stone-500 shrink-0" />
         <input
@@ -433,7 +433,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
           role="region"
           aria-live="polite"
           aria-label="Answer from your notes"
-          className="mt-3 rounded-[20px] bg-white dark:bg-stone-900 border border-stone-200/75 dark:border-stone-800 shadow-[0_2px_12px_rgba(0,0,0,0.035)] dark:shadow-none px-5 py-4 sm:px-6 sm:py-4.5 animate-mori-fade-up"
+          className="mt-3 rounded-[20px] mori-glass-card px-5 py-4 sm:px-6 sm:py-4.5 animate-mori-fade-up"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-5">
             <div className="min-w-0 flex-1">

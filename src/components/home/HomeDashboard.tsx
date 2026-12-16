@@ -637,16 +637,16 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left`
                   : "Clear day"
               }
-              className={`touch-manipulation inline-flex items-center justify-center w-9 h-9 sm:w-auto sm:h-8 rounded-full text-[12.5px] font-medium border cursor-pointer overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.97] dark:hover:brightness-110 ${
+              className={`touch-manipulation inline-flex items-center justify-center w-9 h-9 sm:w-auto sm:h-8 rounded-full text-[12.5px] font-medium border border-black/[0.06] dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.98] dark:hover:brightness-110 ${
                 tasksPillExpanded
                   ? "sm:px-3.5 sm:gap-2"
                   : "sm:px-[7.5px] sm:gap-0"
               } ${
                 pendingTodayCount === 0 && totalTodayCount > 0
-                  ? "bg-emerald-100/75 text-emerald-900 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/45"
+                  ? "bg-emerald-200/38 text-emerald-950 dark:bg-emerald-400/15 dark:text-emerald-200"
                   : pendingTodayCount > 0
-                  ? "bg-[#cbe5fa]/70 text-stone-800 border-sky-200/70 dark:bg-sky-950/40 dark:text-sky-200 dark:border-sky-800/45"
-                  : "bg-stone-200/60 text-stone-700 border-stone-300/60 dark:bg-stone-800/70 dark:text-stone-300 dark:border-stone-700/60"
+                  ? "bg-[#cbe5fa]/42 text-stone-800 dark:bg-sky-400/15 dark:text-sky-200"
+                  : "bg-white/40 text-stone-700 dark:bg-white/10 dark:text-stone-200"
               }`}
             >
               {/* Animated count -> icon slot (mobile tap & desktop hover) */}
@@ -722,7 +722,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               }}
               aria-label={`${notes.length} ${notes.length === 1 ? "note" : "notes"} — double tap on mobile or click to view notes`}
               title={`${notes.length} ${notes.length === 1 ? "note" : "notes"}`}
-              className={`touch-manipulation inline-flex items-center justify-center w-9 h-9 sm:w-auto sm:h-8 rounded-full text-[12.5px] font-medium bg-[#fbe89d]/65 text-stone-800 border border-amber-200/70 dark:bg-amber-950/35 dark:text-amber-200 dark:border-amber-800/45 cursor-pointer overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.97] dark:hover:brightness-110 ${
+              className={`touch-manipulation inline-flex items-center justify-center w-9 h-9 sm:w-auto sm:h-8 rounded-full text-[12.5px] font-medium bg-[#fbe89d]/42 text-stone-800 border border-black/[0.06] dark:bg-amber-400/15 dark:text-amber-200 dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.98] dark:hover:brightness-110 ${
                 notesPillExpanded
                   ? "sm:px-3.5 sm:gap-2"
                   : "sm:px-[7.5px] sm:gap-0"
@@ -768,7 +768,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       {/* Quick Capture Bar */}
       <form
         onSubmit={handleCaptureSubmit}
-        className="w-full rounded-full bg-white dark:bg-stone-900 border border-stone-200/75 dark:border-stone-800 shadow-[0_2px_10px_rgba(0,0,0,0.035)] dark:shadow-none flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 mb-6 sm:mb-7 transition-shadow focus-within:shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:focus-within:shadow-none"
+        className="w-full rounded-full mori-glass flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 mb-6 sm:mb-7 transition-colors focus-within:border-stone-900/15 dark:focus-within:border-white/20"
       >
         <textarea
           ref={captureTextareaRef}
@@ -786,38 +786,47 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           className="flex-1 min-w-0 resize-none overflow-y-auto max-h-[120px] bg-transparent py-1.5 text-[14.5px] sm:text-[15px] leading-snug text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
         />
 
-        <div className="flex items-center gap-2 shrink-0">
-          {captureInput.trim().length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                setCaptureMode((prev) => (prev === "task" ? "note" : "task"))
-              }
-              title="Click to switch between Task and Note"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-medium transition-colors cursor-pointer select-none ${
-                captureMode === "task"
-                  ? "bg-[#e5f0da] text-[#2f5222] hover:bg-[#dae9cb] dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
-                  : "bg-[#fef3c7] text-amber-900 hover:bg-[#fde68a] dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
+        <div className="flex items-center shrink-0">
+          <button
+            type="button"
+            aria-hidden={!captureInput.trim()}
+            tabIndex={captureInput.trim().length > 0 ? 0 : -1}
+            onClick={() =>
+              setCaptureMode((prev) => (prev === "task" ? "note" : "task"))
+            }
+            title="Click to switch between Task and Note"
+            className={`inline-flex items-center gap-1.5 py-1 rounded-full text-[12px] font-medium whitespace-nowrap overflow-hidden transition-[max-width,padding,margin,opacity,transform,background-color,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none cursor-pointer select-none ${
+              captureInput.trim().length > 0
+                ? "max-w-[260px] px-3 mr-2 opacity-100 translate-x-0"
+                : "max-w-0 px-0 mr-0 opacity-0 translate-x-1.5 pointer-events-none"
+            } ${
+              captureMode === "task"
+                ? "bg-[#e5f0da] text-[#2f5222] hover:bg-[#dae9cb] dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+                : "bg-[#fef3c7] text-amber-900 hover:bg-[#fde68a] dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`text-[11px] inline-block shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                captureMode === "note" ? "rotate-45" : "rotate-0"
               }`}
             >
-              <span aria-hidden="true" className="text-[11px]">
-                ✦
-              </span>
-              <span className="hidden sm:inline">
-                {captureMode === "task"
-                  ? `Task · ${parsed.previewMeta}`
-                  : `Note${parsed.tags.length > 0 ? ` · ${parsed.tags.join(" ")}` : " · Notes"}`}
-              </span>
-              <span className="sm:hidden">
-                {captureMode === "task" ? "Task" : "Note"}
-              </span>
-            </button>
-          )}
+              ✦
+            </span>
+            <span className="hidden sm:inline">
+              {captureMode === "task"
+                ? `Task · ${parsed.previewMeta}`
+                : `Note${parsed.tags.length > 0 ? ` · ${parsed.tags.join(" ")}` : " · Notes"}`}
+            </span>
+            <span className="sm:hidden">
+              {captureMode === "task" ? "Task" : "Note"}
+            </span>
+          </button>
 
           <button
             type="submit"
             disabled={!captureInput.trim()}
-            className="rounded-full bg-[#18181b] hover:bg-[#27272a] dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 px-4 sm:px-5 py-2 sm:py-2.5 text-[13.5px] sm:text-[14px] font-medium inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:bg-stone-200 disabled:text-stone-400 dark:disabled:bg-stone-800 dark:disabled:text-stone-500 disabled:cursor-not-allowed"
+            className="rounded-full bg-[#18181b] hover:bg-[#27272a] dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 px-4 sm:px-5 py-2 sm:py-2.5 text-[13.5px] sm:text-[14px] font-medium inline-flex items-center justify-center shrink-0 transition-colors duration-200 cursor-pointer disabled:bg-stone-200 disabled:text-stone-400 dark:disabled:bg-stone-800 dark:disabled:text-stone-500 disabled:cursor-not-allowed"
           >
             Add
           </button>
@@ -832,7 +841,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           {mounted && (
             <section
               aria-label="Your focus right now"
-              className="w-full rounded-[22px] bg-[#efe9fb] dark:bg-[#241f31] border border-purple-950/[0.06] dark:border-purple-400/15 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] text-stone-900 dark:text-purple-50"
+              className="w-full rounded-[22px] bg-[#efe9fb]/65 dark:bg-[#241f31]/65 backdrop-blur-2xl backdrop-saturate-150 border border-purple-950/[0.06] dark:border-purple-400/15 p-5 text-stone-900 dark:text-purple-50"
             >
               <div className="flex items-center gap-1.5 text-[12px] font-semibold text-purple-950/80 dark:text-purple-200/90 mb-2 select-none">
                 <span aria-hidden="true" className="text-purple-700 dark:text-purple-300">✦</span>
@@ -860,7 +869,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                       : `${pendingTaskCount} tasks pending. Finishing this one first builds calm momentum.`}
                   </p>
 
-                  <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-white/80 dark:bg-black/25 border border-purple-950/[0.06] dark:border-white/10">
+                  <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-full bg-white/80 dark:bg-black/25 border border-purple-950/[0.06] dark:border-white/10">
                     <TaskCheckbox
                       checked={focusTask.completed}
                       onToggle={handleToggleFocusTask}
@@ -869,34 +878,35 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                         focusTask.completed ? "incomplete" : "complete"
                       }`}
                     />
-                    <div className="min-w-0 flex-1 flex items-center justify-between gap-2.5">
-                      <p className="min-w-0 flex-1 text-[13.5px] font-semibold leading-snug break-words">
-                        <ScribbleText
-                          struck={focusTask.completed}
-                          onClick={handleToggleFocusTask}
-                          className={`cursor-pointer ${
-                            focusTask.completed
-                              ? "text-stone-400 dark:text-stone-500"
-                              : "text-stone-900 dark:text-stone-100"
-                          }`}
-                        >
-                          {focusTask.title}
-                        </ScribbleText>
-                      </p>
-                      {focusTask.dueDisplay && (
-                        <span
-                          className={`shrink-0 whitespace-nowrap text-[11.5px] ${
-                            focusTask.completed
-                              ? "text-stone-400 dark:text-stone-500"
-                              : isTaskOverdue(focusTask, currentDate)
-                              ? "text-[#c85a32] dark:text-[#f87171] font-medium"
-                              : "text-stone-500 dark:text-stone-400"
-                          }`}
-                        >
-                          {focusTask.dueDisplay}
-                        </span>
-                      )}
-                    </div>
+                    <p
+                      title={focusTask.title}
+                      className="min-w-0 flex-1 truncate text-[13.5px] font-semibold leading-none py-0.5"
+                    >
+                      <ScribbleText
+                        struck={focusTask.completed}
+                        onClick={handleToggleFocusTask}
+                        className={`cursor-pointer ${
+                          focusTask.completed
+                            ? "text-stone-400 dark:text-stone-500"
+                            : "text-stone-900 dark:text-stone-100"
+                        }`}
+                      >
+                        {focusTask.title}
+                      </ScribbleText>
+                    </p>
+                    {focusTask.dueDisplay && (
+                      <span
+                        className={`shrink-0 whitespace-nowrap text-[11.5px] leading-none py-0.5 ${
+                          focusTask.completed
+                            ? "text-stone-400 dark:text-stone-500"
+                            : isTaskOverdue(focusTask, currentDate)
+                            ? "text-[#c85a32] dark:text-[#f87171] font-medium"
+                            : "text-stone-500 dark:text-stone-400"
+                        }`}
+                      >
+                        {focusTask.dueDisplay}
+                      </span>
+                    )}
                   </div>
                 </>
               ) : totalTodayCount > 0 && doneTodayCount === totalTodayCount ? (
@@ -924,7 +934,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
           <section
             aria-label="Today's tasks"
-            className="w-full bg-white dark:bg-stone-900/90 rounded-[22px] border border-stone-200/75 dark:border-stone-800 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
+            className="w-full mori-glass-card rounded-[22px] p-5"
           >
           {/* Card Header */}
           <div className="flex items-center justify-between">
@@ -937,7 +947,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           </div>
 
           {/* Progress Bar */}
-          <div className="h-1 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden mt-3 mb-2">
+          <div className="h-1 w-full rounded-full bg-stone-900/[0.06] dark:bg-white/[0.08] overflow-hidden mt-3 mb-2">
             <div
               className="h-full rounded-full bg-[#5c9e47] dark:bg-emerald-500 transition-all duration-300 ease-out"
               style={{ width: `${mounted ? progressPct : 0}%` }}
@@ -956,7 +966,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-stone-100 dark:divide-stone-800/80">
+            <div className="divide-y divide-stone-900/[0.06] dark:divide-white/[0.08]">
               {todayCardTasks.map((task) => {
                 const isPastDue =
                   isTaskOverdue(task, currentDate) && !task.completed;
@@ -1029,7 +1039,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                         </span>
 
                         {Array.isArray(task.subtasks) && task.subtasks.length > 0 && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 text-[10.5px] font-medium text-stone-600 dark:text-stone-300">
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-stone-900/[0.05] dark:bg-white/[0.08] text-[10.5px] font-medium text-stone-600 dark:text-stone-300">
                             {task.subtasks.filter((s) => s.completed).length}/{task.subtasks.length}
                           </span>
                         )}
@@ -1067,7 +1077,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               triggerHaptic("light");
               onNavigateTab("tasks");
             }}
-            className="w-full flex items-center justify-between pt-3.5 mt-1 border-t border-stone-100 dark:border-stone-800/80 text-[13px] font-semibold text-stone-800 dark:text-stone-200 hover:text-stone-950 dark:hover:text-white transition-colors cursor-pointer group"
+            className="w-full flex items-center justify-between pt-3.5 mt-1 border-t border-stone-900/[0.06] dark:border-white/[0.08] text-[13px] font-semibold text-stone-800 dark:text-stone-200 hover:text-stone-950 dark:hover:text-white transition-colors cursor-pointer group"
           >
             <span>All tasks</span>
             <ArrowForward className="!text-[16px] text-stone-500 group-hover:translate-x-0.5 transition-transform" />
@@ -1077,8 +1087,8 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
         {/* Right Column: On Your Desk (Notes Masonry) */}
         <section aria-label="On your desk" className="flex-1 min-w-0 w-full">
-          {/* Header with All notes link */}
-          <div className="flex items-center justify-between gap-3 mb-4">
+          {/* Mobile Header with All notes link (hidden on lg+ so notes align inline with Focus card) */}
+          <div className="flex lg:hidden items-center justify-between gap-3 mb-4">
             <h2 className="text-[18px] font-display font-bold tracking-tight text-stone-900 dark:text-stone-100">
               On your desk
             </h2>
@@ -1099,7 +1109,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
           {/* Notes Masonry Grid */}
           {mounted && deskNotes.length === 0 ? (
-            <div className="w-full min-h-[180px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 p-6 flex flex-col items-center justify-center text-center">
+            <div className="w-full min-h-[180px] rounded-[18px] border-[1.5px] border-dashed border-stone-300/80 dark:border-stone-700/80 bg-white/45 dark:bg-stone-900/40 backdrop-blur-md p-6 flex flex-col items-center justify-center text-center">
               <p className="text-[13.5px] font-medium text-stone-600 dark:text-stone-400 mb-2">
                 No notes yet.
               </p>

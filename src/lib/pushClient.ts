@@ -150,6 +150,22 @@ export async function subscribeToPushNotifications(): Promise<{
   return { ok: true };
 }
 
+/**
+ * Automatically ensures push notifications are subscribed when supported and
+ * not explicitly denied by the browser/device. Safe to call on mount or after
+ * sign-in without throwing on browsers that require a user gesture.
+ */
+export async function ensurePushNotificationsEnabled(): Promise<boolean> {
+  if (!isPushSupported()) return false;
+  if (Notification.permission === "denied") return false;
+  try {
+    const res = await subscribeToPushNotifications();
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function unsubscribeFromPushNotifications(): Promise<{
   ok: boolean;
   error?: string;

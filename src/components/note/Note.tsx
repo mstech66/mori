@@ -356,7 +356,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
           <div>
             <div
               style={{ backgroundColor: noteColor }}
-              className="w-full rounded-[22px] sm:rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] dark:group-hover:border-white/[0.14] overflow-hidden relative transition-[box-shadow,border-color] duration-200 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.08),0_2px_6px_-1px_rgba(28,25,23,0.04)] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_0_rgba(255,255,255,0.1)] group-hover:shadow-[0_12px_28px_-6px_rgba(28,25,23,0.12),0_4px_10px_-2px_rgba(28,25,23,0.06)] dark:group-hover:shadow-[0_16px_34px_-6px_rgba(0,0,0,0.72),inset_0_1px_0_0_rgba(255,255,255,0.16)] flex flex-col"
+              className="w-full rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] overflow-hidden relative transition-colors duration-200 flex flex-col"
             >
               {/* Pin button on photo card */}
               <button
@@ -475,11 +475,11 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
               <div>
                 <div
                   style={{ backgroundColor: noteColor }}
-                  className={`w-full min-h-[110px] max-h-[236px] rounded-[22px] sm:rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] dark:group-hover:border-white/[0.14] ${
+                  className={`w-full min-h-[110px] max-h-[236px] rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] ${
                     endsWithFullBleedBlock
                       ? ""
                       : "pt-3 sm:pt-4"
-                  } flex flex-col justify-between overflow-hidden relative transition-[box-shadow,border-color] duration-200 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.08),0_2px_6px_-1px_rgba(28,25,23,0.04)] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_0_rgba(255,255,255,0.1)] group-hover:shadow-[0_12px_28px_-6px_rgba(28,25,23,0.12),0_4px_10px_-2px_rgba(28,25,23,0.06)] dark:group-hover:shadow-[0_16px_34px_-6px_rgba(0,0,0,0.72),inset_0_1px_0_0_rgba(255,255,255,0.16)]`}
+                  } flex flex-col justify-between overflow-hidden relative transition-colors duration-200`}
                 >
                   {/* Pin button on text card */}
                   <button

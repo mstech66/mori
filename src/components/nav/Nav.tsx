@@ -6,6 +6,7 @@ import { useSession } from "@/lib/auth-client";
 import { MORI_SYNC_STATUS_EVENT, SyncStatus } from "@/lib/syncEngine";
 import AuthModal from "@/components/auth/AuthModal";
 import ProfileModal from "@/components/auth/ProfileModal";
+import UserAvatar from "@/components/auth/UserAvatar";
 import { ActiveTab } from "@/store/View";
 import SegmentedSwitch from "./SegmentedSwitch";
 
@@ -150,10 +151,10 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
                 ? "Cloud sync failed — changes saved locally"
                 : "All notes and tasks synced"
             }
-            className={`hidden sm:inline-flex items-center rounded-full border text-[11px] font-medium select-none overflow-hidden whitespace-nowrap transition-[max-width,padding,opacity,transform,border-color] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] origin-right ${
+            className={`hidden sm:inline-flex items-center rounded-full text-[11px] font-medium select-none overflow-hidden whitespace-nowrap transition-[max-width,padding,opacity,transform,border-color] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] origin-right ${
               syncPill.phase === "open"
-                ? "max-w-[140px] px-2.5 py-1 gap-1.5 opacity-100 scale-100 border-stone-200/80 dark:border-stone-800 bg-stone-100/80 dark:bg-stone-900/80 text-stone-600 dark:text-stone-300"
-                : "max-w-0 px-0 py-1 gap-0 opacity-0 scale-75 border-transparent bg-stone-100/80 dark:bg-stone-900/80 text-stone-600 dark:text-stone-300 pointer-events-none"
+                ? "mori-glass-pill max-w-[140px] px-2.5 py-1 gap-1.5 opacity-100 scale-100 text-stone-700 dark:text-stone-200"
+                : "max-w-0 px-0 py-1 gap-0 opacity-0 scale-75 border border-transparent bg-transparent text-stone-600 dark:text-stone-300 pointer-events-none"
             }`}
           >
             <span className="relative flex h-2 w-2 shrink-0 items-center justify-center">
@@ -205,17 +206,13 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
               type="button"
               onClick={() => setProfileOpen(true)}
               aria-label="Open user profile"
-              className="w-9 h-9 rounded-full overflow-hidden border border-stone-200 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 flex items-center justify-center text-xs font-bold text-stone-700 dark:text-stone-200 hover:ring-2 hover:ring-stone-300 dark:hover:ring-stone-600 transition-all cursor-pointer"
+              className="w-9 h-9 rounded-full overflow-hidden mori-glass-pill flex items-center justify-center text-xs font-bold text-stone-700 dark:text-stone-200 hover:ring-2 hover:ring-white/80 dark:hover:ring-white/25 transition-all cursor-pointer"
             >
-              {session.user.image ? (
-                <img
-                  src={session.user.image}
-                  alt={session.user.name || "User"}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                (session.user.name || session.user.email || "M")[0].toUpperCase()
-              )}
+              <UserAvatar
+                src={session.user.image}
+                name={session.user.name}
+                email={session.user.email}
+              />
             </button>
           ) : sessionPending ? (
             <div
@@ -228,7 +225,7 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
               onClick={() => setAuthOpen(true)}
               aria-label="Sign in"
               title="Sign in"
-              className="w-9 h-9 rounded-full border border-stone-200 dark:border-stone-700 bg-white/80 dark:bg-stone-900/80 hover:bg-stone-100 dark:hover:bg-stone-800 hover:ring-2 hover:ring-stone-300 dark:hover:ring-stone-600 flex items-center justify-center text-stone-700 dark:text-stone-200 transition-all cursor-pointer"
+              className="w-9 h-9 rounded-full mori-glass-pill hover:bg-white/75 dark:hover:bg-stone-800/75 hover:ring-2 hover:ring-white/80 dark:hover:ring-white/25 flex items-center justify-center text-stone-700 dark:text-stone-200 transition-all cursor-pointer"
             >
               <PersonOutline className="!text-[18px]" />
             </button>

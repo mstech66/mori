@@ -66,10 +66,8 @@ async function handleCron(request: NextRequest) {
       const dueMs = dueDate.getTime();
       if (dueMs >= minDueMs && dueMs <= maxDueMs) {
         const result = await sendPushToUser(user.id, {
-          title: "mori. Reminder",
-          body: task.dueDisplay
-            ? `${task.title} (${task.dueDisplay})`
-            : task.title,
+          title: task.title,
+          body: task.dueDisplay ? `Due · ${task.dueDisplay}` : "Task due",
           url: "/tasks",
           tag: `mori-task-${task.id}`,
         });

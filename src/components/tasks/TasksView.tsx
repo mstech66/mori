@@ -477,7 +477,7 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
       <div
         style={{ left: -popoverShift }}
         aria-hidden={!isOpen}
-        className={`absolute top-full mt-2 z-50 w-[260px] rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-2xl dark:shadow-black/70 overflow-hidden select-none origin-top transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`absolute top-full mt-2 z-50 w-[260px] rounded-2xl mori-glass overflow-hidden select-none origin-top transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isOpen
             ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
             : "opacity-0 scale-95 -translate-y-1 pointer-events-none"
@@ -671,7 +671,7 @@ const ModernDayPicker: React.FC<ModernDayPickerProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 top-full mt-1.5 z-50 min-w-[190px] w-max rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-xl dark:shadow-2xl dark:shadow-black/70 p-1.5 select-none animate-fadeIn backdrop-blur-md">
+        <div className="absolute left-0 top-full mt-1.5 z-50 min-w-[190px] w-max rounded-2xl mori-glass p-1.5 select-none animate-fadeIn">
           <div className="flex flex-col gap-0.5">
             {options.map((item) => {
               const isSelected = item.day === value;
@@ -1226,7 +1226,7 @@ const ModernDateTimePicker: React.FC<ModernDateTimePickerProps> = ({
           PaperProps={{
             elevation: 0,
             className:
-              "!m-3 !rounded-[24px] !p-0 !bg-white dark:!bg-stone-900 !bg-none !border !border-stone-200 dark:!border-stone-800 shadow-2xl w-full max-w-[400px] !overflow-hidden select-none",
+              "!m-3 !rounded-[24px] !p-0 !bg-white/80 dark:!bg-stone-900/78 !bg-none backdrop-blur-2xl backdrop-saturate-150 !border !border-stone-200/80 dark:!border-stone-800 shadow-2xl w-full max-w-[400px] !overflow-hidden select-none",
           }}
         >
           {pickerBody}
@@ -1235,7 +1235,7 @@ const ModernDateTimePicker: React.FC<ModernDateTimePickerProps> = ({
         <div
           style={{ left: -popoverShift }}
           aria-hidden={!isOpen}
-          className={`absolute top-full mt-2 z-50 w-[min(490px,calc(100vw-24px))] rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-2xl dark:shadow-black/75 overflow-hidden select-none origin-top transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`absolute top-full mt-2 z-50 w-[min(490px,calc(100vw-24px))] rounded-2xl mori-glass overflow-hidden select-none origin-top transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isOpen
               ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
               : "opacity-0 scale-95 -translate-y-1 pointer-events-none"
@@ -2193,7 +2193,7 @@ const TasksView: React.FC = () => {
     >
       {/* Tag Filter Chips */}
       {taskTags.length > 1 && (
-        <div className="flex items-center justify-start gap-2 sm:gap-1.5 overflow-x-auto no-scrollbar py-0.5 -mx-5 px-5 sm:mx-0 sm:px-0 mb-4 sm:mb-5">
+        <div className="flex items-center justify-start gap-2 sm:gap-1.5 overflow-x-auto no-scrollbar py-2.5 -my-1.5 -mx-5 px-5 sm:mx-0 sm:px-2 mb-3 sm:mb-4 scroll-smooth select-none">
           {taskTags.map((tag) => {
             const isSelected = selectedTaskTag === tag;
             return (
@@ -2202,10 +2202,10 @@ const TasksView: React.FC = () => {
                 type="button"
                 onClick={() => setSelectedTaskTag(tag)}
                 aria-pressed={isSelected}
-                className={`shrink-0 inline-flex items-center justify-center h-7 px-3.5 rounded-full text-[12.5px] leading-none font-medium tracking-tight transition-colors duration-150 cursor-pointer select-none ${
+                className={`shrink-0 inline-flex items-center justify-center h-7 px-3.5 rounded-full text-[12.5px] leading-none tracking-tight transition-colors duration-150 ease-out cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 [-webkit-tap-highlight-color:transparent] ${
                   isSelected
-                    ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900"
-                    : "bg-[#e5e7e0] text-stone-800 hover:bg-[#dcdfd6] dark:bg-stone-800/80 dark:text-stone-300 dark:hover:bg-stone-700/90"
+                    ? "mori-glass-pill !border-[1.5px] !border-stone-800 dark:!border-stone-200 font-semibold text-stone-900 dark:text-stone-100"
+                    : "mori-glass-pill font-medium text-stone-700 hover:bg-white/75 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"
                 }`}
               >
                 {tag}
@@ -2219,7 +2219,7 @@ const TasksView: React.FC = () => {
       <div className="flex flex-col lg:flex-row gap-6 lg:gap-8 items-start">
         {/* Left Column: Active Task List */}
         <div className="w-full lg:flex-1 min-w-0 flex flex-col">
-          <div className="w-full min-w-0 sm:rounded-[28px] sm:bg-white sm:dark:bg-stone-900/90 sm:border sm:border-stone-200/80 sm:dark:border-stone-800 sm:p-6 sm:shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-colors flex flex-col">
+          <div className="w-full min-w-0 mori-glass-card rounded-[24px] p-4 sm:rounded-[28px] sm:p-6 transition-colors flex flex-col">
             {/* New Task Action / Inline Creator at the top of the card */}
             <div
               aria-hidden={isAdding}
@@ -2281,7 +2281,7 @@ const TasksView: React.FC = () => {
               }`}
             >
               <div className={`min-w-0 w-full ${isAdding && creatorSettled ? "overflow-visible" : "overflow-hidden"}`}>
-                <div className="w-full min-w-0 max-w-full rounded-3xl bg-white dark:bg-stone-950/35 border border-stone-200/80 dark:border-white/[0.07] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none transition-colors focus-within:border-stone-300 dark:focus-within:border-white/[0.12]">
+                <div className="w-full min-w-0 max-w-full rounded-3xl bg-white/65 dark:bg-stone-950/35 backdrop-blur-md border border-stone-200/80 dark:border-white/[0.08] transition-colors focus-within:border-stone-300 dark:focus-within:border-white/[0.14]">
                   {/* Title input row */}
                   <div className="flex items-center gap-2.5 sm:gap-3 px-4 sm:px-5 py-3.5 sm:py-3 min-w-0 w-full">
                     <span
@@ -2485,7 +2485,7 @@ const TasksView: React.FC = () => {
                   ))}
                 </div>
 
-                <div className="border-b border-stone-100 dark:border-stone-800/80 my-5 sm:my-6" />
+                <div className="border-b border-stone-900/[0.06] dark:border-white/[0.08] my-5 sm:my-6" />
               </div>
             )}
 
@@ -2529,7 +2529,7 @@ const TasksView: React.FC = () => {
                 )}
 
                 {(weekTasks.length > 0 || laterTasks.length > 0 || completedTasks.length > 0) && (
-                  <div className="border-b border-stone-100 dark:border-stone-800/80 my-5 sm:my-6" />
+                  <div className="border-b border-stone-900/[0.06] dark:border-white/[0.08] my-5 sm:my-6" />
                 )}
               </div>
             )}
@@ -2568,7 +2568,7 @@ const TasksView: React.FC = () => {
                 </div>
 
                 {(laterTasks.length > 0 || completedTasks.length > 0) && (
-                  <div className="border-b border-stone-100 dark:border-stone-800/80 my-5 sm:my-6" />
+                  <div className="border-b border-stone-900/[0.06] dark:border-white/[0.08] my-5 sm:my-6" />
                 )}
               </div>
             )}
@@ -2607,7 +2607,7 @@ const TasksView: React.FC = () => {
                 </div>
 
                 {completedTasks.length > 0 && (
-                  <div className="border-b border-stone-100 dark:border-stone-800/80 my-5 sm:my-6" />
+                  <div className="border-b border-stone-900/[0.06] dark:border-white/[0.08] my-5 sm:my-6" />
                 )}
               </div>
             )}
@@ -2710,7 +2710,7 @@ const TasksView: React.FC = () => {
         PaperProps={{
           elevation: 0,
           className:
-            "!m-2.5 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white dark:!bg-stone-900 !bg-none !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[540px] !w-[calc(100%-20px)] sm:!w-full select-none !overflow-visible",
+            "!m-2.5 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white/80 dark:!bg-stone-900/78 !bg-none backdrop-blur-2xl backdrop-saturate-150 !border !border-stone-200/80 dark:!border-stone-800 shadow-2xl max-w-[540px] !w-[calc(100%-20px)] sm:!w-full select-none !overflow-visible",
         }}
       >
           <div className="p-4 sm:p-6 flex flex-col">
@@ -2996,7 +2996,7 @@ const TasksView: React.FC = () => {
         PaperProps={{
           elevation: 0,
           className:
-            "!rounded-[24px] !p-0 !bg-white dark:!bg-stone-900 !bg-none !border !border-stone-200 dark:!border-stone-800 shadow-2xl max-w-[340px] w-full select-none",
+            "!rounded-[24px] !p-0 !bg-white/80 dark:!bg-stone-900/78 !bg-none backdrop-blur-2xl backdrop-saturate-150 !border !border-stone-200/80 dark:!border-stone-800 shadow-2xl max-w-[340px] w-full select-none",
         }}
       >
         <div className="p-5 flex flex-col">

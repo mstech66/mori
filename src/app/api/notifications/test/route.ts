@@ -8,8 +8,8 @@ import {
 } from "@/lib/webPushServer";
 
 const TEST_PAYLOAD = {
-  title: "mori. Reminder Test",
-  body: "Task reminders are working on this device.",
+  title: "Task reminders enabled",
+  body: "You'll be notified here when tasks are due.",
   url: "/tasks",
   tag: "mori-test-notification",
 };

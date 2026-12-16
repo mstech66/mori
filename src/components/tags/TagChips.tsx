@@ -76,7 +76,7 @@ const TagChips: React.FC = () => {
   const currentSelectedTag = mounted ? selectedTag : "All";
 
   return (
-    <div className="flex items-center justify-start sm:justify-center overflow-x-auto no-scrollbar py-1 mb-5 sm:mb-8 gap-2 sm:gap-1.5 -mx-3.5 px-3.5 sm:mx-0 sm:px-0.5 scroll-smooth select-none">
+    <div className="flex items-center justify-start sm:justify-center overflow-x-auto no-scrollbar py-2.5 -my-1.5 mb-3.5 sm:mb-6.5 gap-2 sm:gap-1.5 -mx-3.5 px-3.5 sm:mx-0 sm:px-2 scroll-smooth select-none">
       {displayTags.map((tag) => {
         const isSelected =
           currentSelectedTag.toLowerCase() === tag.toLowerCase();
@@ -88,10 +88,10 @@ const TagChips: React.FC = () => {
             type="button"
             onClick={() => handleSelectTag(tag)}
             aria-pressed={isSelected}
-            className={`shrink-0 inline-flex items-center justify-center h-7 px-3.5 rounded-full text-[12.5px] leading-none font-medium tracking-tight transition-colors duration-150 ease-out cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 [-webkit-tap-highlight-color:transparent] ${
+            className={`shrink-0 inline-flex items-center justify-center h-7 px-3.5 rounded-full text-[12.5px] leading-none tracking-tight transition-colors duration-150 ease-out cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 [-webkit-tap-highlight-color:transparent] ${
               isSelected
-                ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900"
-                : "bg-[#e5e7e0] text-stone-800 hover:bg-[#dcdfd6] hover:text-stone-900 dark:bg-stone-800/80 dark:text-stone-300 dark:hover:bg-stone-700/90 dark:hover:text-stone-100"
+                ? "mori-glass-pill !border-[1.5px] !border-stone-800 dark:!border-stone-200 font-semibold text-stone-900 dark:text-stone-100"
+                : "mori-glass-pill font-medium text-stone-700 hover:bg-white/75 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-white/15 dark:hover:text-white"
             }`}
           >
             {tag}

@@ -167,14 +167,14 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      className={`inline-flex items-center rounded-full bg-white/55 dark:bg-stone-900/55 sm:bg-[#ebece5]/95 sm:dark:bg-stone-800/90 backdrop-blur-xl backdrop-saturate-150 sm:backdrop-blur-none sm:backdrop-saturate-100 p-1 border border-white/60 dark:border-white/15 sm:border-stone-300/40 sm:dark:border-stone-700/50 select-none touch-none shadow-[0_12px_32px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] sm:shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] sm:dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] ${
+      className={`inline-flex items-center rounded-full mori-glass p-1 select-none touch-none ${
         isDragging ? "!cursor-grabbing" : "!cursor-pointer"
       } ${className}`}
     >
       {/* Smooth sliding pill indicator */}
       <span
         aria-hidden="true"
-        className={`absolute top-1 bottom-1 w-[calc((100%-8px)/3)] rounded-full bg-white/85 dark:bg-white/20 sm:bg-white sm:dark:bg-stone-700 shadow-[0_2px_8px_rgba(0,0,0,0.1),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] sm:shadow-[0_1px_3px_rgba(0,0,0,0.1),0_1px_2px_rgba(0,0,0,0.06)] will-change-transform pointer-events-none ${
+        className={`absolute top-1 bottom-1 w-[calc((100%-8px)/3)] rounded-full bg-white/88 dark:bg-white/15 border border-black/[0.05] dark:border-white/[0.09] will-change-transform pointer-events-none ${
           isDragging
             ? "transition-none scale-[1.02]"
             : "transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"

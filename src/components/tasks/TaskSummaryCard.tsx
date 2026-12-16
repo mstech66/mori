@@ -339,16 +339,26 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
     };
   }, [summaryCacheKey]);
 
-  // Hydrate cached summary from localStorage so page refreshes don't re-hit Gemini
+  // Hydrate cached summary from localStorage only if it matches the current tasks snapshot
   useEffect(() => {
-    if (tasks.length === 0 || aiSummary) return;
-    const cached = readCachedSummary(summaryCacheKey);
-    if (cached) {
-      setAiSummary(cached.data);
-      setCachedSignature(cached.signature);
-      setSummaryVersion((v) => v + 1);
+    if (tasks.length === 0) {
+      setAiSummary(null);
+      setCachedSignature(null);
+      return;
     }
-  }, [tasks.length, aiSummary, summaryCacheKey]);
+    const cached = readCachedSummary(summaryCacheKey);
+    if (cached && cached.signature === taskSignature) {
+      if (!aiSummary || cachedSignature !== taskSignature) {
+        setAiSummary(cached.data);
+        setCachedSignature(cached.signature);
+        setSummaryVersion((v) => v + 1);
+      }
+      return;
+    }
+    if (cached && cached.signature !== taskSignature) {
+      clearCachedSummary(summaryCacheKey);
+    }
+  }, [tasks.length, aiSummary, cachedSignature, taskSignature, summaryCacheKey]);
 
   const fetchSummary = useCallback(
     async (force = false) => {
@@ -572,18 +582,9 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
                   onClick={() => void fetchSummary(true)}
                   disabled={loading}
                   aria-label="Refresh task summary"
-                  title={
-                    isSummaryStale
-                      ? "Tasks updated — click to refresh summary"
-                      : "Refresh summary"
-                  }
-                  className={`lg:hidden shrink-0 flex items-center gap-1 rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
-                    isSummaryStale && !loading
-                      ? "px-2.5 py-1 text-[11px] font-medium bg-black/[0.07] text-stone-800 hover:bg-black/15 dark:bg-white/10 dark:text-amber-100 dark:hover:bg-white/20"
-                      : "p-1 text-stone-600 hover:text-stone-900 hover:bg-black/5 dark:text-amber-200/70 dark:hover:text-amber-100 dark:hover:bg-white/10"
-                  }`}
+                  title="Refresh summary"
+                  className="lg:hidden shrink-0 flex items-center justify-center p-1 rounded-full transition-colors cursor-pointer disabled:opacity-40 text-stone-600 hover:text-stone-900 hover:bg-black/5 dark:text-amber-200/70 dark:hover:text-amber-100 dark:hover:bg-white/10"
                 >
-                  {isSummaryStale && !loading && <span>Updated</span>}
                   <Refresh className={`!text-[16px] ${loading ? "animate-spin" : ""}`} />
                 </button>
               )}
@@ -656,18 +657,9 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
                   onClick={() => void fetchSummary(true)}
                   disabled={loading}
                   aria-label="Refresh task summary"
-                  title={
-                    isSummaryStale
-                      ? "Tasks updated — click to refresh summary"
-                      : "Refresh summary"
-                  }
-                  className={`hidden lg:flex items-center gap-1 rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
-                    isSummaryStale && !loading
-                      ? "px-2.5 py-1 text-[11px] font-medium bg-black/[0.07] text-stone-800 hover:bg-black/15 dark:bg-white/10 dark:text-amber-100 dark:hover:bg-white/20"
-                      : "p-1.5 text-stone-600 hover:text-stone-900 hover:bg-black/5 dark:text-amber-200/70 dark:hover:text-amber-100 dark:hover:bg-white/10"
-                  }`}
+                  title="Refresh summary"
+                  className="hidden lg:flex items-center justify-center p-1.5 rounded-full transition-colors cursor-pointer disabled:opacity-40 text-stone-600 hover:text-stone-900 hover:bg-black/5 dark:text-amber-200/70 dark:hover:text-amber-100 dark:hover:bg-white/10"
                 >
-                  {isSummaryStale && !loading && <span>Updated</span>}
                   <Refresh className={`!text-[15px] ${loading ? "animate-spin" : ""}`} />
                 </button>
               )}
@@ -681,7 +673,7 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
                 <div className="h-3 w-full rounded-full bg-black/[0.06] dark:bg-white/10 animate-pulse" />
                 <div className="h-3 w-3/4 rounded-full bg-black/[0.06] dark:bg-white/10 animate-pulse" />
               </div>
-            ) : aiSummary && !needsApiKey && !disabled ? (
+            ) : aiSummary && !needsApiKey && !disabled && !(error && isSummaryStale) ? (
               aiSummary.summary ? (
                 <p className="text-[13px] sm:text-[13.5px] text-stone-600 dark:text-stone-400 leading-relaxed">
                   {typedSummary || aiSummary.summary}
@@ -736,7 +728,7 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
 
   return (
     <div className="w-full flex flex-col">
-      <div className="rounded-[24px] bg-[#efe9fb] border border-purple-950/[0.06] dark:bg-[#241f31] dark:border-purple-400/15 p-6 sm:p-7 shadow-[0_1px_4px_rgba(0,0,0,0.02)] text-stone-900 dark:text-purple-50">
+      <div className="rounded-[24px] bg-[#efe9fb]/65 dark:bg-[#241f31]/65 backdrop-blur-2xl backdrop-saturate-150 border border-purple-950/[0.06] dark:border-purple-400/15 p-6 sm:p-7 text-stone-900 dark:text-purple-50">
         {/* Header badge + inline status circles & refresh */}
         <div className="flex items-center justify-between gap-2 mb-4 select-none">
           <div className="flex items-center gap-1.5 h-8 text-purple-950/80 dark:text-purple-200/90 min-w-0">
@@ -796,14 +788,9 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
                 onClick={() => void fetchSummary(true)}
                 disabled={loading}
                 aria-label="Refresh task summary"
-                title={isSummaryStale ? "Tasks updated — click to refresh summary" : "Refresh summary"}
-                className={`inline-flex items-center justify-center shrink-0 h-8 rounded-full border transition-all duration-150 cursor-pointer active:scale-[0.95] disabled:opacity-40 ${
-                  isSummaryStale && !loading
-                    ? "px-2.5 gap-1 text-[11.5px] font-semibold bg-stone-900 text-white border-stone-900 hover:bg-stone-800 dark:bg-purple-200 dark:text-stone-950 dark:border-purple-200"
-                    : "w-8 bg-white/80 text-stone-800 border-stone-900/12 hover:bg-white dark:bg-white/10 dark:text-purple-100 dark:border-white/15 dark:hover:bg-white/20"
-                }`}
+                title="Refresh summary"
+                className="inline-flex items-center justify-center shrink-0 w-8 h-8 rounded-full border transition-all duration-150 cursor-pointer active:scale-[0.95] disabled:opacity-40 bg-white/80 text-stone-800 border-stone-900/12 hover:bg-white dark:bg-white/10 dark:text-purple-100 dark:border-white/15 dark:hover:bg-white/20"
               >
-                {isSummaryStale && !loading && <span>Updated</span>}
                 <Refresh className={`!text-[16px] ${loading ? "animate-spin" : ""}`} />
               </button>
             )}
@@ -835,7 +822,7 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
                   <div className="h-2.5 w-1/2 rounded-full bg-black/[0.07] dark:bg-amber-200/10 animate-pulse" />
                 </div>
               </div>
-            ) : aiSummary && !needsApiKey && !disabled ? (
+            ) : aiSummary && !needsApiKey && !disabled && !(error && isSummaryStale) ? (
               <div
                 className={`transition-opacity duration-200 ${
                   loading ? "opacity-55" : "opacity-100"

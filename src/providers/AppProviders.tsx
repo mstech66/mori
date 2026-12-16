@@ -7,7 +7,7 @@ import store, { hydrationPromise, useAppDispatch, useAppSelector } from "@/store
 import { themeActions } from "@/store/Theme";
 import { useSession } from "@/lib/auth-client";
 import { startCloudSync, stopCloudSync } from "@/lib/syncEngine";
-import { registerServiceWorker } from "@/lib/pushClient";
+import { ensurePushNotificationsEnabled, registerServiceWorker } from "@/lib/pushClient";
 
 function ThemeController({ children }: { children: ReactNode }) {
   const dispatch = useAppDispatch();
@@ -84,11 +84,35 @@ function SyncController() {
 
   useEffect(() => {
     void registerServiceWorker();
+    void ensurePushNotificationsEnabled();
+
+    if (
+      typeof window === "undefined" ||
+      !("Notification" in window) ||
+      Notification.permission !== "default"
+    ) {
+      return;
+    }
+
+    const onFirstInteraction = () => {
+      window.removeEventListener("pointerdown", onFirstInteraction);
+      window.removeEventListener("keydown", onFirstInteraction);
+      void ensurePushNotificationsEnabled();
+    };
+
+    window.addEventListener("pointerdown", onFirstInteraction, { once: true });
+    window.addEventListener("keydown", onFirstInteraction, { once: true });
+
+    return () => {
+      window.removeEventListener("pointerdown", onFirstInteraction);
+      window.removeEventListener("keydown", onFirstInteraction);
+    };
   }, []);
 
   useEffect(() => {
     if (userId) {
       void startCloudSync(userId);
+      void ensurePushNotificationsEnabled();
       return () => {
         stopCloudSync();
       };

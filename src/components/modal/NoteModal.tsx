@@ -744,6 +744,7 @@ const NoteModal: React.FC = () => {
               >
                 <RichStylePopover
                   isDark={isDark}
+                  noteColor={color}
                   formatState={formatState}
                   onHeadingChange={(style) => {
                     blockEditorRef.current?.applyHeading(style);
@@ -874,10 +875,11 @@ const NoteModal: React.FC = () => {
                 }`}
               >
                 <div
-                  className={`p-2 rounded-[18px] backdrop-blur-2xl border shadow-[0_12px_32px_rgba(0,0,0,0.14)] grid grid-cols-4 gap-1.5 ${
+                  style={{ backgroundColor: color }}
+                  className={`p-2 rounded-[18px] border grid grid-cols-4 gap-1.5 ${
                     isDark
-                      ? "bg-stone-900/95 border-white/15 text-white"
-                      : "bg-white/95 border-black/10 text-stone-800"
+                      ? "border-white/15 text-white"
+                      : "border-black/10 text-stone-900"
                   }`}
                 >
                   <button
@@ -970,10 +972,11 @@ const NoteModal: React.FC = () => {
                 }`}
               >
                 <div
-                  className={`p-2 rounded-[18px] backdrop-blur-2xl border shadow-[0_12px_32px_rgba(0,0,0,0.14)] grid grid-cols-5 gap-1.5 ${
+                  style={{ backgroundColor: color }}
+                  className={`p-2 rounded-[18px] border grid grid-cols-5 gap-1.5 ${
                     isDark
-                      ? "bg-stone-900/95 border-white/15 text-white"
-                      : "bg-white/95 border-black/10 text-stone-800"
+                      ? "border-white/15 text-white"
+                      : "border-black/10 text-stone-900"
                   }`}
                 >
                   <button

@@ -9,12 +9,12 @@ import React, {
 } from "react";
 import {
   Add,
-  AutoFixHighOutlined,
   Check,
   CheckBoxOutlined,
   Close,
   Code,
   ContentCopyOutlined,
+  DataObject,
   DeleteOutline,
   FormatListNumbered,
   MoreHoriz,
@@ -30,6 +30,7 @@ import {
   prettifyCodeSnippet,
   TableData,
 } from "@/lib/noteContent";
+import { parseTextWithLinks } from "@/lib/links";
 import {
   editableDomToNoteText,
   FontColorKey,
@@ -1065,11 +1066,29 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         return;
       }
 
-      // Insert clean plain text so external web HTML styles aren't pasted
+      // Insert clean plain text (preserving clickable links) so external web HTML styles aren't pasted
       if (plain) {
         e.preventDefault();
         e.stopPropagation();
-        document.execCommand("insertText", false, plain);
+        const segments = parseTextWithLinks(plain);
+        if (segments.some((s) => s.type === "link")) {
+          const escapeHtml = (str: string) =>
+            str
+              .replace(/&/g, "&amp;")
+              .replace(/</g, "&lt;")
+              .replace(/>/g, "&gt;")
+              .replace(/"/g, "&quot;");
+          const html = segments
+            .map((seg) =>
+              seg.type === "link"
+                ? `<a href="${escapeHtml(seg.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(seg.value)}</a>`
+                : escapeHtml(seg.value).replace(/\r?\n/g, "<br>")
+            )
+            .join("");
+          document.execCommand("insertHTML", false, html);
+        } else {
+          document.execCommand("insertText", false, plain);
+        }
       }
     };
 
@@ -1469,19 +1488,20 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                   >
                     <Code className="!text-[14px] opacity-70 shrink-0" />
                     {block.language && (
-                      <span className="shrink-0 uppercase text-[10px] font-mono opacity-60">
+                      <span className="shrink-0 uppercase text-[10px] leading-none font-mono opacity-60">
                         {block.language}
                       </span>
                     )}
-                    <div className="relative inline-grid items-center max-w-[130px] sm:max-w-[220px] min-w-[36px]">
+                    <div className="relative inline-grid items-center max-w-[130px] sm:max-w-[220px] min-w-[24px]">
                       <span
                         aria-hidden="true"
-                        className="col-start-1 row-start-1 invisible whitespace-pre text-[11.5px] font-medium px-0.5 truncate"
+                        className="col-start-1 row-start-1 invisible whitespace-pre text-[11.5px] leading-none font-medium px-0.5 truncate"
                       >
                         {(block.title ?? "") || (block.language ? "Add title..." : "Code")}
                       </span>
                       <input
                         type="text"
+                        size={1}
                         value={block.title ?? ""}
                         onChange={(e) => {
                           const nextTitle = e.target.value;
@@ -1496,7 +1516,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                         placeholder={block.language ? "Add title..." : "Code"}
                         aria-label="Code block title"
                         maxLength={80}
-                        className={`col-start-1 row-start-1 w-full bg-transparent outline-none border-b border-transparent focus:border-current/30 px-0.5 text-[11.5px] font-medium transition-colors ${
+                        className={`col-start-1 row-start-1 w-full min-w-0 bg-transparent outline-none border-b border-transparent focus:border-current/30 px-0.5 py-0 text-[11.5px] leading-none font-medium transition-colors ${
                           isDark
                             ? "text-white/90 placeholder:text-white/55 dark:text-stone-200 dark:placeholder:text-stone-400"
                             : "text-stone-700 placeholder:text-stone-500 dark:text-stone-200 dark:placeholder:text-stone-400"
@@ -1504,7 +1524,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       />
                     </div>
                     <span
-                      className={`text-[11px] font-normal tabular-nums whitespace-nowrap shrink-0 ${
+                      className={`text-[11px] leading-none font-normal tabular-nums whitespace-nowrap shrink-0 ${
                         isDark
                           ? "text-white/45 dark:text-stone-500"
                           : "text-stone-400 dark:text-stone-500"
@@ -1519,20 +1539,20 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => handlePrettifyCode(index)}
                       aria-label="Prettify code"
                       title="Prettify code"
-                      className={`flex items-center justify-center gap-1 w-7 h-7 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
+                      className={`flex items-center justify-center gap-1 w-7 h-7 sm:w-auto sm:h-7 sm:px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         prettifiedBlockId === block.id
                           ? isDark
                             ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
                             : "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
                           : isDark
-                          ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
-                          : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
+                          ? "bg-white/[0.09] hover:bg-white/[0.16] text-white/80 hover:text-white dark:text-stone-300 dark:hover:text-white"
+                          : "bg-stone-900/[0.06] hover:bg-stone-900/[0.11] text-stone-700 hover:text-stone-900 dark:bg-white/[0.09] dark:hover:bg-white/[0.16] dark:text-stone-300 dark:hover:text-white"
                       }`}
                     >
                       {prettifiedBlockId === block.id ? (
@@ -1542,7 +1562,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                         </>
                       ) : (
                         <>
-                          <AutoFixHighOutlined className="!text-[13px]" />
+                          <DataObject className="!text-[13px]" />
                           <span className="hidden sm:inline">Prettify</span>
                         </>
                       )}
@@ -1565,11 +1585,11 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       className={`w-7 h-7 flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         showLineNumbers
                           ? isDark
-                            ? "bg-white/20 text-white"
-                            : "bg-stone-900/10 text-stone-900 dark:bg-white/15 dark:text-white"
+                            ? "bg-white/22 text-white"
+                            : "bg-stone-900/[0.14] text-stone-900 dark:bg-white/20 dark:text-white"
                           : isDark
-                          ? "hover:bg-white/10 text-white/65 hover:text-white dark:text-stone-400 dark:hover:text-white"
-                          : "hover:bg-stone-900/[0.07] text-stone-500 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-400 dark:hover:text-white"
+                          ? "bg-white/[0.09] hover:bg-white/[0.16] text-white/70 hover:text-white dark:text-stone-400 dark:hover:text-white"
+                          : "bg-stone-900/[0.06] hover:bg-stone-900/[0.11] text-stone-600 hover:text-stone-900 dark:bg-white/[0.09] dark:hover:bg-white/[0.16] dark:text-stone-400 dark:hover:text-white"
                       }`}
                     >
                       <FormatListNumbered className="!text-[14px]" />
@@ -1578,14 +1598,14 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                     <button
                       type="button"
                       onClick={() => handleCopyCode(block.id, block.code)}
-                      className={`flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
+                      className={`flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-7 sm:px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         isCopied
                           ? isDark
                             ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
                             : "bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
                           : isDark
-                          ? "hover:bg-white/10 text-white/75 hover:text-white dark:text-stone-300 dark:hover:text-white"
-                          : "hover:bg-stone-900/[0.07] text-stone-600 hover:text-stone-900 dark:hover:bg-white/10 dark:text-stone-300 dark:hover:text-white"
+                          ? "bg-white/[0.09] hover:bg-white/[0.16] text-white/80 hover:text-white dark:text-stone-300 dark:hover:text-white"
+                          : "bg-stone-900/[0.06] hover:bg-stone-900/[0.11] text-stone-700 hover:text-stone-900 dark:bg-white/[0.09] dark:hover:bg-white/[0.16] dark:text-stone-300 dark:hover:text-white"
                       }`}
                     >
                       {isCopied ? (
@@ -1608,8 +1628,8 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       title="Delete code snippet"
                       className={`w-7 h-7 flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         isDark
-                          ? "hover:bg-red-500/20 text-white/60 hover:text-red-200"
-                          : "hover:bg-red-500/10 text-stone-500 hover:text-red-700 dark:hover:bg-red-500/20 dark:text-stone-400 dark:hover:text-red-300"
+                          ? "bg-white/[0.09] hover:bg-red-500/25 text-white/65 hover:text-red-200"
+                          : "bg-stone-900/[0.06] hover:bg-red-500/15 text-stone-600 hover:text-red-700 dark:bg-white/[0.09] dark:hover:bg-red-500/25 dark:text-stone-400 dark:hover:text-red-300"
                       }`}
                     >
                       <DeleteOutline className="!text-[15px]" />

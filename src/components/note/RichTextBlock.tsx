@@ -666,7 +666,18 @@ export const RichTextBlock: React.FC<RichTextBlockProps> = ({
         onMouseUp={onSelectionChange}
         onTouchEnd={onSelectionChange}
         onPaste={onPaste}
-        className={`w-full ${minHeightClass} outline-none border-0 p-0 m-0 text-base sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words [&_h1]:text-[22px] sm:[&_h1]:text-2xl [&_h1]:font-bold [&_h1]:leading-tight [&_h1]:tracking-tight [&_h1]:my-1 [&_h2]:text-[18px] sm:[&_h2]:text-xl [&_h2]:font-bold [&_h2]:leading-snug [&_h2]:my-0.5 [&_h3]:text-[16px] sm:[&_h3]:text-[17px] [&_h3]:font-semibold [&_h3]:leading-snug [&_h3]:my-0.5 [&_strong]:font-bold [&_em]:italic [&_code]:font-mono [&_code]:text-[0.87em] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded-md ${
+        onClick={(e) => {
+          const target = e.target as HTMLElement | null;
+          const anchor = target?.closest("a");
+          if (anchor && anchor.href) {
+            const sel = window.getSelection();
+            if (!sel || sel.isCollapsed) {
+              e.preventDefault();
+              window.open(anchor.href, "_blank", "noopener,noreferrer");
+            }
+          }
+        }}
+        className={`w-full ${minHeightClass} outline-none border-0 p-0 m-0 text-base sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words [&_h1]:text-[22px] sm:[&_h1]:text-2xl [&_h1]:font-bold [&_h1]:leading-tight [&_h1]:tracking-tight [&_h1]:my-1 [&_h2]:text-[18px] sm:[&_h2]:text-xl [&_h2]:font-bold [&_h2]:leading-snug [&_h2]:my-0.5 [&_h3]:text-[16px] sm:[&_h3]:text-[17px] [&_h3]:font-semibold [&_h3]:leading-snug [&_h3]:my-0.5 [&_strong]:font-bold [&_em]:italic [&_code]:font-mono [&_code]:text-[0.87em] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded-md [&_a]:cursor-pointer ${
           isDark
             ? "text-white/95 caret-white selection:bg-white/25 [&_code]:bg-white/15 [&_a]:text-sky-200 [&_a]:underline"
             : "text-stone-800 caret-stone-900 selection:bg-stone-900/15 [&_code]:bg-black/[0.07] [&_a]:text-blue-700 [&_a]:underline"
@@ -678,6 +689,7 @@ export const RichTextBlock: React.FC<RichTextBlockProps> = ({
 
 interface RichStylePopoverProps {
   isDark: boolean;
+  noteColor?: string;
   formatState: ActiveFormatState;
   onHeadingChange: (style: HeadingStyle) => void;
   onFontSizeChange: (size: FontSizeKey) => void;
@@ -689,6 +701,7 @@ interface RichStylePopoverProps {
 
 export const RichStylePopover: React.FC<RichStylePopoverProps> = ({
   isDark,
+  noteColor,
   formatState,
   onHeadingChange,
   onFontSizeChange,
@@ -701,8 +714,13 @@ export const RichStylePopover: React.FC<RichStylePopoverProps> = ({
     <div
       onMouseDown={(e) => e.preventDefault()}
       onClick={(e) => e.stopPropagation()}
-      className={`w-[244px] sm:w-[228px] p-2.5 rounded-[20px] backdrop-blur-2xl border shadow-[0_12px_32px_rgba(0,0,0,0.16)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)] space-y-2.5 ${
-        isDark
+      style={noteColor ? { backgroundColor: noteColor } : undefined}
+      className={`w-[244px] sm:w-[228px] p-2.5 rounded-[20px] border space-y-2.5 ${
+        noteColor
+          ? isDark
+            ? "border-white/15 text-white"
+            : "border-black/10 text-stone-900"
+          : isDark
           ? "bg-stone-900/95 border-white/15 text-white"
           : "bg-white/95 border-black/10 text-stone-800"
       }`}
