@@ -67,3 +67,27 @@ export function parseTextWithLinks(text: string): ContentSegment[] {
 
   return segments;
 }
+
+/**
+ * Extracts a clean display hostname from a URL (e.g. "https://www.github.com/foo" -> "github.com").
+ */
+export function getLinkDomain(href: string): string {
+  try {
+    const parsed = new URL(href);
+    return parsed.hostname.replace(/^www\./i, "");
+  } catch {
+    return href;
+  }
+}
+
+/**
+ * Validates that a string is a safe http(s) URL.
+ */
+export function isValidHttpUrl(href: string): boolean {
+  try {
+    const parsed = new URL(href);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}

@@ -23,15 +23,26 @@ interface UseGeminiSuggestionsOptions {
   minChars?: number;
 }
 
+import { TaskRecurrence } from "@/lib/dateTime";
+
+export interface SuggestedTaskSuggestion {
+  title: string;
+  section: "today" | "this_week" | "later";
+  dueDisplay: string;
+  recurrence?: TaskRecurrence | null;
+}
+
 export interface GeminiSuggestionsState {
   suggestions: string[];
   suggestedTitle: string | null;
+  suggestedTask: SuggestedTaskSuggestion | null;
   loading: boolean;
   error: string | null;
   needsApiKey: boolean;
   disabled: boolean;
   refresh: () => void;
   dismissTitle: () => void;
+  dismissSuggestedTask: () => void;
 }
 
 export function useGeminiSuggestions({
@@ -58,11 +69,13 @@ export function useGeminiSuggestions({
     itemKey: string;
     tags: string[];
     suggestedTitle: string | null;
+    suggestedTask: SuggestedTaskSuggestion | null;
     error: string | null;
   }>({
     itemKey: "",
     tags: [],
     suggestedTitle: null,
+    suggestedTask: null,
     error: null,
   });
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
@@ -72,7 +85,14 @@ export function useGeminiSuggestions({
 
   const abortRef = useRef<AbortController | null>(null);
   const cacheRef = useRef<
-    Map<string, { tags: string[]; suggestedTitle: string | null }>
+    Map<
+      string,
+      {
+        tags: string[];
+        suggestedTitle: string | null;
+        suggestedTask: SuggestedTaskSuggestion | null;
+      }
+    >
   >(new Map());
 
   const isCurrentItem = resultState.itemKey === normalizedItemKey;
@@ -81,6 +101,7 @@ export function useGeminiSuggestions({
     [isCurrentItem, resultState.tags]
   );
   const suggestedTitle = isCurrentItem ? resultState.suggestedTitle : null;
+  const suggestedTask = isCurrentItem ? resultState.suggestedTask : null;
   const error = isCurrentItem ? resultState.error : null;
   const loading = loadingKey === normalizedItemKey;
 
@@ -152,6 +173,7 @@ export function useGeminiSuggestions({
             itemKey: normalizedItemKey,
             tags: cached.tags,
             suggestedTitle: cached.suggestedTitle,
+            suggestedTask: cached.suggestedTask,
             error: null,
           });
           return;
@@ -193,6 +215,7 @@ export function useGeminiSuggestions({
             itemKey: normalizedItemKey,
             tags: [],
             suggestedTitle: null,
+            suggestedTask: null,
             error: null,
           });
           setNeedsApiKey(false);
@@ -206,6 +229,7 @@ export function useGeminiSuggestions({
             itemKey: normalizedItemKey,
             tags: [],
             suggestedTitle: null,
+            suggestedTask: null,
             error: null,
           });
           setLoadingKey(null);
@@ -217,6 +241,7 @@ export function useGeminiSuggestions({
             itemKey: normalizedItemKey,
             tags: prev.itemKey === normalizedItemKey ? prev.tags : [],
             suggestedTitle: null,
+            suggestedTask: null,
             error: data.error || "Could not fetch suggestions",
           }));
           setNeedsApiKey(res.status === 401);
@@ -229,6 +254,25 @@ export function useGeminiSuggestions({
           typeof data.suggestedTitle === "string" && data.suggestedTitle.trim()
             ? data.suggestedTitle.trim()
             : null;
+        const nextTask: SuggestedTaskSuggestion | null =
+          data.suggestedTask &&
+          typeof data.suggestedTask.title === "string" &&
+          data.suggestedTask.title.trim()
+            ? {
+                title: data.suggestedTask.title.trim(),
+                section:
+                  data.suggestedTask.section === "this_week" ||
+                  data.suggestedTask.section === "later"
+                    ? data.suggestedTask.section
+                    : "today",
+                dueDisplay:
+                  typeof data.suggestedTask.dueDisplay === "string" &&
+                  data.suggestedTask.dueDisplay.trim()
+                    ? data.suggestedTask.dueDisplay.trim()
+                    : "Today",
+                recurrence: data.suggestedTask.recurrence ?? null,
+              }
+            : null;
         if (cacheRef.current.size >= 20) {
           const oldestKey = cacheRef.current.keys().next().value;
           if (oldestKey !== undefined) {
@@ -238,12 +282,14 @@ export function useGeminiSuggestions({
         cacheRef.current.set(queryKey, {
           tags: nextTags,
           suggestedTitle: nextTitle,
+          suggestedTask: nextTask,
         });
         setNeedsApiKey(false);
         setResultState({
           itemKey: normalizedItemKey,
           tags: nextTags,
           suggestedTitle: nextTitle,
+          suggestedTask: nextTask,
           error: null,
         });
       } catch (err) {
@@ -254,6 +300,7 @@ export function useGeminiSuggestions({
           itemKey: normalizedItemKey,
           tags: prev.itemKey === normalizedItemKey ? prev.tags : [],
           suggestedTitle: null,
+          suggestedTask: null,
           error: "Network error while contacting Gemini",
         }));
       } finally {
@@ -278,10 +325,10 @@ export function useGeminiSuggestions({
     ]
   );
 
-  // Debounced live suggestions while typing (only auto-suggest when the item has no tags yet)
+  // Debounced live suggestions while typing (for tasks, only auto-suggest when no tags yet; for notes, also detect actionable tasks)
   useEffect(() => {
     const totalChars = title.trim().length + content.trim().length;
-    if (!enabled || hasExistingTags || totalChars < minChars) {
+    if (!enabled || (kind === "task" && hasExistingTags) || totalChars < minChars) {
       abortRef.current?.abort();
       return;
     }
@@ -295,6 +342,7 @@ export function useGeminiSuggestions({
     };
   }, [
     enabled,
+    kind,
     hasExistingTags,
     title,
     content,
@@ -321,17 +369,28 @@ export function useGeminiSuggestions({
     }));
   }, []);
 
+  const dismissSuggestedTask = useCallback(() => {
+    setResultState((prev) => ({
+      ...prev,
+      suggestedTask: null,
+    }));
+  }, []);
+
   const hasEnoughText = enabled && title.trim().length + content.trim().length >= minChars;
-  const shouldShow = hasEnoughText && (!hasExistingTags || suggestions.length > 0);
+  const shouldShow =
+    hasEnoughText &&
+    (!hasExistingTags || suggestions.length > 0 || Boolean(suggestedTask));
 
   return {
     suggestions: shouldShow ? suggestions : [],
     suggestedTitle: shouldShow ? suggestedTitle : null,
+    suggestedTask: shouldShow ? suggestedTask : null,
     loading: shouldShow ? loading : false,
     error: shouldShow ? error : null,
     needsApiKey: shouldShow ? needsApiKey : false,
     disabled,
     refresh,
     dismissTitle,
+    dismissSuggestedTask,
   };
 }

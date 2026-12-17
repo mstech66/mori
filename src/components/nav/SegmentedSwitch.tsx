@@ -167,14 +167,14 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      className={`inline-flex items-center rounded-full mori-glass p-1 select-none touch-none ${
+      className={`inline-flex items-center rounded-full bg-white/90 dark:bg-stone-900/95 backdrop-blur-2xl backdrop-saturate-150 border border-stone-200/85 dark:border-white/15 sm:bg-white/[0.58] sm:dark:bg-[#1c1e1d]/[0.62] sm:border-stone-900/[0.06] sm:dark:border-white/[0.09] p-1 select-none touch-none ${
         isDragging ? "!cursor-grabbing" : "!cursor-pointer"
       } ${className}`}
     >
       {/* Smooth sliding pill indicator */}
       <span
         aria-hidden="true"
-        className={`absolute top-1 bottom-1 w-[calc((100%-8px)/3)] rounded-full bg-white/88 dark:bg-white/15 border border-black/[0.05] dark:border-white/[0.09] will-change-transform pointer-events-none ${
+        className={`absolute top-1 bottom-1 w-[calc((100%-8px)/3)] rounded-full bg-white/90 dark:bg-white/15 border border-black/[0.05] dark:border-white/[0.09] will-change-transform pointer-events-none ${
           isDragging
             ? "transition-none scale-[1.02]"
             : "transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"

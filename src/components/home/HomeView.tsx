@@ -1,19 +1,23 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Nav from "@/components/nav/Nav";
 import PullToReload from "@/components/nav/PullToReload";
 import HomeDashboard from "@/components/home/HomeDashboard";
 import NotesList from "@/components/noteslist/NotesList";
 import TasksView from "@/components/tasks/TasksView";
+import CommandPalette from "@/components/command/CommandPalette";
+import VoiceCaptureDialog from "@/components/voice/VoiceCaptureDialog";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { modalActions } from "@/store/Modal";
 import { ActiveTab, viewActions } from "@/store/View";
 import {
   hasOpenModal,
   isEditableTarget,
+  MORI_FOCUS_HOME_CAPTURE_EVENT,
   MORI_FOCUS_NOTES_SEARCH_EVENT,
   MORI_NEW_TASK_EVENT,
+  MORI_VOICE_CAPTURE_EVENT,
 } from "@/lib/shortcuts";
 
 interface HomeViewProps {
@@ -37,6 +41,8 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
   const storeActiveTab = useAppSelector((state) => state.view.activeTab);
   const selectedTag = useAppSelector((state) => state.notes.selectedTag) || "All";
   const modalOpen = useAppSelector((state) => state.modal.open);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const syncedInitialRef = useRef(false);
 
   const activeTab: ActiveTab = syncedInitialRef.current
@@ -83,29 +89,34 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
     return () => window.removeEventListener("popstate", handlePopState);
   }, [dispatch]);
 
-  // Global keyboard shortcuts: / or Cmd/Ctrl+K (search), N (new note), T (new task)
+  // Global keyboard shortcuts: Cmd/Ctrl+K (command palette), / (notes search), N (new note), T (new task)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.isComposing) return;
-      if (hasOpenModal(modalOpen)) return;
 
       const key = e.key.toLowerCase();
       const hasPrimaryModifier = e.metaKey || e.ctrlKey;
 
       if (hasPrimaryModifier && !e.altKey && !e.shiftKey && key === "k") {
+        if (modalOpen) return;
         e.preventDefault();
-        switchTab("notes");
-        window.dispatchEvent(new CustomEvent(MORI_FOCUS_NOTES_SEARCH_EVENT));
+        setCommandPaletteOpen((prev) => !prev);
         return;
       }
+
+      if (hasOpenModal(modalOpen)) return;
 
       if (hasPrimaryModifier || e.altKey) return;
       if (isEditableTarget(e.target)) return;
 
       if (e.key === "/") {
         e.preventDefault();
-        switchTab("notes");
-        window.dispatchEvent(new CustomEvent(MORI_FOCUS_NOTES_SEARCH_EVENT));
+        if (activeTab === "home") {
+          window.dispatchEvent(new CustomEvent(MORI_FOCUS_HOME_CAPTURE_EVENT));
+        } else {
+          switchTab("notes");
+          window.dispatchEvent(new CustomEvent(MORI_FOCUS_NOTES_SEARCH_EVENT));
+        }
         return;
       }
 
@@ -136,12 +147,26 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
         e.preventDefault();
         switchTab("tasks");
         window.dispatchEvent(new CustomEvent(MORI_NEW_TASK_EVENT));
+        return;
+      }
+
+      if (key === "v") {
+        e.preventDefault();
+        setVoiceOpen(true);
       }
     };
 
+    const handleOpenVoice = () => {
+      setVoiceOpen(true);
+    };
+
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [dispatch, modalOpen, selectedTag, switchTab]);
+    window.addEventListener(MORI_VOICE_CAPTURE_EVENT, handleOpenVoice);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener(MORI_VOICE_CAPTURE_EVENT, handleOpenVoice);
+    };
+  }, [activeTab, dispatch, modalOpen, selectedTag, switchTab]);
 
   return (
     <main className="min-h-screen flex flex-col w-full">
@@ -184,6 +209,15 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
           <NotesList />
         </div>
       </div>
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        onNavigateTab={switchTab}
+      />
+      <VoiceCaptureDialog
+        open={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+      />
     </main>
   );
 };

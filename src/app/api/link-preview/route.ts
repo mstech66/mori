@@ -1,0 +1,367 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getLinkDomain } from "@/lib/links";
+
+export interface LinkPreviewResponse {
+  url: string;
+  domain: string;
+  title: string;
+  description?: string;
+  image?: string;
+  favicon?: string;
+  siteName?: string;
+  fallback?: boolean;
+}
+
+const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const MAX_CACHE_ENTRIES = 500;
+const MAX_HTML_BYTES = 256 * 1024; // 256 KB
+const FETCH_TIMEOUT_MS = 5000;
+
+interface CacheEntry {
+  data: LinkPreviewResponse;
+  expiresAt: number;
+}
+
+const serverCache = new Map<string, CacheEntry>();
+
+function getCachedPreview(url: string): LinkPreviewResponse | null {
+  const entry = serverCache.get(url);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    serverCache.delete(url);
+    return null;
+  }
+  return entry.data;
+}
+
+function setCachedPreview(url: string, data: LinkPreviewResponse): void {
+  if (serverCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = serverCache.keys().next().value;
+    if (oldestKey) serverCache.delete(oldestKey);
+  }
+  serverCache.set(url, {
+    data,
+    expiresAt: Date.now() + CACHE_TTL_MS,
+  });
+}
+
+function isBlockedHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    lower === "localhost" ||
+    lower === "0.0.0.0" ||
+    lower === "::1" ||
+    lower.endsWith(".local") ||
+    lower.endsWith(".internal") ||
+    lower.endsWith(".localhost")
+  ) {
+    return true;
+  }
+
+  // IPv4 private / loopback / link-local / CGNAT checks
+  const ipv4Match = lower.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+
+  // IPv6 unique local / link-local
+  if (
+    lower.startsWith("fc") ||
+    lower.startsWith("fd") ||
+    lower.startsWith("fe80:")
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function validatePublicHttpUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    if (!parsed.hostname || isBlockedHostname(parsed.hostname)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : "";
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseAttributes(tag: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const attrRegex =
+    /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+  let match: RegExpExecArray | null;
+  while ((match = attrRegex.exec(tag)) !== null) {
+    const key = match[1].toLowerCase();
+    const val = match[2] ?? match[3] ?? match[4] ?? "";
+    attrs[key] = val;
+  }
+  return attrs;
+}
+
+function resolveHttpUrl(candidate: string | undefined, baseUrl: string): string | undefined {
+  if (!candidate) return undefined;
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.startsWith("data:")) return undefined;
+  try {
+    const resolved = new URL(trimmed, baseUrl);
+    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+      return undefined;
+    }
+    return resolved.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function extractHtmlMetadata(html: string, finalUrl: string): LinkPreviewResponse {
+  const domain = getLinkDomain(finalUrl);
+  const metaMap = new Map<string, string>();
+
+  const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of metaTags) {
+    const attrs = parseAttributes(tag);
+    const key = (attrs.property || attrs.name || "").toLowerCase().trim();
+    const content = attrs.content;
+    if (key && content && !metaMap.has(key)) {
+      metaMap.set(key, decodeHtmlEntities(content));
+    }
+  }
+
+  let titleTag = "";
+  const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  if (titleMatch?.[1]) {
+    titleTag = decodeHtmlEntities(titleMatch[1]);
+  }
+
+  let iconHref: string | undefined;
+  const linkTags = html.match(/<link\b[^>]*>/gi) || [];
+  for (const tag of linkTags) {
+    const attrs = parseAttributes(tag);
+    const rel = (attrs.rel || "").toLowerCase();
+    if (
+      rel === "icon" ||
+      rel === "shortcut icon" ||
+      rel === "apple-touch-icon" ||
+      rel.split(/\s+/).includes("icon")
+    ) {
+      if (attrs.href) {
+        iconHref = resolveHttpUrl(attrs.href, finalUrl);
+        if (iconHref) break;
+      }
+    }
+  }
+
+  const origin = new URL(finalUrl).origin;
+  const favicon = iconHref || `${origin}/favicon.ico`;
+
+  const title =
+    metaMap.get("og:title") ||
+    metaMap.get("twitter:title") ||
+    titleTag ||
+    domain;
+
+  const description =
+    metaMap.get("og:description") ||
+    metaMap.get("twitter:description") ||
+    metaMap.get("description") ||
+    undefined;
+
+  const rawImage =
+    metaMap.get("og:image:secure_url") ||
+    metaMap.get("og:image") ||
+    metaMap.get("twitter:image:src") ||
+    metaMap.get("twitter:image");
+
+  const image = resolveHttpUrl(rawImage, finalUrl);
+  const siteName = metaMap.get("og:site_name") || domain;
+
+  return {
+    url: finalUrl,
+    domain,
+    title: title.slice(0, 200),
+    ...(description ? { description: description.slice(0, 300) } : {}),
+    ...(image ? { image } : {}),
+    favicon,
+    siteName,
+  };
+}
+
+async function readHeadLimitedText(response: Response): Promise<string> {
+  if (!response.body) {
+    const text = await response.text();
+    return text.slice(0, MAX_HTML_BYTES);
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (totalBytes < MAX_HTML_BYTES) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      chunks.push(value);
+      totalBytes += value.byteLength;
+      // Early stop once </head> is reached
+      const decodedSoFar = Buffer.concat(chunks).toString("utf-8");
+      if (/<\/head>/i.test(decodedSoFar)) {
+        return decodedSoFar;
+      }
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+
+  return Buffer.concat(chunks).toString("utf-8");
+}
+
+function buildFallbackPreview(parsedUrl: URL): LinkPreviewResponse {
+  const domain = getLinkDomain(parsedUrl.toString());
+  return {
+    url: parsedUrl.toString(),
+    domain,
+    title: domain,
+    favicon: `${parsedUrl.origin}/favicon.ico`,
+    siteName: domain,
+    fallback: true,
+  };
+}
+
+export async function GET(request: NextRequest) {
+  const rawUrl = request.nextUrl.searchParams.get("url")?.trim() || "";
+  const parsedUrl = validatePublicHttpUrl(rawUrl);
+
+  if (!parsedUrl) {
+    return NextResponse.json(
+      { error: "A valid public http(s) URL is required" },
+      { status: 400 }
+    );
+  }
+
+  const normalizedUrl = parsedUrl.toString();
+  const cached = getCachedPreview(normalizedUrl);
+  if (cached) {
+    return NextResponse.json(cached, {
+      headers: {
+        "Cache-Control": "public, max-age=3600, s-maxage=86400",
+      },
+    });
+  }
+
+  try {
+    const response = await fetch(normalizedUrl, {
+      method: "GET",
+      redirect: "follow",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        Accept:
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/*;q=0.8,*/*;q=0.5",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+    });
+
+    const finalParsed = validatePublicHttpUrl(response.url || normalizedUrl);
+    if (!finalParsed) {
+      return NextResponse.json(
+        { error: "Blocked redirect destination" },
+        { status: 400 }
+      );
+    }
+
+    if (!response.ok) {
+      const fallback = buildFallbackPreview(finalParsed);
+      setCachedPreview(normalizedUrl, fallback);
+      return NextResponse.json(fallback, {
+        headers: { "Cache-Control": "public, max-age=600" },
+      });
+    }
+
+    const contentType = (response.headers.get("content-type") || "").toLowerCase();
+
+    if (contentType.startsWith("image/")) {
+      const domain = getLinkDomain(finalParsed.toString());
+      const pathName = finalParsed.pathname.split("/").filter(Boolean).pop();
+      const imagePreview: LinkPreviewResponse = {
+        url: finalParsed.toString(),
+        domain,
+        title: pathName || domain,
+        image: finalParsed.toString(),
+        favicon: `${finalParsed.origin}/favicon.ico`,
+        siteName: domain,
+      };
+      setCachedPreview(normalizedUrl, imagePreview);
+      return NextResponse.json(imagePreview, {
+        headers: {
+          "Cache-Control": "public, max-age=3600, s-maxage=86400",
+        },
+      });
+    }
+
+    if (
+      !contentType.includes("text/html") &&
+      !contentType.includes("application/xhtml+xml")
+    ) {
+      const fallback = buildFallbackPreview(finalParsed);
+      setCachedPreview(normalizedUrl, fallback);
+      return NextResponse.json(fallback, {
+        headers: { "Cache-Control": "public, max-age=3600" },
+      });
+    }
+
+    const html = await readHeadLimitedText(response);
+    const metadata = extractHtmlMetadata(html, finalParsed.toString());
+    setCachedPreview(normalizedUrl, metadata);
+
+    return NextResponse.json(metadata, {
+      headers: {
+        "Cache-Control": "public, max-age=3600, s-maxage=86400",
+      },
+    });
+  } catch {
+    const fallback = buildFallbackPreview(parsedUrl);
+    setCachedPreview(normalizedUrl, fallback);
+    return NextResponse.json(fallback, {
+      headers: { "Cache-Control": "public, max-age=300" },
+    });
+  }
+}

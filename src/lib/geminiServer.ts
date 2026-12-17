@@ -33,11 +33,19 @@ export interface SuggestInput {
   signal?: AbortSignal;
 }
 
+export interface SuggestedTaskPayload {
+  title: string;
+  section: "today" | "this_week" | "later";
+  dueDisplay: string;
+  recurrence?: "daily" | "weekdays" | "weekly" | "monthly" | null;
+}
+
 export type SuggestResult =
   | {
       ok: true;
       tags: string[];
       suggestedTitle?: string;
+      suggestedTask?: SuggestedTaskPayload;
       source: "personal" | "guest" | "server";
       model: GeminiModelId;
     }
@@ -250,10 +258,19 @@ export async function generateGeminiSuggestions(
   ).slice(0, 40);
 
   const shouldSuggestTitle =
-    input.kind === "note" && !title && content.length >= 30;
+    input.kind === "note" && !title && content.length >= 45;
+  const shouldSuggestTask =
+    input.kind === "note" && title.length + content.length >= 10;
+
+  const todayLabel = new Date().toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 
   const systemInstruction = [
-    "You are Mori's personal tagging assistant for an individual user.",
+    "You are Mori's personal assistant for an individual user.",
     "Analyze the user's single note or task and suggest 2 to 4 concise, relevant hashtag labels.",
     "Rules:",
     "- Prefer tags from the user's existing tag vocabulary when they genuinely fit.",
@@ -261,12 +278,16 @@ export async function generateGeminiSuggestions(
     "- Do NOT repeat any tag already applied to the item.",
     "- Return tags without spaces (e.g. #work, #groceries, #reading, #travel).",
     shouldSuggestTitle
-      ? "- Since the note has no title yet, also provide a short, natural 2-5 word suggestedTitle."
+      ? "- Since the note has no title yet, also provide a clean 2-4 word suggestedTitle summarizing the topic (never include dates, times, or meta text like 'relative to')."
       : "- Omit suggestedTitle or leave it empty.",
+    shouldSuggestTask
+      ? "- If the note clearly expresses an actionable reminder, plan, or to-do (e.g. 'need to pay rent every 5th of month', 'watch big boss tomorrow at 10:30', 'code everyday after 7 pm'), ALSO include suggestedTask with: title (concise 1-5 words of ONLY the core action — NEVER include dates, times, or repeat words like 'after 7 PM', 'tomorrow', or 'every day', e.g. 'Pay rent', 'Watch Big Boss', 'Code'), section ('today' | 'this_week' | 'later'), dueDisplay (e.g. 'Today', 'Thu 7:00 PM', 'Jan 5' using Current date below), and recurrence ('none' | 'daily' | 'weekdays' | 'weekly' | 'monthly'). IMPORTANT: set recurrence to 'none' unless the note explicitly says it repeats (e.g. 'every day', 'everyday', 'daily', 'every weekday', 'every week', 'every month', 'every 5th'). If the note is purely informational/reference (links, quotes, meeting notes with no user action), omit suggestedTask."
+      : "- Omit suggestedTask.",
   ].join("\n");
 
   const userPromptLines = [
     `Item type: ${input.kind}`,
+    `Current date: ${todayLabel}`,
     input.section ? `Task section: ${input.section}` : null,
     input.dueDisplay ? `Due: ${input.dueDisplay}` : null,
     title ? `Title: ${title}` : null,
@@ -300,7 +321,7 @@ export async function generateGeminiSuggestions(
             parts: [{ text: userPromptLines }],
           },
         ],
-        generationConfig: buildGenerationConfig(model, 0.2, 300, {
+        generationConfig: buildGenerationConfig(model, 0.2, 450, {
           type: "OBJECT",
           properties: {
             tags: {
@@ -311,6 +332,26 @@ export async function generateGeminiSuggestions(
               ? {
                   suggestedTitle: {
                     type: "STRING",
+                  },
+                }
+              : {}),
+            ...(shouldSuggestTask
+              ? {
+                  suggestedTask: {
+                    type: "OBJECT",
+                    properties: {
+                      title: { type: "STRING" },
+                      section: {
+                        type: "STRING",
+                        enum: ["today", "this_week", "later"],
+                      },
+                      dueDisplay: { type: "STRING" },
+                      recurrence: {
+                        type: "STRING",
+                        enum: ["none", "daily", "weekdays", "weekly", "monthly"],
+                      },
+                    },
+                    required: ["title", "section", "dueDisplay"],
                   },
                 }
               : {}),
@@ -340,8 +381,16 @@ export async function generateGeminiSuggestions(
     }
 
     const parsed =
-      parseGeminiJson<{ tags?: unknown; suggestedTitle?: unknown }>(rawText) ||
-      {};
+      parseGeminiJson<{
+        tags?: unknown;
+        suggestedTitle?: unknown;
+        suggestedTask?: {
+          title?: unknown;
+          section?: unknown;
+          dueDisplay?: unknown;
+          recurrence?: unknown;
+        };
+      }>(rawText) || {};
 
     const rawTags = Array.isArray(parsed.tags) ? parsed.tags : [];
     const uniqueTags: string[] = [];
@@ -361,10 +410,65 @@ export async function generateGeminiSuggestions(
         ? parsed.suggestedTitle.trim().slice(0, 80) || undefined
         : undefined;
 
+    let suggestedTask: SuggestedTaskPayload | undefined;
+    if (
+      shouldSuggestTask &&
+      parsed.suggestedTask &&
+      typeof parsed.suggestedTask.title === "string"
+    ) {
+      const rawTaskTitle = parsed.suggestedTask.title.trim().slice(0, 100);
+      const taskTitle =
+        rawTaskTitle
+          .replace(/\s+(?:at|by|after|before|around|on)\s+\d{1,2}(?::\d{2})?\s*(?:[ap]m)?$/i, "")
+          .trim() || rawTaskTitle;
+      if (taskTitle) {
+        const rawSection = parsed.suggestedTask.section;
+        const section: "today" | "this_week" | "later" =
+          rawSection === "this_week" || rawSection === "later"
+            ? rawSection
+            : "today";
+        const dueDisplay =
+          typeof parsed.suggestedTask.dueDisplay === "string" &&
+          parsed.suggestedTask.dueDisplay.trim()
+            ? parsed.suggestedTask.dueDisplay.trim().slice(0, 32)
+            : "Today";
+        const rawRecurrence = parsed.suggestedTask.recurrence;
+        const noteText = `${title} ${content}`;
+        const hasExplicitRecurrence =
+          /\b(every\s*day|every|daily|weekdays?|weekly|monthly|each\s+(?:day|week|month|mon|tue|wed|thu|fri|sat|sun))\b/i.test(
+            noteText
+          );
+        let recurrence: "daily" | "weekdays" | "weekly" | "monthly" | null =
+          hasExplicitRecurrence &&
+          (rawRecurrence === "daily" ||
+            rawRecurrence === "weekdays" ||
+            rawRecurrence === "weekly" ||
+            rawRecurrence === "monthly")
+            ? rawRecurrence
+            : null;
+        if (!recurrence && /\b(everyday|every\s+day|daily)\b/i.test(noteText)) {
+          recurrence = "daily";
+        } else if (!recurrence && /\b(every\s+weekday|weekdays)\b/i.test(noteText)) {
+          recurrence = "weekdays";
+        } else if (!recurrence && /\b(every\s+week|weekly)\b/i.test(noteText)) {
+          recurrence = "weekly";
+        } else if (!recurrence && /\b(every\s+month|monthly)\b/i.test(noteText)) {
+          recurrence = "monthly";
+        }
+        suggestedTask = {
+          title: taskTitle,
+          section,
+          dueDisplay,
+          recurrence,
+        };
+      }
+    }
+
     return {
       ok: true,
       tags: uniqueTags,
       suggestedTitle,
+      suggestedTask,
       source,
       model,
     };
@@ -580,10 +684,27 @@ export interface NoteAskItem {
   date?: string;
 }
 
+export interface TaskAskSubtask {
+  title: string;
+  completed: boolean;
+}
+
+export interface TaskAskItem {
+  id: string;
+  title: string;
+  completed: boolean;
+  section?: string;
+  dueDisplay?: string;
+  tags?: string[];
+  subtasks?: TaskAskSubtask[];
+  completedAt?: string;
+}
+
 export interface NoteAskInput {
   userId?: string | null;
   query: string;
   notes: NoteAskItem[];
+  tasks?: TaskAskItem[];
   guestApiKey?: string | null;
   guestModel?: string | null;
   signal?: AbortSignal;
@@ -635,26 +756,113 @@ export async function askNotesWithGemini(
     date: (n.date || "").trim().slice(0, 40),
   }));
 
+  const trimmedTasks = (input.tasks ?? []).slice(0, 120).map((t) => ({
+    id: String(t.id),
+    title: (t.title || "").trim().slice(0, 160),
+    completed: Boolean(t.completed),
+    section: (t.section || "").trim().slice(0, 24),
+    dueDisplay: (t.dueDisplay || "").trim().slice(0, 40),
+    tags: Array.isArray(t.tags) ? t.tags.slice(0, 6) : [],
+    subtasks: Array.isArray(t.subtasks)
+      ? t.subtasks.slice(0, 20).map((s) => ({
+          title: (s.title || "").trim().slice(0, 80),
+          completed: Boolean(s.completed),
+        }))
+      : [],
+    completedAt: (t.completedAt || "").trim().slice(0, 40),
+  }));
+
+  const hasTasks = trimmedTasks.length > 0;
+
+  // Pre-compute exact counts so Gemini never miscounts tasks, subtasks, or note checklists
+  const completedTasksCount = trimmedTasks.filter((t) => t.completed).length;
+  const pendingTasksCount = trimmedTasks.length - completedTasksCount;
+  let totalSubtasksCount = 0;
+  let completedSubtasksCount = 0;
+  for (const t of trimmedTasks) {
+    totalSubtasksCount += t.subtasks.length;
+    completedSubtasksCount += t.subtasks.filter((s) => s.completed).length;
+  }
+
+  let totalNoteChecklistCount = 0;
+  let completedNoteChecklistCount = 0;
+  for (const n of trimmedNotes) {
+    const lines = n.content.split(/\r?\n/);
+    for (const line of lines) {
+      const m = line.match(/^\s*[-*]\s+\[([ xX])\]\s?/);
+      if (m) {
+        totalNoteChecklistCount += 1;
+        if (m[1].toLowerCase() === "x") {
+          completedNoteChecklistCount += 1;
+        }
+      }
+    }
+  }
+
   const systemInstruction = [
-    "You are Mori's personal note search assistant.",
-    "Answer the user's question concisely using ONLY the provided notes.",
+    hasTasks
+      ? "You are Mori's personal assistant for searching and answering questions about the user's notes and tasks."
+      : "You are Mori's personal note search assistant.",
+    hasTasks
+      ? "Answer the user's question concisely using ONLY the provided Summary, Notes, and Tasks."
+      : "Answer the user's question concisely using ONLY the provided notes.",
     "Rules:",
-    "- answer: 1 to 2 clear, direct sentences answering the question. Wrap key dates, numbers, names, or facts in **double asterisks** for emphasis (e.g. 'The launch moved to **Nov 4**, after the payment provider review.').",
-    "- If the notes do not contain enough information to answer, say so honestly in 1 short sentence and set sourceNoteId and sourceNoteTitle to null.",
-    "- sourceNoteId: the exact string id of the single most relevant note that answers the question, or null if none.",
+    "- answer: 1 to 3 clear, direct sentences answering the question. Wrap key dates, numbers, names, task titles, or facts in **double asterisks** for emphasis (e.g. 'You completed **3 tasks** overall.').",
+    hasTasks
+      ? "- When the user asks about tasks, completed items, subtasks, or checklists, use the exact counts from the Summary and the Tasks/Notes lists. Distinguish clearly between completed tasks, subtasks, and note checklist items when relevant."
+      : "",
+    hasTasks
+      ? "- If neither the notes nor the tasks contain enough information to answer, say so honestly in 1 short sentence and set sourceNoteId and sourceNoteTitle to null."
+      : "- If the notes do not contain enough information to answer, say so honestly in 1 short sentence and set sourceNoteId and sourceNoteTitle to null.",
+    "- sourceNoteId: the exact string id of the single most relevant note that answers the question, or null if the answer comes from tasks or no note is relevant.",
     "- sourceNoteTitle: a short display title (2 to 5 words) for that note (preferring its title, or a concise label from its content), or null if sourceNoteId is null.",
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
-  const notesBlock = trimmedNotes
-    .map(
-      (n, idx) =>
-        `[Note ${idx + 1}] id="${n.id}"${n.title ? ` title="${n.title}"` : ""}${
-          n.tag ? ` tags="${n.tag}"` : ""
-        }${n.date ? ` date="${n.date}"` : ""}\n${n.content || "(empty)"}`
-    )
-    .join("\n\n");
+  const summaryBlock = hasTasks
+    ? [
+        "Summary:",
+        `- Tasks: ${trimmedTasks.length} total (${completedTasksCount} completed, ${pendingTasksCount} pending)`,
+        `- Task subtasks: ${completedSubtasksCount} completed out of ${totalSubtasksCount} total`,
+        `- Notes: ${trimmedNotes.length} total (note checklist items: ${completedNoteChecklistCount} completed out of ${totalNoteChecklistCount} total)`,
+        "",
+      ].join("\n")
+    : "";
 
-  const userPrompt = `Question: ${input.query.trim().slice(0, 300)}\n\nNotes:\n${notesBlock}`;
+  const notesBlock =
+    trimmedNotes.length > 0
+      ? trimmedNotes
+          .map(
+            (n, idx) =>
+              `[Note ${idx + 1}] id="${n.id}"${n.title ? ` title="${n.title}"` : ""}${
+                n.tag ? ` tags="${n.tag}"` : ""
+              }${n.date ? ` date="${n.date}"` : ""}\n${n.content || "(empty)"}`
+          )
+          .join("\n\n")
+      : "(no notes)";
+
+  const tasksBlock = hasTasks
+    ? "\n\nTasks:\n" +
+      trimmedTasks
+        .map((t, idx) => {
+          const doneSubs = t.subtasks.filter((s) => s.completed).length;
+          const subStr =
+            t.subtasks.length > 0
+              ? ` subtasks="${doneSubs}/${t.subtasks.length} (${t.subtasks
+                  .map((s) => `${s.completed ? "[x]" : "[ ]"} ${s.title}`)
+                  .join(", ")})"`
+              : "";
+          return `[Task ${idx + 1}] status="${t.completed ? "completed" : "pending"}"${
+            t.section ? ` section="${t.section}"` : ""
+          }${t.dueDisplay ? ` due="${t.dueDisplay}"` : ""}${
+            t.completedAt ? ` completedAt="${t.completedAt}"` : ""
+          }${t.tags.length > 0 ? ` tags="${t.tags.join(" ")}"` : ""}${subStr} — ${t.title}`;
+        })
+        .join("\n")
+    : "";
+
+  const userPrompt = `Question: ${input.query.trim().slice(0, 300)}\n\n${summaryBlock}Notes:\n${notesBlock}${tasksBlock}`;
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
     apiKey
@@ -741,6 +949,325 @@ export async function askNotesWithGemini(
       answer: parsed.answer.trim().slice(0, 600),
       sourceNoteId,
       sourceNoteTitle,
+      source,
+      model,
+    };
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw err;
+    }
+    return {
+      ok: false,
+      code: "UPSTREAM_ERROR",
+      error:
+        err instanceof Error ? err.message : "Failed to reach Gemini API.",
+    };
+  }
+}
+
+export interface VoiceSuggestedTask {
+  title: string;
+  section: "today" | "this_week" | "later";
+  dueDisplay: string;
+  recurrence: "daily" | "weekdays" | "weekly" | "monthly" | null;
+  tags: string[];
+  subtasks: string[];
+}
+
+export interface VoiceSuggestedNote {
+  title: string | null;
+  content: string;
+  tags: string[];
+  color: string;
+}
+
+export interface VoiceParseInput {
+  userId?: string | null;
+  transcript: string;
+  userTags?: string[];
+  todayLabel?: string;
+  guestApiKey?: string | null;
+  guestModel?: string | null;
+  signal?: AbortSignal;
+}
+
+export type VoiceParseResult =
+  | {
+      ok: true;
+      summary: string;
+      recommendedAction: "task" | "note" | "both";
+      tasks: VoiceSuggestedTask[];
+      note: VoiceSuggestedNote | null;
+      source: "personal" | "guest" | "server";
+      model: GeminiModelId;
+    }
+  | {
+      ok: false;
+      code:
+        | "DISABLED"
+        | "NEEDS_API_KEY"
+        | "INVALID_API_KEY"
+        | "RATE_LIMITED"
+        | "UPSTREAM_ERROR";
+      error: string;
+    };
+
+const VOICE_NOTE_COLORS = new Set([
+  "#fbe89d",
+  "#cbe5fa",
+  "#c4f99b",
+  "#dec8fa",
+  "#ffd6ba",
+  "#b8f2e6",
+  "#f8c8dc",
+]);
+
+export async function parseVoiceTranscriptWithGemini(
+  input: VoiceParseInput
+): Promise<VoiceParseResult> {
+  const resolved = await resolveUserGeminiConfig({
+    userId: input.userId,
+    guestApiKey: input.guestApiKey,
+    guestModel: input.guestModel,
+  });
+
+  if (!resolved.ok) {
+    return resolved;
+  }
+
+  const { apiKey, source, model } = resolved;
+  const transcript = input.transcript.trim().slice(0, 4000);
+  const existingTags = (input.userTags || [])
+    .map((t) => sanitizeTag(t))
+    .filter((t): t is string => Boolean(t))
+    .slice(0, 30);
+
+  const todayLabel = (input.todayLabel || new Date().toDateString()).slice(0, 60);
+
+  const systemInstruction = [
+    "You are Mori's voice-to-organization assistant.",
+    "The user spoke freely into a microphone. Analyze their spoken text and suggest whether to create tasks, a note, or both.",
+    "Guidelines:",
+    "- Actionable items, reminders, errands, deadlines, or 'remind me to...' / 'I need to...' become tasks in `tasks`.",
+    "- Ideas, meeting recaps, journal thoughts, recipes, lists of facts, or reference info become a note in `note`.",
+    "- If the user mentions BOTH actionable items and general thoughts/info, return BOTH `tasks` and `note` with `recommendedAction: \"both\"`.",
+    "- Even if the user only asks for a note, you can omit `tasks` (empty array); if they only mention tasks, set `note` to null.",
+    "- For each task: infer `section` ('today', 'this_week', or 'later'), `dueDisplay` ('Today', 'Tomorrow', 'No date', or short date like 'Fri, Dec 18', optionally with time like 'Today · 5:00 PM'), `recurrence` ('daily', 'weekdays', 'weekly', 'monthly', or null), up to 2 short `#tags`, and optional `subtasks` if they listed steps.",
+    "- For `note`: provide a concise `title` (or null if very brief), clean well-structured `content`, up to 3 `#tags`, and a pastel `color` from ['#fbe89d', '#cbe5fa', '#c4f99b', '#dec8fa', '#ffd6ba', '#b8f2e6', '#f8c8dc'].",
+    "- Prefer reusing relevant tags from `Existing user tags` when applicable.",
+    "- Write `summary` as a friendly 1-sentence confirmation of what you understood.",
+  ].join("\n");
+
+  const userPrompt = [
+    `Today's date: ${todayLabel}`,
+    existingTags.length > 0
+      ? `Existing user tags: ${existingTags.join(", ")}`
+      : "Existing user tags: none",
+    `Spoken transcript:\n"""\n${transcript}\n"""`,
+  ].join("\n\n");
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: input.signal,
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemInstruction }],
+        },
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: userPrompt }],
+          },
+        ],
+        generationConfig: buildGenerationConfig(model, 0.2, 768, {
+          type: "OBJECT",
+          properties: {
+            summary: { type: "STRING" },
+            recommendedAction: {
+              type: "STRING",
+              enum: ["task", "note", "both"],
+            },
+            tasks: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  title: { type: "STRING" },
+                  section: {
+                    type: "STRING",
+                    enum: ["today", "this_week", "later"],
+                  },
+                  dueDisplay: { type: "STRING" },
+                  recurrence: {
+                    type: "STRING",
+                    enum: ["daily", "weekdays", "weekly", "monthly"],
+                    nullable: true,
+                  },
+                  tags: {
+                    type: "ARRAY",
+                    items: { type: "STRING" },
+                  },
+                  subtasks: {
+                    type: "ARRAY",
+                    items: { type: "STRING" },
+                  },
+                },
+                required: ["title", "section", "dueDisplay"],
+              },
+            },
+            note: {
+              type: "OBJECT",
+              nullable: true,
+              properties: {
+                title: { type: "STRING", nullable: true },
+                content: { type: "STRING" },
+                tags: {
+                  type: "ARRAY",
+                  items: { type: "STRING" },
+                },
+                color: { type: "STRING" },
+              },
+              required: ["content"],
+            },
+          },
+          required: ["summary", "recommendedAction", "tasks"],
+        }),
+      }),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      const message =
+        errBody?.error?.message || `Gemini API returned ${response.status}`;
+      return { ok: false, ...mapGeminiHttpError(response.status, message) };
+    }
+
+    const data = await response.json();
+    const rawText = extractGeminiResponseText(data);
+
+    if (!rawText) {
+      return {
+        ok: false,
+        code: "UPSTREAM_ERROR",
+        error: "Gemini returned an empty response.",
+      };
+    }
+
+    const parsed = parseGeminiJson<{
+      summary?: unknown;
+      recommendedAction?: unknown;
+      tasks?: unknown;
+      note?: unknown;
+    }>(rawText);
+
+    if (!parsed) {
+      return {
+        ok: false,
+        code: "UPSTREAM_ERROR",
+        error: "Could not parse Gemini voice response.",
+      };
+    }
+
+    const tasks: VoiceSuggestedTask[] = Array.isArray(parsed.tasks)
+      ? parsed.tasks
+          .slice(0, 8)
+          .map((item): VoiceSuggestedTask | null => {
+            if (!item || typeof item !== "object") return null;
+            const t = item as Record<string, unknown>;
+            const title = typeof t.title === "string" ? t.title.trim() : "";
+            if (!title) return null;
+            const section =
+              t.section === "today" ||
+              t.section === "this_week" ||
+              t.section === "later"
+                ? t.section
+                : "today";
+            const dueDisplay =
+              typeof t.dueDisplay === "string" && t.dueDisplay.trim()
+                ? t.dueDisplay.trim().slice(0, 40)
+                : section === "today"
+                ? "Today"
+                : "No date";
+            const recurrence =
+              t.recurrence === "daily" ||
+              t.recurrence === "weekdays" ||
+              t.recurrence === "weekly" ||
+              t.recurrence === "monthly"
+                ? t.recurrence
+                : null;
+            const tags = Array.isArray(t.tags)
+              ? t.tags
+                  .map((tag) => (typeof tag === "string" ? sanitizeTag(tag) : null))
+                  .filter((tag): tag is string => Boolean(tag))
+                  .slice(0, 3)
+              : [];
+            const subtasks = Array.isArray(t.subtasks)
+              ? t.subtasks
+                  .map((s) => (typeof s === "string" ? s.trim() : ""))
+                  .filter(Boolean)
+                  .slice(0, 6)
+              : [];
+            return {
+              title: title.slice(0, 180),
+              section,
+              dueDisplay,
+              recurrence,
+              tags,
+              subtasks,
+            };
+          })
+          .filter((t): t is VoiceSuggestedTask => Boolean(t))
+      : [];
+
+    let note: VoiceSuggestedNote | null = null;
+    if (parsed.note && typeof parsed.note === "object") {
+      const n = parsed.note as Record<string, unknown>;
+      const content = typeof n.content === "string" ? n.content.trim() : "";
+      if (content) {
+        const title =
+          typeof n.title === "string" && n.title.trim()
+            ? n.title.trim().slice(0, 100)
+            : null;
+        const tags = Array.isArray(n.tags)
+          ? n.tags
+              .map((tag) => (typeof tag === "string" ? sanitizeTag(tag) : null))
+              .filter((tag): tag is string => Boolean(tag))
+              .slice(0, 4)
+          : [];
+        const rawColor = typeof n.color === "string" ? n.color.trim().toLowerCase() : "";
+        const color = VOICE_NOTE_COLORS.has(rawColor) ? rawColor : "#fbe89d";
+        note = { title, content: content.slice(0, 4000), tags, color };
+      }
+    }
+
+    const recommendedAction: "task" | "note" | "both" =
+      parsed.recommendedAction === "task" ||
+      parsed.recommendedAction === "note" ||
+      parsed.recommendedAction === "both"
+        ? parsed.recommendedAction
+        : tasks.length > 0 && note
+        ? "both"
+        : tasks.length > 0
+        ? "task"
+        : "note";
+
+    const summary =
+      typeof parsed.summary === "string" && parsed.summary.trim()
+        ? parsed.summary.trim().slice(0, 220)
+        : "Here is what I understood from your voice note.";
+
+    return {
+      ok: true,
+      summary,
+      recommendedAction,
+      tasks,
+      note,
       source,
       model,
     };

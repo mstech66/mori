@@ -256,7 +256,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
       PaperProps={{
         elevation: 0,
         className:
-          "!rounded-[28px] !p-0 !max-w-[460px] !overflow-hidden flex flex-col !max-h-[calc(100dvh-2rem)] border border-stone-200/80 dark:border-stone-800 !bg-white/78 dark:!bg-stone-900/75 !bg-none backdrop-blur-2xl backdrop-saturate-150 shadow-2xl",
+          "!rounded-[28px] !p-0 !max-w-[460px] !overflow-hidden flex flex-col !max-h-[calc(100dvh-2rem)] border border-stone-200/80 dark:border-stone-800 !bg-white/80 dark:!bg-stone-900/80 !bg-none backdrop-blur-2xl backdrop-saturate-150 shadow-2xl",
       }}
     >
       <div className="relative overflow-y-auto mori-scrollbar p-5 sm:p-6">

@@ -82,20 +82,40 @@ async function runWithConcurrency<T>(
   await Promise.all(workers);
 }
 
+function areNoteImagesEqual(a?: string[], b?: string[]): boolean {
+  const listA = a ?? [];
+  const listB = b ?? [];
+  if (listA.length !== listB.length) return false;
+  for (let i = 0; i < listA.length; i++) {
+    if (listA[i] !== listB[i]) return false;
+  }
+  return true;
+}
+
+function areNotesDataEqual(x: NoteItem, y: NoteItem): boolean {
+  return (
+    String(x.id) === String(y.id) &&
+    (x.title ?? null) === (y.title ?? null) &&
+    (x.content ?? null) === (y.content ?? null) &&
+    (x.color ?? "#ffffff") === (y.color ?? "#ffffff") &&
+    (x.type === "photo" ? "photo" : "text") ===
+      (y.type === "photo" ? "photo" : "text") &&
+    (x.tag ?? "") === (y.tag ?? "") &&
+    Boolean(x.pinned) === Boolean(y.pinned) &&
+    (x.pinOrder ?? null) === (y.pinOrder ?? null) &&
+    areNoteImagesEqual(x.images, y.images)
+  );
+}
+
 function areNotesEquivalent(a: NoteItem[], b: NoteItem[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     const x = a[i];
     const y = b[i];
     if (
-      String(x.id) !== String(y.id) ||
+      !areNotesDataEqual(x, y) ||
       x.updatedAt !== y.updatedAt ||
-      x.title !== y.title ||
-      x.content !== y.content ||
-      x.color !== y.color ||
-      x.tag !== y.tag ||
-      Boolean(x.pinned) !== Boolean(y.pinned) ||
-      (x.pinOrder ?? null) !== (y.pinOrder ?? null)
+      x.createdAt !== y.createdAt
     ) {
       return false;
     }
@@ -103,20 +123,26 @@ function areNotesEquivalent(a: NoteItem[], b: NoteItem[]): boolean {
   return true;
 }
 
+function areTasksDataEqual(x: TaskItem, y: TaskItem): boolean {
+  return (
+    x.id === y.id &&
+    x.title === y.title &&
+    Boolean(x.completed) === Boolean(y.completed) &&
+    (x.section ?? "today") === (y.section ?? "today") &&
+    (x.dueDisplay ?? "") === (y.dueDisplay ?? "") &&
+    (x.sourceNote ?? null) === (y.sourceNote ?? null) &&
+    (x.completedAt ?? null) === (y.completedAt ?? null) &&
+    JSON.stringify(x.tags ?? []) === JSON.stringify(y.tags ?? []) &&
+    JSON.stringify(x.subtasks ?? []) === JSON.stringify(y.subtasks ?? [])
+  );
+}
+
 function areTasksEquivalent(a: TaskItem[], b: TaskItem[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     const x = a[i];
     const y = b[i];
-    if (
-      x.id !== y.id ||
-      x.updatedAt !== y.updatedAt ||
-      x.title !== y.title ||
-      x.completed !== y.completed ||
-      x.section !== y.section ||
-      x.dueDisplay !== y.dueDisplay ||
-      (x.subtasks?.length ?? 0) !== (y.subtasks?.length ?? 0)
-    ) {
+    if (!areTasksDataEqual(x, y) || x.updatedAt !== y.updatedAt) {
       return false;
     }
   }
@@ -271,7 +297,8 @@ function getDirtyIds<T>(
   current: T[],
   synced: T[] | null,
   inFlight: Set<string>,
-  getId: (item: T) => string
+  getId: (item: T) => string,
+  isEqual?: (a: T, b: T) => boolean
 ): Set<string> {
   const dirty = new Set<string>(inFlight);
   if (!synced) return dirty;
@@ -280,7 +307,10 @@ function getDirtyIds<T>(
   const currentMap = new Map(current.map((item) => [getId(item), item]));
 
   for (const [id, curr] of currentMap) {
-    if (syncedMap.get(id) !== curr) {
+    const syncedItem = syncedMap.get(id);
+    if (!syncedItem) {
+      dirty.add(id);
+    } else if (syncedItem !== curr && (!isEqual || !isEqual(syncedItem, curr))) {
       dirty.add(id);
     }
   }
@@ -393,13 +423,15 @@ async function pullAndReconcileOnce(userId: string): Promise<void> {
     currentNotes,
     lastSyncedNotes,
     inFlightNoteIds,
-    (n) => String(n.id)
+    (n) => String(n.id),
+    areNotesDataEqual
   );
   const dirtyTaskIds = getDirtyIds(
     currentTasks,
     lastSyncedTasks,
     inFlightTaskIds,
-    (t) => t.id
+    (t) => t.id,
+    areTasksDataEqual
   );
 
   const mergedNotesMap = new Map<string, NoteItem>();
@@ -427,16 +459,26 @@ async function pullAndReconcileOnce(userId: string): Promise<void> {
       continue;
     }
     if (!local || (remoteItem.updatedAt ?? 0) >= (local.updatedAt ?? 0)) {
-      mergedNotesMap.set(idStr, remoteItem);
+      const preserved =
+        local &&
+        areNotesDataEqual(local, remoteItem) &&
+        local.updatedAt === remoteItem.updatedAt &&
+        local.createdAt === remoteItem.createdAt
+          ? local
+          : remoteItem;
+      mergedNotesMap.set(idStr, preserved);
+      baselineNotesMap.set(idStr, preserved);
     } else {
       // Kept local note is strictly newer than remote; keep baseline at remote so it pushes
       hasUnsyncedNotes = true;
     }
   }
-  for (const n of mergedNotesMap.values()) {
-    if (!remoteNoteIds.has(String(n.id))) {
-      hasUnsyncedNotes = true;
-      break;
+  if (startCursor === 0) {
+    for (const n of mergedNotesMap.values()) {
+      if (!remoteNoteIds.has(String(n.id))) {
+        hasUnsyncedNotes = true;
+        break;
+      }
     }
   }
 
@@ -465,15 +507,24 @@ async function pullAndReconcileOnce(userId: string): Promise<void> {
       continue;
     }
     if (!local || (remoteItem.updatedAt ?? 0) >= (local.updatedAt ?? 0)) {
-      mergedTasksMap.set(rt.id, remoteItem);
+      const preserved =
+        local &&
+        areTasksDataEqual(local, remoteItem) &&
+        local.updatedAt === remoteItem.updatedAt
+          ? local
+          : remoteItem;
+      mergedTasksMap.set(rt.id, preserved);
+      baselineTasksMap.set(rt.id, preserved);
     } else {
       hasUnsyncedTasks = true;
     }
   }
-  for (const t of mergedTasksMap.values()) {
-    if (!remoteTaskIds.has(t.id)) {
-      hasUnsyncedTasks = true;
-      break;
+  if (taskStartCursor === 0) {
+    for (const t of mergedTasksMap.values()) {
+      if (!remoteTaskIds.has(t.id)) {
+        hasUnsyncedTasks = true;
+        break;
+      }
     }
   }
   const nextTasks = Array.from(mergedTasksMap.values());
@@ -546,7 +597,9 @@ async function pushNoteChanges(
   const deletedNotes = prevNotes.filter((prev) => !currMap.has(String(prev.id)));
   const createdOrUpdated = currentNotes.filter((curr) => {
     const prev = prevMap.get(String(curr.id));
-    return !prev || prev !== curr;
+    if (!prev) return true;
+    if (prev === curr) return false;
+    return !areNotesDataEqual(prev, curr);
   });
 
   await Promise.all([
@@ -646,7 +699,9 @@ async function pushTaskChanges(
   const deletedTasks = prevTasks.filter((prev) => !currMap.has(prev.id));
   const createdOrUpdated = currentTasks.filter((curr) => {
     const prev = prevMap.get(curr.id);
-    return !prev || prev !== curr;
+    if (!prev) return true;
+    if (prev === curr) return false;
+    return !areTasksDataEqual(prev, curr);
   });
 
   await Promise.all([

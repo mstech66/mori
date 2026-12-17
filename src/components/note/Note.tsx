@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ImageOutlined,
   CollectionsOutlined,
@@ -17,6 +17,9 @@ import {
   formatUserTime,
 } from "@/lib/dateTime";
 import NoteContentRenderer from "./NoteContentRenderer";
+import LinkPreviewList from "./LinkPreviewList";
+import { extractUrlsFromNoteContent } from "@/lib/noteContent";
+import { useDismissedLinkPreviews } from "@/lib/linkPreview";
 import {
   attachHapticRef,
   mergeRefs,
@@ -206,6 +209,16 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
     const defaultColor = isPhoto ? "#d4a373" : "#fbe89d";
     const noteColor = color || defaultColor;
     const isDark = isDarkColor(noteColor);
+
+    const extractedUrls = useMemo(
+      () => extractUrlsFromNoteContent(content),
+      [content]
+    );
+    const { dismissedUrls } = useDismissedLinkPreviews(id);
+    const visibleLinkUrls = useMemo(
+      () => extractedUrls.filter((u) => !dismissedUrls.includes(u)),
+      [extractedUrls, dismissedUrls]
+    );
 
     const noteClickHandler = () => {
       triggerHaptic("light");
@@ -459,6 +472,15 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                 </div>
               )}
 
+              {/* Link preview strip inside photo card */}
+              {visibleLinkUrls.length > 0 && (
+                <LinkPreviewList
+                  urls={visibleLinkUrls}
+                  isDark={isDark}
+                  variant="card"
+                />
+              )}
+
               {/* Inclusive tonal chips & date inside photo card */}
               {renderCardFooter(true)}
             </div>
@@ -568,6 +590,14 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                           />
                         ))}
                     </div>
+                  )}
+                  {/* Link preview strip inside text card */}
+                  {visibleLinkUrls.length > 0 && (
+                    <LinkPreviewList
+                      urls={visibleLinkUrls}
+                      isDark={isDark}
+                      variant="card"
+                    />
                   )}
                   {/* Inclusive tonal chips & date inside text card */}
                   {renderCardFooter(false)}

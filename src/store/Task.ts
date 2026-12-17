@@ -1,5 +1,7 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
+import { getNextRecurrenceSchedule, TaskRecurrence } from "@/lib/dateTime";
 
+export type { TaskRecurrence };
 export type TaskSection = "overdue" | "today" | "this_week" | "later";
 
 export interface SubtaskItem {
@@ -17,6 +19,7 @@ export interface TaskItem {
   subtasks?: SubtaskItem[];
   sourceNote?: string;
   dueDisplay: string;
+  recurrence?: TaskRecurrence | null;
   completedAt?: string | null;
   createdAt?: number;
   updatedAt?: number;
@@ -86,9 +89,45 @@ const taskSlice = createSlice({
       const task = state.tasks.find((t) => t.id === action.payload);
       if (task) {
         const now = Date.now();
-        task.completed = !task.completed;
-        task.completedAt = task.completed ? new Date(now).toISOString() : null;
+        const willComplete = !task.completed;
+        task.completed = willComplete;
+        task.completedAt = willComplete ? new Date(now).toISOString() : null;
         task.updatedAt = now;
+
+        if (willComplete && task.recurrence) {
+          const nextSchedule = getNextRecurrenceSchedule(
+            task.recurrence,
+            task.dueDisplay,
+            new Date(now)
+          );
+          const alreadyScheduled = state.tasks.some(
+            (other) =>
+              !other.completed &&
+              other.id !== task.id &&
+              other.title.trim().toLowerCase() === task.title.trim().toLowerCase() &&
+              other.recurrence === task.recurrence &&
+              other.dueDisplay === nextSchedule.dueDisplay
+          );
+          if (!alreadyScheduled) {
+            state.tasks.push({
+              id: `task-${now + 1}-${Math.random().toString(36).substring(2, 7)}`,
+              title: task.title,
+              completed: false,
+              section: nextSchedule.section,
+              tags: [...(task.tags ?? [])],
+              subtasks: (task.subtasks ?? []).map((sub, idx) => ({
+                id: `sub-${now}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+                title: sub.title,
+                completed: false,
+              })),
+              sourceNote: task.sourceNote,
+              dueDisplay: nextSchedule.dueDisplay,
+              recurrence: task.recurrence,
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+        }
       }
     },
     addTask(
@@ -100,6 +139,7 @@ const taskSlice = createSlice({
         subtasks?: SubtaskItem[];
         sourceNote?: string;
         dueDisplay?: string;
+        recurrence?: TaskRecurrence | null;
       }>
     ) {
       const {
@@ -109,6 +149,7 @@ const taskSlice = createSlice({
         subtasks = [],
         sourceNote,
         dueDisplay = "Today",
+        recurrence = null,
       } = action.payload;
 
       const now = Date.now();
@@ -121,6 +162,7 @@ const taskSlice = createSlice({
         subtasks,
         sourceNote,
         dueDisplay,
+        recurrence: recurrence || null,
         createdAt: now,
         updatedAt: now,
       };
@@ -132,6 +174,22 @@ const taskSlice = createSlice({
         typeof action.payload === "string" ? action.payload : action.payload.id;
       state.tasks = state.tasks.filter((t) => t.id !== targetId);
     },
+    restoreTask(
+      state,
+      action: PayloadAction<{ task: TaskItem; index?: number }>
+    ) {
+      const { task, index } = action.payload;
+      if (state.tasks.some((t) => t.id === task.id)) return;
+      const restored: TaskItem = {
+        ...task,
+        updatedAt: Date.now(),
+      };
+      if (typeof index === "number" && index >= 0 && index <= state.tasks.length) {
+        state.tasks.splice(index, 0, restored);
+      } else {
+        state.tasks.push(restored);
+      }
+    },
     updateTask(
       state,
       action: PayloadAction<{
@@ -141,6 +199,7 @@ const taskSlice = createSlice({
         tags?: string[];
         subtasks?: SubtaskItem[];
         dueDisplay?: string;
+        recurrence?: TaskRecurrence | null;
       }>
     ) {
       const task = state.tasks.find((t) => t.id === action.payload.id);
@@ -150,6 +209,9 @@ const taskSlice = createSlice({
         if (action.payload.tags !== undefined) task.tags = action.payload.tags;
         if (action.payload.subtasks !== undefined) task.subtasks = action.payload.subtasks;
         if (action.payload.dueDisplay !== undefined) task.dueDisplay = action.payload.dueDisplay;
+        if (action.payload.recurrence !== undefined) {
+          task.recurrence = action.payload.recurrence || null;
+        }
         task.updatedAt = Date.now();
       }
     },
@@ -200,6 +262,18 @@ const taskSlice = createSlice({
     setSelectedDate(state, action: PayloadAction<number>) {
       state.selectedDate = action.payload;
     },
+    rescheduleTasksToToday(state, action: PayloadAction<string[]>) {
+      const idSet = new Set(action.payload);
+      if (idSet.size === 0) return;
+      const now = Date.now();
+      for (const task of state.tasks) {
+        if (idSet.has(task.id) && !task.completed) {
+          task.section = "today";
+          task.dueDisplay = "Today";
+          task.updatedAt = now;
+        }
+      }
+    },
     acceptSuggestion(state, action: PayloadAction<string>) {
       const index = state.suggestedTodos.findIndex((s) => s.id === action.payload);
       if (index !== -1) {
@@ -222,7 +296,18 @@ const taskSlice = createSlice({
     },
     hydrateTasks(state, action: PayloadAction<Partial<TaskState>>) {
       if (action.payload.tasks) {
-        state.tasks = action.payload.tasks.filter((t) => !isSampleTaskId(t.id));
+        const existingRecurrence = new Map(
+          state.tasks
+            .filter((t) => t.recurrence)
+            .map((t) => [t.id, t.recurrence])
+        );
+        state.tasks = action.payload.tasks
+          .filter((t) => !isSampleTaskId(t.id))
+          .map((t) =>
+            t.recurrence === undefined && existingRecurrence.has(t.id)
+              ? { ...t, recurrence: existingRecurrence.get(t.id) }
+              : t
+          );
       }
       // Always default selectedDate to today on hydration rather than restoring a stale day
       state.selectedDate = new Date().getDate();

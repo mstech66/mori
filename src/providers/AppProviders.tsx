@@ -8,6 +8,8 @@ import { themeActions } from "@/store/Theme";
 import { useSession } from "@/lib/auth-client";
 import { startCloudSync, stopCloudSync } from "@/lib/syncEngine";
 import { ensurePushNotificationsEnabled, registerServiceWorker } from "@/lib/pushClient";
+import UndoToastHost from "@/components/toast/UndoToastHost";
+import TodayCelebrationHost from "@/components/celebration/TodayCelebrationHost";
 
 function ThemeController({ children }: { children: ReactNode }) {
   const dispatch = useAppDispatch();
@@ -153,6 +155,8 @@ export default function AppProviders({ children }: AppProvidersProps) {
       <ThemeController>
         <SyncController />
         {hydrated ? children : null}
+        <UndoToastHost />
+        <TodayCelebrationHost />
       </ThemeController>
     </Provider>
   );

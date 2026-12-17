@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { askNotesWithGemini, NoteAskItem } from "@/lib/geminiServer";
+import { askNotesWithGemini, NoteAskItem, TaskAskItem } from "@/lib/geminiServer";
 
 /**
  * POST /api/ai/ask
@@ -20,6 +20,7 @@ export async function POST(request: NextRequest) {
   let body: {
     query?: unknown;
     notes?: unknown;
+    tasks?: unknown;
     guestApiKey?: unknown;
     guestModel?: unknown;
   };
@@ -52,9 +53,38 @@ export async function POST(request: NextRequest) {
       date: typeof n.date === "string" ? n.date : undefined,
     }));
 
-  if (notes.length === 0) {
+  const rawTasks = Array.isArray(body.tasks) ? body.tasks : [];
+  const tasks: TaskAskItem[] = rawTasks
+    .filter(
+      (t): t is Record<string, unknown> =>
+        Boolean(t && typeof t === "object" && typeof (t as Record<string, unknown>).title === "string")
+    )
+    .map((t) => ({
+      id: String(t.id ?? ""),
+      title: String(t.title),
+      completed: Boolean(t.completed),
+      section: typeof t.section === "string" ? t.section : undefined,
+      dueDisplay: typeof t.dueDisplay === "string" ? t.dueDisplay : undefined,
+      tags: Array.isArray(t.tags)
+        ? t.tags.filter((tag): tag is string => typeof tag === "string")
+        : undefined,
+      subtasks: Array.isArray(t.subtasks)
+        ? t.subtasks
+            .filter(
+              (s): s is Record<string, unknown> =>
+                Boolean(s && typeof s === "object" && typeof (s as Record<string, unknown>).title === "string")
+            )
+            .map((s) => ({
+              title: String(s.title),
+              completed: Boolean(s.completed),
+            }))
+        : undefined,
+      completedAt: typeof t.completedAt === "string" ? t.completedAt : undefined,
+    }));
+
+  if (notes.length === 0 && tasks.length === 0) {
     return NextResponse.json({
-      answer: "You don't have any notes yet to search through.",
+      answer: "You don't have any notes or tasks yet to search through.",
       sourceNoteId: null,
       sourceNoteTitle: null,
     });
@@ -70,6 +100,7 @@ export async function POST(request: NextRequest) {
       userId,
       query,
       notes,
+      tasks,
       guestApiKey,
       guestModel,
       signal: request.signal,

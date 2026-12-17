@@ -9,17 +9,17 @@ import React, {
 } from "react";
 import {
   Add,
+  AutoFixHighRounded,
   Check,
   CheckBoxOutlined,
   Close,
   Code,
   ContentCopyOutlined,
-  DataObject,
   DeleteOutline,
-  FormatListNumbered,
   MoreHoriz,
   MoreVert,
   TableChartOutlined,
+  TagRounded,
 } from "@mui/icons-material";
 import {
   copyTableToClipboard,
@@ -1543,9 +1543,9 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                     <button
                       type="button"
                       onClick={() => handlePrettifyCode(index)}
-                      aria-label="Prettify code"
-                      title="Prettify code"
-                      className={`flex items-center justify-center gap-1 w-7 h-7 sm:w-auto sm:h-7 sm:px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
+                      aria-label={prettifiedBlockId === block.id ? "Formatted" : "Prettify code"}
+                      title={prettifiedBlockId === block.id ? "Formatted" : "Prettify code"}
+                      className={`w-7 h-7 flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         prettifiedBlockId === block.id
                           ? isDark
                             ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
@@ -1556,15 +1556,9 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       }`}
                     >
                       {prettifiedBlockId === block.id ? (
-                        <>
-                          <Check className="!text-[13px]" />
-                          <span className="hidden sm:inline">Formatted</span>
-                        </>
+                        <Check className="!text-[14px]" />
                       ) : (
-                        <>
-                          <DataObject className="!text-[13px]" />
-                          <span className="hidden sm:inline">Prettify</span>
-                        </>
+                        <AutoFixHighRounded className="!text-[14px]" />
                       )}
                     </button>
 
@@ -1592,13 +1586,15 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                           : "bg-stone-900/[0.06] hover:bg-stone-900/[0.11] text-stone-600 hover:text-stone-900 dark:bg-white/[0.09] dark:hover:bg-white/[0.16] dark:text-stone-400 dark:hover:text-white"
                       }`}
                     >
-                      <FormatListNumbered className="!text-[14px]" />
+                      <TagRounded className="!text-[15px]" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleCopyCode(block.id, block.code)}
-                      className={`flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-7 sm:px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
+                      aria-label={isCopied ? "Copied" : "Copy code snippet"}
+                      title={isCopied ? "Copied" : "Copy code snippet"}
+                      className={`w-7 h-7 flex items-center justify-center rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400/60 dark:focus-visible:ring-white/30 ${
                         isCopied
                           ? isDark
                             ? "bg-emerald-500/20 text-emerald-200 dark:text-emerald-300"
@@ -1609,15 +1605,9 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                       }`}
                     >
                       {isCopied ? (
-                        <>
-                          <Check className="!text-[13px]" />
-                          <span className="hidden sm:inline">Copied</span>
-                        </>
+                        <Check className="!text-[14px]" />
                       ) : (
-                        <>
-                          <ContentCopyOutlined className="!text-[13px]" />
-                          <span className="hidden sm:inline">Copy</span>
-                        </>
+                        <ContentCopyOutlined className="!text-[14px]" />
                       )}
                     </button>
 

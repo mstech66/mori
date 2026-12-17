@@ -1,6 +1,8 @@
+export const MORI_FOCUS_HOME_CAPTURE_EVENT = "mori:focus-home-capture";
 export const MORI_FOCUS_NOTES_SEARCH_EVENT = "mori:focus-notes-search";
 export const MORI_NEW_TASK_EVENT = "mori:new-task";
 export const MORI_RELOAD_EVENT = "mori:reload";
+export const MORI_VOICE_CAPTURE_EVENT = "mori:voice-capture";
 
 /**
  * Returns true when the event target is an editable field where single-key

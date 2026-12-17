@@ -54,7 +54,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ open, onClose }) => {
       PaperProps={{
         elevation: 0,
         className:
-          "!rounded-3xl !p-6 !bg-white/78 dark:!bg-stone-900/75 !bg-none backdrop-blur-2xl backdrop-saturate-150 border border-stone-200/80 dark:border-stone-800 shadow-2xl",
+          "!rounded-3xl !p-6 !bg-white/80 dark:!bg-stone-900/80 !bg-none backdrop-blur-2xl backdrop-saturate-150 border border-stone-200/80 dark:border-stone-800 shadow-2xl",
       }}
     >
       <div className="flex items-start justify-between gap-4 mb-5">

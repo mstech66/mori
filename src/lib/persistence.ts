@@ -14,6 +14,7 @@ import type { NoteItem, NotesState } from "@/store/Note";
 import type { ThemeMode, ThemeState } from "@/store/Theme";
 import { getSystemTheme } from "@/store/Theme";
 import type { TaskState } from "@/store/Task";
+import type { ModalSize } from "@/store/Modal";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -24,6 +25,7 @@ export interface PersistedState {
   theme?: ThemeState;
   tasks?: TaskState;
   alwaysOpenNotesFullscreen?: boolean;
+  noteModalSize?: ModalSize | null;
 }
 
 // Track active authenticated user so cloud notes persist to `user_notes`
@@ -47,6 +49,7 @@ let lastSavedSelectedTag: string | undefined;
 let lastSavedTheme: ThemeState | undefined;
 let lastSavedTasks: TaskState | undefined;
 let lastSavedAlwaysOpenFullscreen: boolean | undefined;
+let lastSavedNoteModalSize: ModalSize | null | undefined;
 
 // ---------------------------------------------------------------------------
 // Load — called once at store creation to rehydrate Redux
@@ -66,12 +69,14 @@ export async function loadPersistedState(): Promise<PersistedState | undefined> 
       storedSelectedTag,
       storedTasks,
       storedAlwaysOpenFullscreen,
+      storedNoteModalSize,
     ] = await Promise.all([
       guestNotes.getAll(),
       appState.get<ThemeState>("theme"),
       appState.get<string>("selectedTag"),
       appState.get<TaskState>("tasks"),
       appState.get<boolean>("alwaysOpenNotesFullscreen"),
+      appState.get<ModalSize | null>("noteModalSize"),
     ]);
 
     // Normalize legacy notes (imageUrl → images array) and sort newest-first
@@ -118,12 +123,14 @@ export async function loadPersistedState(): Promise<PersistedState | undefined> 
     lastSavedTheme = hydratedTheme;
     lastSavedTasks = storedTasks;
     lastSavedAlwaysOpenFullscreen = storedAlwaysOpenFullscreen;
+    lastSavedNoteModalSize = storedNoteModalSize;
 
     return {
       notes: hydratedNotes,
       theme: hydratedTheme,
       tasks: storedTasks,
       alwaysOpenNotesFullscreen: storedAlwaysOpenFullscreen,
+      noteModalSize: storedNoteModalSize,
     };
   } catch (error) {
     console.warn("[Mori] Failed to load persisted state from IndexedDB:", error);
@@ -242,6 +249,15 @@ export async function savePersistedState(state: PersistedState): Promise<void> {
       );
     }
 
+    // Persist note modal size if changed
+    if (
+      state.noteModalSize !== undefined &&
+      state.noteModalSize !== lastSavedNoteModalSize
+    ) {
+      lastSavedNoteModalSize = state.noteModalSize;
+      promises.push(appState.set("noteModalSize", state.noteModalSize));
+    }
+
     if (promises.length > 0) {
       await Promise.all(promises);
     }
@@ -251,6 +267,7 @@ export async function savePersistedState(state: PersistedState): Promise<void> {
     lastSavedTheme = undefined;
     lastSavedTasks = undefined;
     lastSavedAlwaysOpenFullscreen = undefined;
+    lastSavedNoteModalSize = undefined;
     console.warn("[Mori] Failed to save state to IndexedDB:", error);
   }
 }

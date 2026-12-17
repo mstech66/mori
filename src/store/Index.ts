@@ -38,6 +38,7 @@ if (typeof window !== "undefined") {
       theme: store.getState().theme,
       tasks: store.getState().tasks,
       alwaysOpenNotesFullscreen: store.getState().modal.alwaysOpenFullscreen,
+      noteModalSize: store.getState().modal.modalSize,
     });
   };
 
@@ -91,6 +92,13 @@ if (typeof window !== "undefined") {
             persisted.alwaysOpenNotesFullscreen
           )
         );
+      }
+      if (
+        persisted.noteModalSize &&
+        typeof persisted.noteModalSize.width === "number" &&
+        typeof persisted.noteModalSize.height === "number"
+      ) {
+        store.dispatch(modalActions.setModalSize(persisted.noteModalSize));
       }
     }
   });

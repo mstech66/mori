@@ -75,3 +75,53 @@ export function playPencilScribbleSound(): void {
     // Ignore audio errors (e.g., restricted environments)
   }
 }
+
+/**
+ * Synthesizes a warm, gentle ascending major-9th chime when all Today tasks are completed.
+ */
+export function playAllDoneCelebrationSound(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    // C5, E5, G5, B5, D6 — warm uplifting major 9th arpeggio
+    const notes = [523.25, 659.25, 783.99, 987.77, 1174.66];
+    const baseTime = ctx.currentTime + 0.08;
+
+    notes.forEach((freq, idx) => {
+      const start = baseTime + idx * 0.065;
+      const duration = idx === notes.length - 1 ? 0.95 : 0.65;
+
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, start);
+
+      const harmonic = ctx.createOscillator();
+      harmonic.type = "triangle";
+      harmonic.frequency.setValueAtTime(freq * 2, start);
+
+      const harmGain = ctx.createGain();
+      harmGain.gain.setValueAtTime(0.0001, start);
+      harmGain.gain.linearRampToValueAtTime(0.012, start + 0.015);
+      harmGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+
+      const masterGain = ctx.createGain();
+      const peak = idx === notes.length - 1 ? 0.065 : 0.05;
+      masterGain.gain.setValueAtTime(0.0001, start);
+      masterGain.gain.linearRampToValueAtTime(peak, start + 0.02);
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      osc.connect(masterGain);
+      harmonic.connect(harmGain);
+      harmGain.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      osc.start(start);
+      osc.stop(start + duration);
+      harmonic.start(start);
+      harmonic.stop(start + 0.25);
+    });
+  } catch {
+    // Ignore audio errors
+  }
+}

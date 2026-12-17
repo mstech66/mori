@@ -1,0 +1,214 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { get as idbGet, set as idbSet } from "idb-keyval";
+import { getLinkDomain } from "./links";
+
+export interface LinkPreviewData {
+  url: string;
+  domain: string;
+  title: string;
+  description?: string;
+  image?: string;
+  favicon?: string;
+  siteName?: string;
+  fallback?: boolean;
+}
+
+export interface LinkPreviewState {
+  status: "loading" | "ready";
+  data?: LinkPreviewData;
+}
+
+interface StoredPreviewEntry {
+  data: LinkPreviewData;
+  expiresAt: number;
+}
+
+const CLIENT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const FALLBACK_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const IDB_PREFIX = "mori_link_preview:";
+const DISMISSED_STORAGE_KEY = "mori_dismissed_link_previews_v1";
+const DISMISSED_EVENT = "mori:link-preview-dismissed";
+
+const memoryCache = new Map<string, LinkPreviewData>();
+const inflightRequests = new Map<string, Promise<LinkPreviewData>>();
+
+function buildClientFallback(url: string): LinkPreviewData {
+  const domain = getLinkDomain(url);
+  let favicon: string | undefined;
+  try {
+    favicon = `${new URL(url).origin}/favicon.ico`;
+  } catch {
+    favicon = undefined;
+  }
+  return {
+    url,
+    domain,
+    title: domain,
+    favicon,
+    siteName: domain,
+    fallback: true,
+  };
+}
+
+export async function fetchLinkPreview(url: string): Promise<LinkPreviewData> {
+  const mem = memoryCache.get(url);
+  if (mem) return mem;
+
+  const existing = inflightRequests.get(url);
+  if (existing) return existing;
+
+  const promise = (async (): Promise<LinkPreviewData> => {
+    try {
+      const stored = await idbGet<StoredPreviewEntry>(`${IDB_PREFIX}${url}`);
+      if (stored && stored.expiresAt > Date.now() && stored.data) {
+        memoryCache.set(url, stored.data);
+        return stored.data;
+      }
+    } catch {
+      // IndexedDB may be unavailable in private browsing or SSR
+    }
+
+    try {
+      const res = await fetch(
+        `/api/link-preview?url=${encodeURIComponent(url)}`,
+        { method: "GET" }
+      );
+      if (!res.ok) {
+        const fb = buildClientFallback(url);
+        memoryCache.set(url, fb);
+        return fb;
+      }
+      const data = (await res.json()) as LinkPreviewData;
+      const normalized: LinkPreviewData = {
+        ...data,
+        url: data.url || url,
+        domain: data.domain || getLinkDomain(url),
+        title: data.title || getLinkDomain(url),
+      };
+      memoryCache.set(url, normalized);
+      const ttl = normalized.fallback ? FALLBACK_TTL_MS : CLIENT_TTL_MS;
+      idbSet(`${IDB_PREFIX}${url}`, {
+        data: normalized,
+        expiresAt: Date.now() + ttl,
+      } satisfies StoredPreviewEntry).catch(() => {});
+      return normalized;
+    } catch {
+      const fb = buildClientFallback(url);
+      memoryCache.set(url, fb);
+      return fb;
+    } finally {
+      inflightRequests.delete(url);
+    }
+  })();
+
+  inflightRequests.set(url, promise);
+  return promise;
+}
+
+/**
+ * Fetches and caches link preview metadata for a list of URLs.
+ */
+export function useLinkPreviews(
+  urls: string[]
+): Record<string, LinkPreviewState> {
+  const urlsKey = urls.join("\n");
+  const stableUrls = useMemo(
+    () => (urlsKey ? urlsKey.split("\n") : []),
+    [urlsKey]
+  );
+
+  const [fetched, setFetched] = useState<Record<string, LinkPreviewData>>({});
+
+  useEffect(() => {
+    if (stableUrls.length === 0) return;
+
+    let cancelled = false;
+    const toFetch = stableUrls.filter((u) => !memoryCache.has(u));
+    if (toFetch.length === 0) return;
+
+    for (const u of toFetch) {
+      fetchLinkPreview(u).then((data) => {
+        if (cancelled) return;
+        setFetched((prev) => ({
+          ...prev,
+          [u]: data,
+        }));
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [stableUrls]);
+
+  return useMemo(() => {
+    const result: Record<string, LinkPreviewState> = {};
+    for (const u of stableUrls) {
+      const data = memoryCache.get(u) ?? fetched[u];
+      result[u] = data ? { status: "ready", data } : { status: "loading" };
+    }
+    return result;
+  }, [stableUrls, fetched]);
+}
+
+function readDismissedMap(): Record<string, string[]> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDismissedMap(map: Record<string, string[]>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify(map));
+    window.dispatchEvent(new CustomEvent(DISMISSED_EVENT));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Tracks dismissed link preview URLs per note (matching Google Keep's remove-preview behavior).
+ */
+export function useDismissedLinkPreviews(noteId?: string | number | null) {
+  const key = noteId !== undefined && noteId !== null ? String(noteId) : "";
+  const [dismissedUrls, setDismissedUrls] = useState<string[]>(() =>
+    key ? readDismissedMap()[key] ?? [] : []
+  );
+
+  useEffect(() => {
+    const sync = () => {
+      setDismissedUrls(key ? readDismissedMap()[key] ?? [] : []);
+    };
+    sync();
+    window.addEventListener(DISMISSED_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(DISMISSED_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [key]);
+
+  const dismissUrl = useCallback(
+    (url: string) => {
+      if (!key) return;
+      const map = readDismissedMap();
+      const current = map[key] ?? [];
+      if (!current.includes(url)) {
+        map[key] = [...current, url];
+        writeDismissedMap(map);
+      }
+    },
+    [key]
+  );
+
+  return { dismissedUrls, dismissUrl };
+}

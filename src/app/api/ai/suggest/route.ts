@@ -103,6 +103,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       tags: result.tags,
       suggestedTitle: result.suggestedTitle,
+      suggestedTask: result.suggestedTask,
       source: result.source,
       model: result.model,
     });

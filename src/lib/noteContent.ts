@@ -1,4 +1,4 @@
-import { parseTextWithLinks } from "./links";
+import { isValidHttpUrl, parseTextWithLinks } from "./links";
 
 export type TableData = {
   headers: string[];
@@ -247,6 +247,49 @@ export function hasCodeContent(text: string): boolean {
   return parseNoteContent(text).some(
     (seg) => seg.type === "code-block" || seg.type === "inline-code"
   );
+}
+
+const MAX_EXTRACTED_LINKS = 6;
+
+/**
+ * Extracts unique http(s) URLs from note content (plain text and checklists),
+ * ignoring fenced code blocks and inline code spans.
+ */
+export function extractUrlsFromNoteContent(
+  text: string | null | undefined,
+  maxLinks = MAX_EXTRACTED_LINKS
+): string[] {
+  if (!text) return [];
+  const urls: string[] = [];
+  const seen = new Set<string>();
+
+  const pushHref = (href: string) => {
+    if (urls.length >= maxLinks) return;
+    // Strip trailing rich-text formatting markers like `**` or `]]` if adjacent
+    const cleaned = href.replace(/\*+$/, "");
+    if (!isValidHttpUrl(cleaned)) return;
+    if (seen.has(cleaned)) return;
+    seen.add(cleaned);
+    urls.push(cleaned);
+  };
+
+  for (const seg of parseNoteContent(text)) {
+    if (urls.length >= maxLinks) break;
+    if (seg.type === "link") {
+      pushHref(seg.href);
+    } else if (seg.type === "checklist") {
+      for (const item of seg.items) {
+        if (urls.length >= maxLinks) break;
+        for (const inline of parseTextWithLinks(item.text)) {
+          if (inline.type === "link") {
+            pushHref(inline.href);
+          }
+        }
+      }
+    }
+  }
+
+  return urls;
 }
 
 export type NoteChecklistItem = {

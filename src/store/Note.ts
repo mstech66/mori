@@ -146,6 +146,22 @@ const noteSlice = createSlice({
       const id = action.payload.id;
       state.notes = state.notes.filter((note) => note.id !== id);
     },
+    restoreNote(
+      state,
+      action: PayloadAction<{ note: NoteItem; index?: number }>
+    ) {
+      const { note, index } = action.payload;
+      if (state.notes.some((n) => n.id === note.id)) return;
+      const restored: NoteItem = {
+        ...note,
+        updatedAt: Date.now(),
+      };
+      if (typeof index === "number" && index >= 0 && index <= state.notes.length) {
+        state.notes.splice(index, 0, restored);
+      } else {
+        state.notes.unshift(restored);
+      }
+    },
     togglePinNote(state, action: PayloadAction<{ id: string | number }>) {
       const note = state.notes.find((n) => n.id === action.payload.id);
       if (note) {

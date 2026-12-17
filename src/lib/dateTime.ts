@@ -495,4 +495,83 @@ export const getEffectiveDueDisplay = (
   return task.dueDisplay;
 };
 
+export type TaskRecurrence = "daily" | "weekdays" | "weekly" | "monthly";
+
+export const RECURRENCE_LABELS: Record<TaskRecurrence, string> = {
+  daily: "Daily",
+  weekdays: "Weekdays",
+  weekly: "Weekly",
+  monthly: "Monthly",
+};
+
+const WEEKDAY_SHORT_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+/**
+ * Computes the next section and dueDisplay when a recurring task is completed.
+ * Preserves any explicit time (e.g. "9:00 AM" or "17:30") from `currentDueDisplay`.
+ */
+export const getNextRecurrenceSchedule = (
+  recurrence: TaskRecurrence,
+  currentDueDisplay: string,
+  referenceDate: Date = new Date()
+): { section: "this_week" | "later"; dueDisplay: string } => {
+  const timeMatch = currentDueDisplay.match(
+    /\b(\d{1,2}(?::\d{2})?\s*(?:[APap][Mm])|\d{1,2}:\d{2})\b/
+  );
+  const timePart = timeMatch ? timeMatch[1].trim() : "";
+
+  const nextDate = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+
+  if (recurrence === "daily") {
+    nextDate.setDate(nextDate.getDate() + 1);
+  } else if (recurrence === "weekdays") {
+    const day = nextDate.getDay(); // 0=Sun, 5=Fri, 6=Sat
+    if (day === 5) {
+      nextDate.setDate(nextDate.getDate() + 3);
+    } else if (day === 6) {
+      nextDate.setDate(nextDate.getDate() + 2);
+    } else {
+      nextDate.setDate(nextDate.getDate() + 1);
+    }
+  } else if (recurrence === "weekly") {
+    nextDate.setDate(nextDate.getDate() + 7);
+  } else if (recurrence === "monthly") {
+    const targetDay = nextDate.getDate();
+    nextDate.setMonth(nextDate.getMonth() + 1);
+    // Clamp month-end overflow (e.g. Jan 31 -> Feb 28)
+    if (nextDate.getDate() !== targetDay) {
+      nextDate.setDate(0);
+    }
+  }
+
+  // Determine if nextDate falls within the remaining days of the current Mon–Sun week
+  const todayMonIndex = (referenceDate.getDay() + 6) % 7;
+  const msPerDay = 24 * 60 * 60 * 1000;
+  const startOfToday = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  ).getTime();
+  const diffDays = Math.round((nextDate.getTime() - startOfToday) / msPerDay);
+
+  if (diffDays >= 1 && todayMonIndex + diffDays <= 6) {
+    const dayLabel = WEEKDAY_SHORT_NAMES[nextDate.getDay()];
+    return {
+      section: "this_week",
+      dueDisplay: timePart ? `${dayLabel} ${timePart}` : dayLabel,
+    };
+  }
+
+  const dateLabel = formatUserDate(nextDate);
+  return {
+    section: "later",
+    dueDisplay: timePart ? `${dateLabel} ${timePart}` : dateLabel,
+  };
+};
+
+
 

@@ -1,7 +1,16 @@
 "use client";
 
 import React, { useSyncExternalStore, useState, useEffect, useRef } from "react";
-import { PersonOutline } from "@mui/icons-material";
+import {
+  DarkModeOutlined,
+  KeyboardVoiceRounded,
+  LightModeOutlined,
+  PersonOutline,
+} from "@mui/icons-material";
+import { MORI_VOICE_CAPTURE_EVENT } from "@/lib/shortcuts";
+import { useAppDispatch, useAppSelector } from "@/store/Index";
+import { themeActions } from "@/store/Theme";
+import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 import { useSession } from "@/lib/auth-client";
 import { MORI_SYNC_STATUS_EVENT, SyncStatus } from "@/lib/syncEngine";
 import AuthModal from "@/components/auth/AuthModal";
@@ -25,6 +34,8 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
 
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const dispatch = useAppDispatch();
+  const isDarkMode = useAppSelector((state) => state.theme.isDarkMode);
   const { data: session, isPending: sessionPending } = useSession();
 
   const [syncPill, setSyncPill] = useState<{
@@ -198,6 +209,51 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
               <span>{syncPill.label}</span>
             )}
           </span>
+        )}
+
+        {mounted && (
+          <button
+            ref={attachHapticRef}
+            type="button"
+            onClick={() => {
+              triggerHaptic("light");
+              window.dispatchEvent(new CustomEvent(MORI_VOICE_CAPTURE_EVENT));
+            }}
+            aria-label="Voice capture (V)"
+            title="Voice capture — speak to create a note or tasks (V)"
+            className="w-9 h-9 rounded-full mori-glass-pill hover:bg-white/75 dark:hover:bg-stone-800/75 hover:ring-2 hover:ring-white/80 dark:hover:ring-white/25 flex items-center justify-center text-stone-700 dark:text-stone-200 active:scale-[0.95] transition-all cursor-pointer select-none"
+          >
+            <KeyboardVoiceRounded className="!text-[18px]" />
+          </button>
+        )}
+
+        {mounted && (
+          <button
+            ref={attachHapticRef}
+            type="button"
+            onClick={() => {
+              triggerHaptic("light");
+              dispatch(themeActions.setThemeMode(isDarkMode ? "light" : "dark"));
+            }}
+            aria-label={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
+            title={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
+            className="relative w-9 h-9 rounded-full mori-glass-pill hover:bg-white/75 dark:hover:bg-stone-800/75 hover:ring-2 hover:ring-white/80 dark:hover:ring-white/25 flex items-center justify-center text-stone-700 dark:text-stone-200 active:scale-[0.95] transition-all cursor-pointer select-none"
+          >
+            <LightModeOutlined
+              className={`!text-[18px] absolute transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                isDarkMode
+                  ? "opacity-100 rotate-0 scale-100"
+                  : "opacity-0 -rotate-90 scale-75 pointer-events-none"
+              }`}
+            />
+            <DarkModeOutlined
+              className={`!text-[18px] absolute transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                !isDarkMode
+                  ? "opacity-100 rotate-0 scale-100"
+                  : "opacity-0 rotate-90 scale-75 pointer-events-none"
+              }`}
+            />
+          </button>
         )}
 
         {mounted &&

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -29,6 +29,7 @@ import {
 } from "@mui/icons-material";
 import { modalActions } from "@/store/Modal";
 import { noteActions, MAX_IMAGES_PER_NOTE, getNoteImages } from "@/store/Note";
+import { taskActions, SubtaskItem } from "@/store/Task";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import DialogTransition from "./DialogTransition";
 import FullscreenImageViewer from "./FullscreenImageViewer";
@@ -42,16 +43,23 @@ import {
   formatUserDateTime,
   formatDateString,
   formatTimeString,
+  getNextRecurrenceSchedule,
+  parseTimeToMinutes,
+  RECURRENCE_LABELS,
 } from "@/lib/dateTime";
 import { generateUuid } from "@/lib/id";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
+import { showUndoToast } from "@/lib/undoToast";
 import { compressImageToWebP } from "@/lib/imageCompression";
 import { deleteFromImageKit, uploadToImageKit } from "@/lib/imageUpload";
 import {
+  extractUrlsFromNoteContent,
   NoteBlock,
   parseContentToBlocks,
   serializeBlocksToContent,
 } from "@/lib/noteContent";
+import { useDismissedLinkPreviews } from "@/lib/linkPreview";
+import LinkPreviewList from "@/components/note/LinkPreviewList";
 import NoteBlockEditor, {
   NoteBlockEditorHandle,
 } from "@/components/note/NoteBlockEditor";
@@ -107,6 +115,35 @@ const isDarkColor = (hexColor?: string): boolean => {
 
 
 
+const DEFAULT_MODAL_WIDTH = 680;
+const DEFAULT_MODAL_HEIGHT = 650;
+const MAXIMIZE_SNAP_THRESHOLD = 8;
+
+type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+const RESIZE_CURSORS: Record<ResizeEdge, string> = {
+  n: "ns-resize",
+  s: "ns-resize",
+  e: "ew-resize",
+  w: "ew-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+  nw: "nwse-resize",
+  se: "nwse-resize",
+};
+
+function getExpandedModalBounds() {
+  if (typeof window === "undefined") {
+    return { maxWidth: 1200, maxHeight: 800 };
+  }
+  const marginX = Math.min(80, Math.max(16, window.innerWidth * 0.04));
+  const marginY = Math.min(64, Math.max(16, window.innerHeight * 0.04));
+  return {
+    maxWidth: Math.floor(window.innerWidth - marginX),
+    maxHeight: Math.floor(window.innerHeight - marginY),
+  };
+}
+
 const DEFAULT_NOTE_TIMES: Record<string, string> = {
   "n-product-sync": "10:30 AM",
   "n-living-room": "8:15 PM",
@@ -131,18 +168,23 @@ const NoteModal: React.FC = () => {
 
   const open = useAppSelector((state) => state.modal.open);
   const data = useAppSelector((state) => state.modal.data);
+  const notes = useAppSelector((state) => state.notes.notes);
+  const tasks = useAppSelector((state) => state.tasks.tasks);
   const alwaysOpenFullscreen = useAppSelector(
     (state) => state.modal.alwaysOpenFullscreen
   );
+  const modalSize = useAppSelector((state) => state.modal.modalSize);
 
   const [prevOpen, setPrevOpen] = useState(false);
   const [prevData, setPrevData] = useState(data);
+  const [openSessionId, setOpenSessionId] = useState(0);
   const [title, setTitle] = useState<string>("");
   const [content, setContent] = useState<string>("");
   const [color, setColor] = useState<string>(NOTE_COLORS[0]);
   const [type, setType] = useState<"text" | "photo">("text");
   const [images, setImages] = useState<string[]>([]);
   const [tag, setTag] = useState<string>("");
+  const [tagDraft, setTagDraft] = useState<string>("");
   const [pinned, setPinned] = useState<boolean>(false);
   const [noteDate, setNoteDate] = useState<string>("");
   const [noteTime, setNoteTime] = useState<string>("");
@@ -150,8 +192,20 @@ const NoteModal: React.FC = () => {
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [urlInputValue, setUrlInputValue] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [taskCreated, setTaskCreated] = useState(false);
+  const taskCreatedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isColorExpanded, setIsColorExpanded] = useState(false);
   const [isExpanded, setIsExpanded] = useState(alwaysOpenFullscreen);
+  const [isResizing, setIsResizing] = useState(false);
+  const [dragSize, setDragSize] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  const modalContainerRef = useRef<HTMLDivElement | null>(null);
+  const latestDragSizeRef = useRef<{ width: number; height: number } | null>(
+    null
+  );
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
   const [formatState, setFormatState] =
     useState<ActiveFormatState>(DEFAULT_FORMAT_STATE);
   const [openFormatMenu, setOpenFormatMenu] = useState<
@@ -172,18 +226,69 @@ const NoteModal: React.FC = () => {
     parseContentToBlocks("")
   );
 
+  const extractedUrls = useMemo(
+    () => extractUrlsFromNoteContent(content),
+    [content]
+  );
+  const { dismissedUrls, dismissUrl } = useDismissedLinkPreviews(data.id);
+  const visibleLinkUrls = useMemo(
+    () => extractedUrls.filter((u) => !dismissedUrls.includes(u)),
+    [extractedUrls, dismissedUrls]
+  );
+
   const gemini = useGeminiSuggestions({
     enabled: open,
-    itemKey: data?.id ? String(data.id) : "new",
+    itemKey: data?.id ? String(data.id) : `new-${openSessionId}`,
     kind: "note",
     title,
     content,
     currentTagString: tag,
+    debounceMs: 1400,
   });
+
+  const resolvedSuggestedTask = useMemo(() => {
+    const raw = gemini.suggestedTask;
+    if (!raw) return null;
+    if (raw.section === "today") {
+      const taskMins = parseTimeToMinutes(raw.dueDisplay);
+      if (taskMins >= 0) {
+        const now = new Date();
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+        if (taskMins <= nowMins) {
+          const next = getNextRecurrenceSchedule(
+            raw.recurrence ?? "daily",
+            raw.dueDisplay,
+            now
+          );
+          return {
+            ...raw,
+            section: next.section,
+            dueDisplay: next.dueDisplay,
+          };
+        }
+      }
+    }
+    return raw;
+  }, [gemini.suggestedTask]);
+
+  const alreadyHasTaskFromNote = useMemo(() => {
+    const trimmedNoteTitle = title.trim().toLowerCase();
+    const suggestedTaskTitle = resolvedSuggestedTask?.title.trim().toLowerCase() || "";
+    return tasks.some((t) => {
+      if (trimmedNoteTitle && t.sourceNote?.trim().toLowerCase() === trimmedNoteTitle) {
+        return true;
+      }
+      if (suggestedTaskTitle && t.title.trim().toLowerCase() === suggestedTaskTitle) {
+        return true;
+      }
+      return false;
+    });
+  }, [tasks, title, resolvedSuggestedTask]);
 
   if (open && (!prevOpen || data !== prevData)) {
     setPrevOpen(true);
     setPrevData(data);
+    setOpenSessionId((id) => id + 1);
     setTitle(data.title || "");
     const initialContent = data.content || "";
     setContent(initialContent);
@@ -194,11 +299,13 @@ const NoteModal: React.FC = () => {
     setColor(data.color || NOTE_COLORS[0]);
     setImages(loadedImages);
     setTag(formatTagInput(data.tag || ""));
+    setTagDraft("");
     setPinned(Boolean(data.pinned));
     setIsDragging(false);
     setShowUrlInput(false);
     setUrlInputValue("");
     setConfirmDelete(false);
+    setTaskCreated(false);
     setIsColorExpanded(false);
     setIsExpanded(alwaysOpenFullscreen);
     setFullscreenOpen(false);
@@ -215,7 +322,23 @@ const NoteModal: React.FC = () => {
     setNoteTime(formatTimeString(rawTime));
   } else if (!open && prevOpen) {
     setPrevOpen(false);
+    setIsResizing(false);
+    setDragSize(null);
   }
+
+  useEffect(() => {
+    if (!open) {
+      latestDragSizeRef.current = null;
+      if (resizeCleanupRef.current) {
+        resizeCleanupRef.current();
+      }
+    }
+    return () => {
+      if (resizeCleanupRef.current) {
+        resizeCleanupRef.current();
+      }
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -253,6 +376,11 @@ const NoteModal: React.FC = () => {
       const target = e.target as Element | null;
       if (target?.closest('[data-delete-note-btn="true"]')) return;
       setConfirmDelete(false);
+    setTaskCreated(false);
+    if (taskCreatedTimerRef.current) {
+      clearTimeout(taskCreatedTimerRef.current);
+      taskCreatedTimerRef.current = null;
+    }
     };
     document.addEventListener("pointerdown", handlePointerDown, true);
     return () => {
@@ -518,6 +646,7 @@ const NoteModal: React.FC = () => {
 
     if (activeNoteIdRef.current === undefined) {
       const newId = generateUuid();
+      const now = Date.now();
       activeNoteIdRef.current = newId;
       lastSavedSnapshotRef.current = snapshotKey;
       dispatch(
@@ -534,7 +663,8 @@ const NoteModal: React.FC = () => {
           time: finalTime,
           tag: finalTag,
           pinned: cur.pinned,
-          createdAt: Date.now(),
+          createdAt: now,
+          updatedAt: now,
         })
       );
     } else {
@@ -597,6 +727,19 @@ const NoteModal: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  useEffect(() => {
+    if (!open && taskCreatedTimerRef.current) {
+      clearTimeout(taskCreatedTimerRef.current);
+      taskCreatedTimerRef.current = null;
+    }
+    return () => {
+      if (taskCreatedTimerRef.current) {
+        clearTimeout(taskCreatedTimerRef.current);
+        taskCreatedTimerRef.current = null;
+      }
+    };
+  }, [open]);
+
   const saveNoteHandler = () => {
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
@@ -604,6 +747,110 @@ const NoteModal: React.FC = () => {
     }
     persistCurrentNote();
     dispatch(modalActions.hideModal());
+  };
+
+  const extractTaskTitleFromNote = (): string => {
+    const trimmedTitle = title.trim();
+    if (trimmedTitle) return trimmedTitle;
+
+    for (const block of blocks) {
+      if (block.type === "text" && block.text) {
+        const plain = block.text
+          .replace(/<(?:br|\/div|\/p|\/li)\s*\/?>/gi, "\n")
+          .replace(/<[^>]+>/g, "")
+          .replace(/&nbsp;/gi, " ")
+          .replace(/&amp;/gi, "&")
+          .replace(/&lt;/gi, "<")
+          .replace(/&gt;/gi, ">");
+        const firstLine = plain
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .find(Boolean);
+        if (firstLine) {
+          return firstLine.length > 100
+            ? `${firstLine.slice(0, 97).trimEnd()}...`
+            : firstLine;
+        }
+      } else if (block.type === "checklist") {
+        const firstItem = block.items.find((it) => it.text.trim());
+        if (firstItem) return firstItem.text.trim();
+      }
+    }
+    return "";
+  };
+
+  const hasTaskableContent = Boolean(extractTaskTitleFromNote());
+
+  const createTaskFromNoteHandler = () => {
+    if (resolvedSuggestedTask) {
+      const suggested = resolvedSuggestedTask;
+      triggerHaptic("success");
+      dispatch(
+        taskActions.addTask({
+          title: suggested.title,
+          section: suggested.section,
+          tags: parseTagList(tag),
+          dueDisplay: suggested.dueDisplay,
+          recurrence: suggested.recurrence ?? null,
+          sourceNote: title.trim() || undefined,
+        })
+      );
+      gemini.dismissSuggestedTask();
+
+      setTaskCreated(true);
+      if (taskCreatedTimerRef.current) {
+        clearTimeout(taskCreatedTimerRef.current);
+      }
+      taskCreatedTimerRef.current = setTimeout(() => {
+        setTaskCreated(false);
+      }, 2000);
+      return;
+    }
+
+    const rawTitle = extractTaskTitleFromNote();
+    if (!rawTitle) return;
+
+    const cleanedTitle = rawTitle
+      .replace(/^(?:i\s+)?(?:need\s+to|have\s+to|remember\s+to|don't\s+forget\s+to|todo:?\s*)\s+/i, "")
+      .trim();
+    const taskTitle = cleanedTitle || rawTitle;
+
+    const subtasks: SubtaskItem[] = [];
+    for (const block of blocks) {
+      if (block.type === "checklist") {
+        for (const item of block.items) {
+          const itemText = item.text.trim();
+          if (!itemText) continue;
+          subtasks.push({
+            id: `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+            title: itemText,
+            completed: Boolean(item.checked),
+          });
+        }
+      }
+    }
+
+    const parsedTags = parseTagList(tag);
+
+    triggerHaptic("success");
+    dispatch(
+      taskActions.addTask({
+        title: taskTitle,
+        section: "today",
+        tags: parsedTags,
+        subtasks,
+        sourceNote: title.trim() || undefined,
+        dueDisplay: "Today",
+      })
+    );
+
+    setTaskCreated(true);
+    if (taskCreatedTimerRef.current) {
+      clearTimeout(taskCreatedTimerRef.current);
+    }
+    taskCreatedTimerRef.current = setTimeout(() => {
+      setTaskCreated(false);
+    }, 2000);
   };
 
   const deleteNoteHandler = () => {
@@ -619,7 +866,19 @@ const NoteModal: React.FC = () => {
     }
     const targetId = activeNoteIdRef.current ?? data.id;
     if (targetId !== undefined) {
+      const noteIndex = notes.findIndex((n) => n.id === targetId);
+      const snapshot = noteIndex !== -1 ? notes[noteIndex] : null;
       dispatch(noteActions.deleteNote({ id: targetId }));
+      if (snapshot) {
+        const noteLabel = snapshot.title?.trim()
+          ? `Deleted "${snapshot.title.trim()}"`
+          : "Note deleted";
+        showUndoToast({
+          label: noteLabel,
+          onUndo: () =>
+            dispatch(noteActions.restoreNote({ note: snapshot, index: noteIndex })),
+        });
+      }
     }
     dispatch(modalActions.hideModal());
   };
@@ -633,9 +892,147 @@ const NoteModal: React.FC = () => {
     setContent(serializeBlocksToContent(nextBlocks));
   };
 
+  const handleResizePointerDown = (
+    edge: ResizeEdge,
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (isExpanded || e.button !== 0) return;
+
+    const { maxWidth, maxHeight } = getExpandedModalBounds();
+    const canResizeWidth = maxWidth > DEFAULT_MODAL_WIDTH + MAXIMIZE_SNAP_THRESHOLD + 4;
+    const canResizeHeight = maxHeight > DEFAULT_MODAL_HEIGHT + MAXIMIZE_SNAP_THRESHOLD + 4;
+    const hasHorizontal = edge.includes("e") || edge.includes("w");
+    const hasVertical = edge.includes("n") || edge.includes("s");
+
+    if ((hasHorizontal && !canResizeWidth) || (hasVertical && !canResizeHeight)) {
+      return;
+    }
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const paperRect =
+      modalContainerRef.current?.parentElement?.getBoundingClientRect();
+    const startWidth = Math.max(
+      DEFAULT_MODAL_WIDTH,
+      Math.round(
+        paperRect?.width ?? modalSize?.width ?? DEFAULT_MODAL_WIDTH
+      )
+    );
+    const startHeight = Math.max(
+      DEFAULT_MODAL_HEIGHT,
+      Math.round(
+        paperRect?.height ?? modalSize?.height ?? DEFAULT_MODAL_HEIGHT
+      )
+    );
+    const startX = e.clientX;
+    const startY = e.clientY;
+
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = RESIZE_CURSORS[edge];
+
+    setIsResizing(true);
+    latestDragSizeRef.current = { width: startWidth, height: startHeight };
+    setDragSize({ width: startWidth, height: startHeight });
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      resizeCleanupRef.current = null;
+    };
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const dx = moveEvent.clientX - startX;
+      const dy = moveEvent.clientY - startY;
+      const bounds = getExpandedModalBounds();
+
+      // Modal is centered by Dialog flex layout, so 2x delta keeps the dragged edge under the cursor
+      let rawWidth = startWidth;
+      if (edge.includes("e")) rawWidth = startWidth + dx * 2;
+      else if (edge.includes("w")) rawWidth = startWidth - dx * 2;
+
+      let rawHeight = startHeight;
+      if (edge.includes("s")) rawHeight = startHeight + dy * 2;
+      else if (edge.includes("n")) rawHeight = startHeight - dy * 2;
+
+      const hitMaxWidth =
+        hasHorizontal &&
+        bounds.maxWidth > DEFAULT_MODAL_WIDTH + MAXIMIZE_SNAP_THRESHOLD + 4 &&
+        rawWidth >= bounds.maxWidth - MAXIMIZE_SNAP_THRESHOLD;
+      const hitMaxHeight =
+        hasVertical &&
+        bounds.maxHeight > DEFAULT_MODAL_HEIGHT + MAXIMIZE_SNAP_THRESHOLD + 4 &&
+        rawHeight >= bounds.maxHeight - MAXIMIZE_SNAP_THRESHOLD;
+
+      if (hitMaxWidth || hitMaxHeight) {
+        cleanup();
+        latestDragSizeRef.current = null;
+        setDragSize(null);
+        setIsResizing(false);
+        setIsExpanded(true);
+        dispatch(modalActions.setAlwaysOpenFullscreen(true));
+        return;
+      }
+
+      const maxAllowedWidth = Math.max(
+        DEFAULT_MODAL_WIDTH,
+        bounds.maxWidth - MAXIMIZE_SNAP_THRESHOLD - 1
+      );
+      const maxAllowedHeight = Math.max(
+        DEFAULT_MODAL_HEIGHT,
+        bounds.maxHeight - MAXIMIZE_SNAP_THRESHOLD - 1
+      );
+
+      const nextWidth = hasHorizontal
+        ? Math.round(
+            Math.max(DEFAULT_MODAL_WIDTH, Math.min(rawWidth, maxAllowedWidth))
+          )
+        : startWidth;
+      const nextHeight = hasVertical
+        ? Math.round(
+            Math.max(DEFAULT_MODAL_HEIGHT, Math.min(rawHeight, maxAllowedHeight))
+          )
+        : startHeight;
+
+      const nextSize = { width: nextWidth, height: nextHeight };
+      latestDragSizeRef.current = nextSize;
+      setDragSize(nextSize);
+    };
+
+    const onPointerUp = () => {
+      cleanup();
+      setIsResizing(false);
+      const finalSize = latestDragSizeRef.current;
+      latestDragSizeRef.current = null;
+      setDragSize(null);
+      if (finalSize) {
+        dispatch(modalActions.setModalSize(finalSize));
+      }
+    };
+
+    resizeCleanupRef.current = cleanup;
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+  };
+
   if (!mounted) {
     return null;
   }
+
+  const activeWidth = Math.max(
+    DEFAULT_MODAL_WIDTH,
+    dragSize?.width ?? modalSize?.width ?? DEFAULT_MODAL_WIDTH
+  );
+  const activeHeight = Math.max(
+    DEFAULT_MODAL_HEIGHT,
+    dragSize?.height ?? modalSize?.height ?? DEFAULT_MODAL_HEIGHT
+  );
 
   return (
     <>
@@ -650,15 +1047,16 @@ const NoteModal: React.FC = () => {
           backgroundColor: color,
           width: isExpanded
             ? "calc(100vw - clamp(1rem, 4vw, 5rem))"
-            : "min(680px, calc(100vw - 1.25rem))",
+            : `min(${activeWidth}px, calc(100vw - 1.25rem))`,
           maxWidth: "100vw",
           height: isExpanded
             ? "calc(100dvh - clamp(1rem, 4dvh, 4rem))"
-            : "min(650px, calc(100dvh - 1.5rem))",
+            : `min(${activeHeight}px, calc(100dvh - 1.5rem))`,
           maxHeight: "calc(100dvh - 1rem)",
           margin: 0,
-          transition:
-            "background-color 0.25s ease-in-out, width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1)",
+          transition: isResizing
+            ? "background-color 0.25s ease-in-out"
+            : "background-color 0.25s ease-in-out, width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1)",
         },
         className: `overflow-hidden border border-black/10 dark:border-white/10 relative ${
           isExpanded
@@ -668,12 +1066,73 @@ const NoteModal: React.FC = () => {
       }}
     >
       <div
+        ref={modalContainerRef}
         onPaste={handlePaste}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className="relative flex flex-col h-full min-h-0"
       >
+        {/* Resize handles (edges and corners) when not maximized */}
+        {!isExpanded && (
+          <>
+            <div
+              onPointerDown={(e) => handleResizePointerDown("n", e)}
+              aria-hidden="true"
+              className="hidden sm:block absolute top-0 left-3.5 right-3.5 h-1.5 z-30 cursor-ns-resize touch-none"
+            />
+            <div
+              onPointerDown={(e) => handleResizePointerDown("s", e)}
+              aria-hidden="true"
+              className="hidden sm:block absolute bottom-0 left-3.5 right-3.5 h-1.5 z-30 cursor-ns-resize touch-none"
+            />
+            <div
+              onPointerDown={(e) => handleResizePointerDown("w", e)}
+              aria-hidden="true"
+              className="hidden sm:block absolute left-0 top-3.5 bottom-3.5 w-1.5 z-30 cursor-ew-resize touch-none"
+            />
+            <div
+              onPointerDown={(e) => handleResizePointerDown("e", e)}
+              aria-hidden="true"
+              className="hidden sm:block absolute right-0 top-3.5 bottom-3.5 w-1.5 z-30 cursor-ew-resize touch-none"
+            />
+            <div
+              onPointerDown={(e) => handleResizePointerDown("nw", e)}
+              aria-hidden="true"
+              className="hidden sm:block absolute top-0 left-0 w-3.5 h-3.5 z-30 cursor-nwse-resize touch-none"
+            />
+            <div
+              onPointerDown={(e) => handleResizePointerDown("ne", e)}
+              aria-hidden="true"
+              className="hidden sm:block absolute top-0 right-0 w-3.5 h-3.5 z-30 cursor-nesw-resize touch-none"
+            />
+            <div
+              onPointerDown={(e) => handleResizePointerDown("sw", e)}
+              aria-hidden="true"
+              className="hidden sm:block absolute bottom-0 left-0 w-3.5 h-3.5 z-30 cursor-nesw-resize touch-none"
+            />
+            <div
+              onPointerDown={(e) => handleResizePointerDown("se", e)}
+              aria-hidden="true"
+              className="hidden sm:block group absolute bottom-0 right-0 w-4 h-4 z-30 cursor-nwse-resize touch-none"
+            >
+              <svg
+                viewBox="0 0 12 12"
+                fill="none"
+                className={`w-2.5 h-2.5 absolute bottom-1.5 right-1.5 opacity-0 group-hover:opacity-60 transition-opacity ${
+                  isDark ? "text-white" : "text-stone-700"
+                }`}
+              >
+                <path
+                  d="M10 3L3 10M10 7L7 10"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </div>
+          </>
+        )}
         {/* Hidden file input for multiple image browsing */}
         <input
           ref={fileInputRef}
@@ -1153,7 +1612,13 @@ const NoteModal: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setIsExpanded((prev) => !prev)}
+              onClick={() => {
+                const nextExpanded = !isExpanded;
+                setIsExpanded(nextExpanded);
+                if (!nextExpanded && alwaysOpenFullscreen) {
+                  dispatch(modalActions.setAlwaysOpenFullscreen(false));
+                }
+              }}
               aria-label={isExpanded ? "Collapse note view" : "Expand note view"}
               title={isExpanded ? "Compact view" : "Expand view"}
               className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all duration-200 active:scale-90 select-none cursor-pointer ${
@@ -1201,6 +1666,55 @@ const NoteModal: React.FC = () => {
                   </svg>
                 )}
               </span>
+            </button>
+
+            <button
+              ref={attachHapticRef}
+              type="button"
+              onClick={createTaskFromNoteHandler}
+              disabled={!hasTaskableContent}
+              aria-label={taskCreated ? "Task added to Today" : "Create task from note"}
+              title={taskCreated ? "Added to Today" : "Create task from note"}
+              className={`h-8 sm:h-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all select-none cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
+                confirmDelete ? "hidden sm:flex" : "flex"
+              } ${
+                taskCreated
+                  ? "px-2.5 gap-1 bg-emerald-600 border-emerald-600 text-white shadow-sm"
+                  : isDark
+                  ? "w-8 sm:w-[34px] bg-white/15 border-white/20 text-white hover:bg-white/20"
+                  : "w-8 sm:w-[34px] bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+              }`}
+            >
+              {taskCreated ? (
+                <>
+                  <CheckRounded className="!text-[15px]" />
+                  <span className="text-[11px] font-semibold whitespace-nowrap hidden sm:inline">
+                    Added
+                  </span>
+                </>
+              ) : (
+                <svg
+                  viewBox="0 0 16 16"
+                  className="w-4 h-4 block shrink-0"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="6"
+                    stroke="currentColor"
+                    strokeWidth="1.45"
+                  />
+                  <path
+                    d="M5.25 8.2L7.1 10.05L10.85 6.05"
+                    stroke="currentColor"
+                    strokeWidth="1.55"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
             </button>
 
             <button
@@ -1314,28 +1828,26 @@ const NoteModal: React.FC = () => {
             </div>
             </div>
 
-            {isUpdating && (
-              <button
-                ref={attachHapticRef}
-                type="button"
-                data-delete-note-btn="true"
-                onClick={deleteNoteHandler}
-                aria-label={confirmDelete ? "Confirm delete note" : "Delete note"}
-                title={confirmDelete ? "Click again to confirm delete" : "Delete note"}
-                className={`h-8 sm:h-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
-                  confirmDelete
-                    ? "px-2.5 gap-1 bg-red-500 border-red-500 text-white shadow-sm"
-                    : isDark
-                    ? "w-8 sm:w-[34px] bg-white/15 border-white/20 text-white/85 hover:bg-red-500/25 hover:border-red-400/40 hover:text-red-200"
-                    : "w-8 sm:w-[34px] bg-black/[0.06] border-black/10 text-stone-700 hover:bg-red-500/10 hover:border-red-500/25 hover:text-red-600"
-                }`}
-              >
-                <DeleteOutlineRounded className="!text-[17px]" />
-                {confirmDelete && (
-                  <span className="text-[11px] font-semibold whitespace-nowrap">Delete?</span>
-                )}
-              </button>
-            )}
+            <button
+              ref={attachHapticRef}
+              type="button"
+              data-delete-note-btn="true"
+              onClick={deleteNoteHandler}
+              aria-label={confirmDelete ? "Confirm delete note" : "Delete note"}
+              title={confirmDelete ? "Click again to confirm delete" : "Delete note"}
+              className={`h-8 sm:h-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+                confirmDelete
+                  ? "px-2.5 gap-1 bg-red-500 border-red-500 text-white shadow-sm"
+                  : isDark
+                  ? "w-8 sm:w-[34px] bg-white/15 border-white/20 text-white/85 hover:bg-red-500/25 hover:border-red-400/40 hover:text-red-200"
+                  : "w-8 sm:w-[34px] bg-black/[0.06] border-black/10 text-stone-700 hover:bg-red-500/10 hover:border-red-500/25 hover:text-red-600"
+              }`}
+            >
+              <DeleteOutlineRounded className="!text-[17px]" />
+              {confirmDelete && (
+                <span className="text-[11px] font-semibold whitespace-nowrap">Delete?</span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -1739,6 +2251,42 @@ const NoteModal: React.FC = () => {
                   : "!text-stone-900 placeholder:!text-stone-500/60"
               }`}
             />
+            <div
+              aria-hidden={!(!title.trim() && gemini.suggestedTitle && !gemini.suggestedTask)}
+              className={`grid transition-[grid-template-rows,opacity,transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                !title.trim() && gemini.suggestedTitle && !gemini.suggestedTask
+                  ? "grid-rows-[1fr] opacity-100 translate-y-0 mt-1.5"
+                  : "grid-rows-[0fr] opacity-0 -translate-y-1 mt-0 pointer-events-none"
+              }`}
+            >
+              <div className="overflow-hidden">
+                {!title.trim() && gemini.suggestedTitle && !gemini.suggestedTask && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic("light");
+                        setTitle(gemini.suggestedTitle!);
+                        gemini.dismissTitle();
+                      }}
+                      title="Use AI suggested title"
+                      className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11.5px] font-medium border transition-all active:scale-95 cursor-pointer ${
+                        isDark
+                          ? "bg-white/10 hover:bg-white/18 border-white/15 text-white/90"
+                          : "bg-black/[0.05] hover:bg-black/[0.1] border-black/[0.08] text-stone-700"
+                      }`}
+                    >
+                      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className="w-3 h-3 shrink-0 opacity-80">
+                        <path d="M8 0.8C8.35 4.4 11.6 7.65 15.2 8C11.6 8.35 8.35 11.6 8 15.2C7.65 11.6 4.4 8.35 0.8 8C4.4 7.65 7.65 4.4 8 0.8Z" />
+                      </svg>
+                      <span className="truncate max-w-[280px] sm:max-w-[380px]">
+                        {gemini.suggestedTitle}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
             {/* Note Date/Time Subtitle */}
             <div className="mt-1 flex items-center justify-between gap-2 min-h-[24px]">
               {(noteDate || noteTime) ? (
@@ -1791,7 +2339,7 @@ const NoteModal: React.FC = () => {
           </div>
 
           {/* Description & Content Block Editor */}
-          <div className="w-full min-w-0 flex-1 min-h-[140px] pb-6">
+          <div className="w-full min-w-0 flex-1 min-h-[140px] pb-4 flex flex-col">
             <NoteBlockEditor
               ref={blockEditorRef}
               blocks={blocks}
@@ -1804,8 +2352,93 @@ const NoteModal: React.FC = () => {
                   : "Take a note, or type / to insert checklist, code, or table"
               }
             />
+            {visibleLinkUrls.length > 0 && (
+              <div className="w-full mt-auto pt-4">
+                <LinkPreviewList
+                  urls={visibleLinkUrls}
+                  isDark={isDark}
+                  variant="modal"
+                  onDismiss={data.id !== undefined ? dismissUrl : undefined}
+                />
+              </div>
+            )}
           </div>
         </DialogContent>
+
+        {/* AI Smart Task Suggestion Bar (smooth grid reveal) */}
+        <div
+          aria-hidden={!(resolvedSuggestedTask && !alreadyHasTaskFromNote)}
+          className={`w-full grid transition-[grid-template-rows,opacity,transform,margin,padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isExpanded ? "px-4 sm:px-8" : "px-4 sm:px-6"
+          } ${
+            resolvedSuggestedTask && !alreadyHasTaskFromNote
+              ? "grid-rows-[1fr] opacity-100 translate-y-0 mb-2"
+              : "grid-rows-[0fr] opacity-0 -translate-y-1 mb-0 pointer-events-none"
+          }`}
+        >
+          <div className="overflow-hidden">
+            {resolvedSuggestedTask && !alreadyHasTaskFromNote && (
+              <div
+                className={`rounded-full pl-3.5 pr-2 py-1.5 flex items-center justify-between gap-2.5 border ${
+                  isDark
+                    ? "bg-white/[0.08] border-white/12 text-white"
+                    : "bg-black/[0.04] border-black/[0.08] text-stone-800"
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="currentColor"
+                    aria-hidden="true"
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      isDark ? "text-amber-300" : "text-stone-600"
+                    }`}
+                  >
+                    <path d="M8 0.8C8.35 4.4 11.6 7.65 15.2 8C11.6 8.35 8.35 11.6 8 15.2C7.65 11.6 4.4 8.35 0.8 8C4.4 7.65 7.65 4.4 8 0.8Z" />
+                  </svg>
+                  <p className="text-[12px] font-medium truncate">
+                    <span className="font-semibold">
+                      &ldquo;{resolvedSuggestedTask.title}&rdquo;
+                    </span>
+                    <span className={isDark ? "text-white/65" : "text-stone-500"}>
+                      {" · "}
+                      {resolvedSuggestedTask.dueDisplay}
+                      {resolvedSuggestedTask.recurrence
+                        ? ` · ${RECURRENCE_LABELS[resolvedSuggestedTask.recurrence]}`
+                        : ""}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={createTaskFromNoteHandler}
+                    className={`inline-flex items-center justify-center h-7 px-3 rounded-full text-[11.5px] font-semibold leading-none transition-all active:scale-95 cursor-pointer ${
+                      isDark
+                        ? "bg-white text-stone-900 hover:bg-stone-100"
+                        : "bg-stone-900 text-white hover:bg-stone-800"
+                    }`}
+                  >
+                    Create task
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => gemini.dismissSuggestedTask()}
+                    aria-label="Dismiss task suggestion"
+                    className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                      isDark
+                        ? "text-white/55 hover:text-white hover:bg-white/10"
+                        : "text-stone-400 hover:text-stone-700 hover:bg-black/[0.06]"
+                    }`}
+                  >
+                    <CloseRounded className="!text-[14px]" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
 
         {/* Tag Line */}
         <div
@@ -1814,44 +2447,106 @@ const NoteModal: React.FC = () => {
           }`}
         >
             <div
-              className={`min-h-[34px] w-full flex flex-nowrap items-center gap-2 pt-2.5 border-t transition-colors ${
+              className={`min-h-[34px] w-full flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t transition-colors ${
                 isDark
                   ? "border-white/10 text-white"
                   : "border-black/[0.07] text-stone-800"
               }`}
             >
-              <div className="flex items-center gap-2 flex-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[140px]">
                 <span
-                  className={`text-xs font-semibold shrink-0 select-none leading-[20px] ${
+                  className={`text-xs font-semibold shrink-0 select-none leading-[24px] mr-0.5 ${
                     isDark ? "text-white/60" : "text-stone-500"
                   }`}
                 >
                   Tag:
                 </span>
+                {parseTagList(tag).map((chipTag) => (
+                  <span
+                    key={chipTag}
+                    className={`inline-flex items-center gap-1 h-[24px] pl-2.5 pr-1.5 rounded-full text-[11.5px] font-medium border select-none transition-colors ${
+                      isDark
+                        ? "bg-white/12 text-white/95 border-white/15"
+                        : "bg-black/[0.06] text-stone-800 border-black/[0.08]"
+                    }`}
+                  >
+                    <span className="inline-flex items-center leading-none">{chipTag}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const remaining = parseTagList(tag).filter(
+                          (t) => t.toLowerCase() !== chipTag.toLowerCase()
+                        );
+                        setTag(remaining.join(" "));
+                      }}
+                      aria-label={`Remove ${chipTag}`}
+                      className={`w-3.5 h-3.5 rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                        isDark
+                          ? "text-white/60 hover:text-white hover:bg-white/15"
+                          : "text-stone-500 hover:text-stone-900 hover:bg-black/10"
+                      }`}
+                    >
+                      <CloseRounded className="!text-[11px] !block" />
+                    </button>
+                  </span>
+                ))}
                 <InputBase
-                  value={tag}
-                  onChange={(e) => setTag(formatTagInput(e.target.value))}
-                  placeholder="#work, #ideas..."
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
+                  value={tagDraft}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (/[\s,;]+/.test(val)) {
+                      const parts = val.split(/[\s,;]+/);
+                      const trailing = parts.pop() ?? "";
+                      const completed = parts.filter(Boolean);
+                      if (completed.length > 0) {
+                        setTag((prev) =>
+                          completed.reduce(
+                            (acc, item) => appendTagToString(acc, item),
+                            prev
+                          )
+                        );
+                      }
+                      setTagDraft(trailing);
+                    } else {
+                      setTagDraft(val);
                     }
                   }}
-                  className={`!text-xs !w-full flex-1 !p-0 ${
+                  onBlur={() => {
+                    if (tagDraft.trim()) {
+                      setTag((prev) => appendTagToString(prev, tagDraft.trim()));
+                      setTagDraft("");
+                    }
+                  }}
+                  placeholder={parseTagList(tag).length === 0 ? "Add tag..." : ""}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === ",") {
+                      e.preventDefault();
+                      if (tagDraft.trim()) {
+                        setTag((prev) => appendTagToString(prev, tagDraft.trim()));
+                        setTagDraft("");
+                      }
+                    } else if (e.key === "Backspace" && !tagDraft) {
+                      const current = parseTagList(tag);
+                      if (current.length > 0) {
+                        e.preventDefault();
+                        setTag(current.slice(0, -1).join(" "));
+                      }
+                    }
+                  }}
+                  className={`!text-xs !min-w-[72px] flex-1 !p-0 ${
                     isDark
                       ? "!text-white placeholder:!text-white/40"
                       : "!text-stone-800 placeholder:!text-stone-400"
                   }`}
                   inputProps={{
-                    className: "!p-0 !m-0 !leading-[20px] !text-xs",
-                    style: { padding: 0, margin: 0, lineHeight: "20px" },
+                    className: "!p-0 !m-0 !leading-[24px] !text-xs",
+                    style: { padding: 0, margin: 0, lineHeight: "24px" },
                   }}
                 />
               </div>
 
               <TagSuggestionStrip
                 suggestions={gemini.suggestions}
-                suggestedTitle={!title.trim() ? gemini.suggestedTitle : null}
                 loading={gemini.loading}
                 error={gemini.error}
                 needsApiKey={gemini.needsApiKey}
@@ -1861,10 +2556,6 @@ const NoteModal: React.FC = () => {
                 onSelectTag={(suggested) =>
                   setTag((prev) => appendTagToString(prev, suggested))
                 }
-                onSelectTitle={(suggestedTitle) => {
-                  setTitle(suggestedTitle);
-                  gemini.dismissTitle();
-                }}
                 onRefresh={gemini.refresh}
                 onOpenSettings={() => setGeminiSettingsOpen(true)}
               />

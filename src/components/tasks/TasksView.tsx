@@ -33,6 +33,8 @@ import {
   formatCompletedDateLabel,
   getEffectiveTaskSection,
   getEffectiveDueDisplay,
+  RECURRENCE_LABELS,
+  TaskRecurrence,
 } from "@/lib/dateTime";
 import TagSuggestionStrip from "@/components/ai/TagSuggestionStrip";
 import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
@@ -42,8 +44,37 @@ import { TaskCheckbox } from "@/components/tasks/TaskCheckbox";
 import { appendTagToString, formatTagInput, parseTagList } from "@/lib/geminiClient";
 import { useGeminiSuggestions } from "@/lib/useGeminiSuggestions";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
+import { showUndoToast } from "@/lib/undoToast";
 import { playPencilScribbleSound } from "@/lib/sounds";
+import { triggerAllDoneCelebration } from "@/lib/celebration";
 import { ScribbleText } from "@/components/tasks/ScribbleStrike";
+
+const RepeatLoopIcon: React.FC<{
+  className?: string;
+  style?: React.CSSProperties;
+}> = ({ className = "w-3.5 h-3.5", style }) => (
+  <svg
+    viewBox="0 0 16 16"
+    fill="none"
+    aria-hidden="true"
+    style={style}
+    className={className}
+  >
+    <path
+      d="M12.5 5.2A5 5 0 0 0 3.7 4.7M3.5 10.8a5 5 0 0 0 8.8.5"
+      stroke="currentColor"
+      strokeWidth="1.45"
+      strokeLinecap="round"
+    />
+    <path
+      d="M10.7 5.3h2.1V3.2M5.3 10.7H3.2v2.1"
+      stroke="currentColor"
+      strokeWidth="1.45"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
 
 function parseTimeString(timeStr: string): {
   hour: number;
@@ -477,7 +508,7 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
       <div
         style={{ left: -popoverShift }}
         aria-hidden={!isOpen}
-        className={`absolute top-full mt-2 z-50 w-[260px] rounded-2xl mori-glass overflow-hidden select-none origin-top transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`absolute top-full mt-2 z-50 w-[260px] rounded-2xl bg-white/95 dark:bg-stone-900/95 backdrop-blur-2xl backdrop-saturate-150 border border-stone-200/90 dark:border-white/15 shadow-[0_20px_56px_rgba(24,24,27,0.16),0_4px_12px_rgba(24,24,27,0.06)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.65)] overflow-hidden select-none origin-top transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isOpen
             ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
             : "opacity-0 scale-95 -translate-y-1 pointer-events-none"
@@ -671,7 +702,7 @@ const ModernDayPicker: React.FC<ModernDayPickerProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 top-full mt-1.5 z-50 min-w-[190px] w-max rounded-2xl mori-glass p-1.5 select-none animate-fadeIn">
+        <div className="absolute left-0 top-full mt-1.5 z-50 min-w-[190px] w-max rounded-2xl bg-white/95 dark:bg-stone-900/95 backdrop-blur-2xl backdrop-saturate-150 border border-stone-200/90 dark:border-white/15 shadow-[0_20px_56px_rgba(24,24,27,0.16),0_4px_12px_rgba(24,24,27,0.06)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.65)] p-1.5 select-none animate-fadeIn">
           <div className="flex flex-col gap-0.5">
             {options.map((item) => {
               const isSelected = item.day === value;
@@ -1226,7 +1257,7 @@ const ModernDateTimePicker: React.FC<ModernDateTimePickerProps> = ({
           PaperProps={{
             elevation: 0,
             className:
-              "!m-3 !rounded-[24px] !p-0 !bg-white/80 dark:!bg-stone-900/78 !bg-none backdrop-blur-2xl backdrop-saturate-150 !border !border-stone-200/80 dark:!border-stone-800 shadow-2xl w-full max-w-[400px] !overflow-hidden select-none",
+              "!m-3 !rounded-[24px] !p-0 !bg-white/85 dark:!bg-stone-900/85 !bg-none backdrop-blur-2xl backdrop-saturate-150 !border !border-stone-200/80 dark:!border-stone-800 shadow-2xl w-full max-w-[400px] !overflow-hidden select-none",
           }}
         >
           {pickerBody}
@@ -1235,7 +1266,7 @@ const ModernDateTimePicker: React.FC<ModernDateTimePickerProps> = ({
         <div
           style={{ left: -popoverShift }}
           aria-hidden={!isOpen}
-          className={`absolute top-full mt-2 z-50 w-[min(490px,calc(100vw-24px))] rounded-2xl mori-glass overflow-hidden select-none origin-top transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`absolute top-full mt-2 z-50 w-[min(490px,calc(100vw-24px))] rounded-2xl bg-white/95 dark:bg-stone-900/95 backdrop-blur-2xl backdrop-saturate-150 border border-stone-200/90 dark:border-white/15 shadow-[0_20px_56px_rgba(24,24,27,0.16),0_4px_12px_rgba(24,24,27,0.06)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.65)] overflow-hidden select-none origin-top transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isOpen
               ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
               : "opacity-0 scale-95 -translate-y-1 pointer-events-none"
@@ -1663,6 +1694,8 @@ const TasksView: React.FC = () => {
   );
   const [newScheduleTime, setNewScheduleTime] = useState("");
   const [newIsNoDate, setNewIsNoDate] = useState(false);
+  const [newRecurrence, setNewRecurrence] = useState<TaskRecurrence | null>(null);
+  const [repeatSpinCount, setRepeatSpinCount] = useState(0);
 
   const deriveSectionFromSchedule = useCallback(
     (scheduleDate: string, isNoDateFlag: boolean): TaskSection => {
@@ -1727,6 +1760,8 @@ const TasksView: React.FC = () => {
   const [editScheduleTime, setEditScheduleTime] = useState("");
   const [editIsNoDate, setEditIsNoDate] = useState(false);
   const [editTag, setEditTag] = useState("");
+  const [editRecurrence, setEditRecurrence] = useState<TaskRecurrence | null>(null);
+  const [editRepeatSpinCount, setEditRepeatSpinCount] = useState(0);
   const [editSubtasks, setEditSubtasks] = useState<SubtaskItem[]>([]);
   const [editSubtaskDraft, setEditSubtaskDraft] = useState("");
   const [editInitialSnapshot, setEditInitialSnapshot] = useState<{
@@ -1735,6 +1770,7 @@ const TasksView: React.FC = () => {
     scheduleTime: string;
     isNoDate: boolean;
     tag: string;
+    recurrence: TaskRecurrence | null;
     subtasks: SubtaskItem[];
   } | null>(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
@@ -1810,6 +1846,9 @@ const TasksView: React.FC = () => {
     setEditingTask(task);
     setEditTitle(task.title);
     setEditTag(initialTag);
+    const initialRecurrence = task.recurrence ?? null;
+    setEditRecurrence(initialRecurrence);
+    setEditRepeatSpinCount(0);
     setEditSubtasks(initialSubtasks);
     setEditSubtaskDraft("");
     setEditScheduleDate(initialScheduleDate);
@@ -1822,6 +1861,7 @@ const TasksView: React.FC = () => {
       scheduleTime: initialScheduleTime,
       isNoDate: initialIsNoDate,
       tag: initialTag,
+      recurrence: initialRecurrence,
       subtasks: initialSubtasks.map((s) => ({ ...s })),
     });
   };
@@ -1830,6 +1870,7 @@ const TasksView: React.FC = () => {
     if (!editingTask || !editInitialSnapshot) return false;
     if (editTitle !== editInitialSnapshot.title) return true;
     if (editTag !== editInitialSnapshot.tag) return true;
+    if (editRecurrence !== editInitialSnapshot.recurrence) return true;
     if (editSubtaskDraft.trim().length > 0) return true;
     if (editIsNoDate !== editInitialSnapshot.isNoDate) return true;
     if (!editIsNoDate) {
@@ -1850,6 +1891,7 @@ const TasksView: React.FC = () => {
     editScheduleTime,
     editIsNoDate,
     editTag,
+    editRecurrence,
     editSubtasks,
     editSubtaskDraft,
   ]);
@@ -1908,6 +1950,7 @@ const TasksView: React.FC = () => {
         tags,
         subtasks: finalSubtasks,
         dueDisplay,
+        recurrence: editRecurrence,
       })
     );
 
@@ -1917,7 +1960,19 @@ const TasksView: React.FC = () => {
   const handleConfirmDeleteTask = () => {
     if (deletingTask) {
       triggerHaptic("heavy");
+      const taskIndex = tasks.findIndex((t) => t.id === deletingTask.id);
+      const snapshot = taskIndex !== -1 ? tasks[taskIndex] : null;
       dispatch(taskActions.deleteTask(deletingTask.id));
+      if (snapshot) {
+        const taskLabel = snapshot.title.trim()
+          ? `Deleted "${snapshot.title.trim()}"`
+          : "Task deleted";
+        showUndoToast({
+          label: taskLabel,
+          onUndo: () =>
+            dispatch(taskActions.restoreTask({ task: snapshot, index: taskIndex })),
+        });
+      }
       if (editingTask && editingTask.id === deletingTask.id) {
         closeEditModal();
       }
@@ -2004,20 +2059,23 @@ const TasksView: React.FC = () => {
     }
     const sorted = Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([key]) => displayMap.get(key)!)
-      .slice(0, 6);
+      .map(([key]) => displayMap.get(key)!);
     return ["All", ...sorted];
   }, [activeTasks, pastCompletedTasks]);
 
+  const effectiveSelectedTaskTag = taskTags.includes(selectedTaskTag)
+    ? selectedTaskTag
+    : "All";
+
   const matchesTagFilter = useCallback(
     (t: TaskItem) => {
-      if (selectedTaskTag === "All") return true;
-      const target = selectedTaskTag.toLowerCase();
+      if (effectiveSelectedTaskTag === "All") return true;
+      const target = effectiveSelectedTaskTag.toLowerCase();
       return (t.tags ?? []).some(
         (raw) => raw.trim().replace(/^#+/, "").toLowerCase() === target
       );
     },
-    [selectedTaskTag]
+    [effectiveSelectedTaskTag]
   );
 
   // Group and sort tasks by section
@@ -2093,9 +2151,17 @@ const TasksView: React.FC = () => {
 
   const handleToggle = (id: string) => {
     const task = tasks.find((t) => t.id === id);
-    triggerHaptic(task?.completed ? "light" : "success");
-    if (!task?.completed) {
+    const willComplete = Boolean(task && !task.completed);
+    triggerHaptic(willComplete ? "success" : "light");
+    if (willComplete) {
       playPencilScribbleSound();
+      const todayAndOverdue = activeTasks.filter(
+        (t) => t.section === "today" || t.section === "overdue"
+      );
+      const remaining = todayAndOverdue.filter((t) => !t.completed);
+      if (remaining.length === 1 && remaining[0].id === id) {
+        triggerAllDoneCelebration(todayAndOverdue.length);
+      }
     }
     dispatch(taskActions.toggleTask(id));
   };
@@ -2138,6 +2204,7 @@ const TasksView: React.FC = () => {
         tags: parseTagList(newTag),
         subtasks: finalSubtasks,
         dueDisplay,
+        recurrence: newRecurrence,
       })
     );
 
@@ -2150,6 +2217,8 @@ const TasksView: React.FC = () => {
     );
     setNewScheduleTime("");
     setNewIsNoDate(false);
+    setNewRecurrence(null);
+    setRepeatSpinCount(0);
     setCreatorSettled(false);
     setIsAdding(false);
     inputRef.current?.blur();
@@ -2195,12 +2264,15 @@ const TasksView: React.FC = () => {
       {taskTags.length > 1 && (
         <div className="flex items-center justify-start gap-2 sm:gap-1.5 overflow-x-auto no-scrollbar py-2.5 -my-1.5 -mx-5 px-5 sm:mx-0 sm:px-2 mb-3 sm:mb-4 scroll-smooth select-none">
           {taskTags.map((tag) => {
-            const isSelected = selectedTaskTag === tag;
+            const isSelected = effectiveSelectedTaskTag === tag;
             return (
               <button
                 key={tag}
                 type="button"
-                onClick={() => setSelectedTaskTag(tag)}
+                onClick={() => {
+                  triggerHaptic("light");
+                  setSelectedTaskTag(tag);
+                }}
                 aria-pressed={isSelected}
                 className={`shrink-0 inline-flex items-center justify-center h-7 px-3.5 rounded-full text-[12.5px] leading-none tracking-tight transition-colors duration-150 ease-out cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 [-webkit-tap-highlight-color:transparent] ${
                   isSelected
@@ -2435,6 +2507,43 @@ const TasksView: React.FC = () => {
                       />
                     </div>
 
+                    {/* Repeat cycle pill */}
+                    <button
+                      type="button"
+                      tabIndex={isAdding ? 0 : -1}
+                      onClick={() => {
+                        triggerHaptic("light");
+                        const order: (TaskRecurrence | null)[] = [
+                          null,
+                          "daily",
+                          "weekdays",
+                          "weekly",
+                          "monthly",
+                        ];
+                        const next =
+                          order[(order.indexOf(newRecurrence) + 1) % order.length];
+                        setNewRecurrence(next);
+                        setRepeatSpinCount((c) => c + 1);
+                      }}
+                      title="Click to cycle repeat schedule"
+                      className={`h-9 px-3.5 inline-flex items-center gap-1.5 rounded-full border text-[12.5px] font-medium transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96] cursor-pointer shrink-0 select-none ${
+                        newRecurrence
+                          ? "bg-stone-900 text-white border-stone-900 dark:bg-stone-100 dark:text-stone-900 dark:border-stone-100 shadow-xs"
+                          : "bg-white dark:bg-stone-900/70 border-stone-200/80 dark:border-white/[0.08] text-stone-600 dark:text-stone-300 hover:border-stone-300 dark:hover:border-white/[0.16]"
+                      }`}
+                    >
+                      <RepeatLoopIcon
+                        className="w-3.5 h-3.5 shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                        style={{ transform: `rotate(${repeatSpinCount * 180}deg)` }}
+                      />
+                      <span
+                        key={newRecurrence ?? "none"}
+                        className="inline-block animate-mori-fade-up"
+                      >
+                        {newRecurrence ? RECURRENCE_LABELS[newRecurrence] : "Repeat"}
+                      </span>
+                    </button>
+
                     {/* Add Task CTA */}
                     <button
                       type="button"
@@ -2455,13 +2564,29 @@ const TasksView: React.FC = () => {
             {/* Section 1: OVERDUE */}
             {overdueTasks.length > 0 && (
               <div>
-                <div className="flex items-center gap-2 mb-3.5">
-                  <span className="text-[11px] font-bold tracking-wider uppercase text-[#c85a32] dark:text-[#f87171]">
-                    OVERDUE
-                  </span>
-                  <span className="text-[11px] font-semibold text-[#c85a32]/90 dark:text-[#f87171]/90">
-                    {overdueTasks.length}
-                  </span>
+                <div className="flex items-center justify-between gap-2 mb-3.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold tracking-wider uppercase text-[#c85a32] dark:text-[#f87171]">
+                      OVERDUE
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#c85a32]/90 dark:text-[#f87171]/90">
+                      {overdueTasks.length}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      dispatch(
+                        taskActions.rescheduleTasksToToday(
+                          overdueTasks.map((t) => t.id)
+                        )
+                      );
+                    }}
+                    className="inline-flex items-center h-6 px-2.5 rounded-full text-[11px] font-semibold text-[#c85a32] dark:text-[#f87171] bg-[#c85a32]/[0.08] hover:bg-[#c85a32]/[0.15] dark:bg-[#f87171]/[0.1] dark:hover:bg-[#f87171]/[0.18] transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#c85a32]/40"
+                  >
+                    {overdueTasks.length === 1 ? "Move to Today" : "Move all to Today"}
+                  </button>
                 </div>
 
                 <div className="flex flex-col gap-3.5">
@@ -2492,14 +2617,39 @@ const TasksView: React.FC = () => {
             {/* Section 2: TODAY */}
             {(todayTasks.length > 0 || hasAnyTasks) && (
               <div>
-                <div className="flex items-center gap-2 mb-3.5">
-                  <span className="text-[11px] font-bold tracking-wider uppercase text-stone-700 dark:text-stone-300">
-                    TODAY
-                  </span>
-                  <span className="text-[11px] font-semibold text-stone-400 dark:text-stone-500">
-                    {todayTasks.length}
-                  </span>
+                <div className="flex items-center justify-between gap-2 mb-3.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold tracking-wider uppercase text-stone-700 dark:text-stone-300">
+                      TODAY
+                    </span>
+                    <span className="text-[11px] font-semibold text-stone-400 dark:text-stone-500">
+                      {todayTasks.length}
+                    </span>
+                  </div>
+                  {todayTasks.length > 0 &&
+                    todayTasks.every((t) => t.completed) &&
+                    overdueTasks.length === 0 && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#5c9e47]/12 dark:bg-emerald-500/20 text-[11px] font-semibold text-[#4a8538] dark:text-emerald-300 animate-mori-fade-up">
+                        All {todayTasks.length} done
+                      </span>
+                    )}
                 </div>
+
+                {todayTasks.length > 0 &&
+                  todayTasks.every((t) => t.completed) &&
+                  overdueTasks.length === 0 && (
+                    <div className="mb-3.5 flex items-center gap-2 text-[12.5px] font-medium text-[#4a8538] dark:text-emerald-300/90 animate-mori-fade-up select-none">
+                      <svg
+                        viewBox="0 0 16 16"
+                        fill="currentColor"
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 shrink-0 opacity-90"
+                      >
+                        <path d="M8 0.8C8.35 4.4 11.6 7.65 15.2 8C11.6 8.35 8.35 11.6 8 15.2C7.65 11.6 4.4 8.35 0.8 8C4.4 7.65 7.65 4.4 8 0.8Z" />
+                      </svg>
+                      <span>Desk cleared — go enjoy the rest of your day.</span>
+                    </div>
+                  )}
 
                 {todayTasks.length > 0 ? (
                   <div className="flex flex-col gap-3.5">
@@ -2710,7 +2860,7 @@ const TasksView: React.FC = () => {
         PaperProps={{
           elevation: 0,
           className:
-            "!m-2.5 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white/80 dark:!bg-stone-900/78 !bg-none backdrop-blur-2xl backdrop-saturate-150 !border !border-stone-200/80 dark:!border-stone-800 shadow-2xl max-w-[540px] !w-[calc(100%-20px)] sm:!w-full select-none !overflow-visible",
+            "!m-2.5 sm:!m-6 !rounded-[24px] sm:!rounded-[28px] !p-0 !bg-white/85 dark:!bg-stone-900/85 !bg-none backdrop-blur-2xl backdrop-saturate-150 !border !border-stone-200/80 dark:!border-stone-800 shadow-2xl max-w-[540px] !w-[calc(100%-20px)] sm:!w-full select-none !overflow-visible",
         }}
       >
           <div className="p-4 sm:p-6 flex flex-col">
@@ -2746,7 +2896,7 @@ const TasksView: React.FC = () => {
                   typeof window !== "undefined" &&
                   window.matchMedia("(pointer: fine)").matches
                 }
-                className="w-full h-11 bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-full px-5 font-content text-base sm:text-[15px] font-normal text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 dark:focus:ring-stone-600 transition-all"
+                className="w-full h-11 bg-white/80 dark:bg-white/[0.06] border border-stone-200/80 dark:border-white/[0.09] rounded-full px-5 font-content text-base sm:text-[15px] font-normal text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400/50 dark:focus:ring-white/20 transition-all"
               />
             </div>
 
@@ -2787,7 +2937,7 @@ const TasksView: React.FC = () => {
                 />
 
                 {/* Inline Tag input with suggestions */}
-                <div className="h-10 sm:h-9 px-3.5 w-full sm:flex-1 min-w-0 flex items-center gap-2 rounded-full bg-white dark:bg-stone-900/70 border border-stone-200/80 dark:border-white/[0.08] focus-within:border-stone-400 dark:focus-within:border-white/[0.16] transition-colors overflow-hidden">
+                <div className="h-10 sm:h-9 px-3.5 w-full sm:flex-1 min-w-0 flex items-center gap-2 rounded-full bg-white/80 dark:bg-white/[0.06] border border-stone-200/80 dark:border-white/[0.09] focus-within:border-stone-400 dark:focus-within:border-white/[0.2] transition-colors overflow-hidden">
                   <input
                     type="text"
                     value={editTag}
@@ -2810,6 +2960,42 @@ const TasksView: React.FC = () => {
                     onOpenSettings={() => setGeminiSettingsOpen(true)}
                   />
                 </div>
+
+                {/* Repeat cycle pill */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic("light");
+                    const order: (TaskRecurrence | null)[] = [
+                      null,
+                      "daily",
+                      "weekdays",
+                      "weekly",
+                      "monthly",
+                    ];
+                    const next =
+                      order[(order.indexOf(editRecurrence) + 1) % order.length];
+                    setEditRecurrence(next);
+                    setEditRepeatSpinCount((c) => c + 1);
+                  }}
+                  title="Click to cycle repeat schedule"
+                  className={`h-10 sm:h-9 px-3.5 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full border text-[12.5px] font-medium transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96] cursor-pointer shrink-0 select-none ${
+                    editRecurrence
+                      ? "bg-stone-900 text-white border-stone-900 dark:bg-stone-100 dark:text-stone-900 dark:border-stone-100 shadow-xs"
+                      : "bg-white/80 dark:bg-white/[0.06] border-stone-200/80 dark:border-white/[0.09] text-stone-600 dark:text-stone-300 hover:border-stone-300 dark:hover:border-white/[0.2]"
+                  }`}
+                >
+                  <RepeatLoopIcon
+                    className="w-3.5 h-3.5 shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    style={{ transform: `rotate(${editRepeatSpinCount * 180}deg)` }}
+                  />
+                  <span
+                    key={editRecurrence ?? "none"}
+                    className="inline-block animate-mori-fade-up"
+                  >
+                    {editRecurrence ? RECURRENCE_LABELS[editRecurrence] : "Repeat"}
+                  </span>
+                </button>
               </div>
 
               {/* Subtasks Editor */}
@@ -2879,7 +3065,7 @@ const TasksView: React.FC = () => {
                   </div>
                 )}
 
-                <div className="h-9 sm:h-10 px-4 w-full flex items-center gap-2 rounded-full bg-white dark:bg-stone-800/80 border border-stone-300 dark:border-stone-700/80 focus-within:ring-1 focus-within:ring-stone-400 dark:focus-within:ring-stone-600 shadow-xs">
+                <div className="h-10 px-4 w-full flex items-center gap-2 rounded-full bg-white/80 dark:bg-white/[0.06] border border-stone-200/80 dark:border-white/[0.09] focus-within:border-stone-400 dark:focus-within:border-white/[0.2] transition-colors">
                   <Add className="!text-[16px] text-stone-400 shrink-0" />
                   <input
                     type="text"
@@ -2954,7 +3140,7 @@ const TasksView: React.FC = () => {
             )}
 
             {/* Dialog Footer Actions */}
-            <div className="flex items-center justify-between gap-2 pt-3.5 border-t border-stone-100 dark:border-stone-800/80">
+            <div className="flex items-center justify-between gap-2 pt-3.5 border-t border-stone-200/70 dark:border-white/[0.08]">
               <button
                 type="button"
                 onClick={() => {
@@ -2996,7 +3182,7 @@ const TasksView: React.FC = () => {
         PaperProps={{
           elevation: 0,
           className:
-            "!rounded-[24px] !p-0 !bg-white/80 dark:!bg-stone-900/78 !bg-none backdrop-blur-2xl backdrop-saturate-150 !border !border-stone-200/80 dark:!border-stone-800 shadow-2xl max-w-[340px] w-full select-none",
+            "!rounded-[24px] !p-0 !bg-white/85 dark:!bg-stone-900/85 !bg-none backdrop-blur-2xl backdrop-saturate-150 !border !border-stone-200/80 dark:!border-stone-800 shadow-2xl max-w-[340px] w-full select-none",
         }}
       >
         <div className="p-5 flex flex-col">
@@ -3162,7 +3348,16 @@ const TaskRow: React.FC<TaskRowProps> = ({
             </button>
           </div>
 
-          {/* Due display / timestamp */}
+          {/* Recurrence & Due display / timestamp */}
+          {task.recurrence && (
+            <span
+              title={`Repeats ${RECURRENCE_LABELS[task.recurrence].toLowerCase()}`}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-900/[0.05] dark:bg-white/[0.08] text-stone-500 dark:text-stone-400 text-[11px] font-medium"
+            >
+              <RepeatLoopIcon className="w-3 h-3" />
+              <span>{RECURRENCE_LABELS[task.recurrence]}</span>
+            </span>
+          )}
           {isPastDue ? (
             <span
               className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#c85a32]/10 dark:bg-[#f87171]/15 text-[#c85a32] dark:text-[#f87171] text-[11.5px] font-semibold border border-[#c85a32]/25 dark:border-[#f87171]/30"

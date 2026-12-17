@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Close, Search } from "@mui/icons-material";
 import { NoteItem } from "@/store/Note";
 import { modalActions } from "@/store/Modal";
@@ -11,20 +11,6 @@ import {
   getLocalGeminiConfig,
 } from "@/lib/geminiClient";
 import { MORI_FOCUS_NOTES_SEARCH_EVENT } from "@/lib/shortcuts";
-
-const MOBILE_OR_TOUCH_QUERY = "(max-width: 639px), (pointer: coarse)";
-
-const subscribeMobileOrTouch = (callback: () => void) => {
-  if (typeof window === "undefined") return () => {};
-  const mql = window.matchMedia(MOBILE_OR_TOUCH_QUERY);
-  mql.addEventListener("change", callback);
-  return () => mql.removeEventListener("change", callback);
-};
-
-const getMobileOrTouchSnapshot = () => {
-  if (typeof window === "undefined") return false;
-  return window.matchMedia(MOBILE_OR_TOUCH_QUERY).matches;
-};
 
 interface NotesSearchAskProps {
   query: string;
@@ -169,12 +155,6 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
       );
     };
   }, []);
-
-  const isMobileOrTouch = useSyncExternalStore(
-    subscribeMobileOrTouch,
-    getMobileOrTouchSnapshot,
-    () => false
-  );
 
   const clearAnswer = useCallback(() => {
     abortRef.current?.abort();
@@ -377,13 +357,9 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
             }
           }}
           onKeyDown={handleKeyDown}
-          placeholder={
-            isMobileOrTouch
-              ? "Search notes or ask AI..."
-              : "Search notes (Enter) or ask AI (Shift+Enter)..."
-          }
+          placeholder="Search notes..."
           aria-label="Search notes or ask a question"
-          className="flex-1 min-w-0 bg-transparent text-[14.5px] sm:text-[15px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+          className="flex-1 min-w-0 bg-transparent py-1.5 text-[14.5px] sm:text-[15px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
         />
 
         {query.length > 0 ? (
@@ -419,10 +395,21 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
 
         <button
           type="submit"
-          disabled={loading}
-          className="rounded-full bg-[#18181b] hover:bg-[#27272a] dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 px-4 sm:px-5 py-2 sm:py-2.5 text-[13.5px] sm:text-[14px] font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer disabled:opacity-60"
+          disabled={loading || !query.trim()}
+          title="Ask AI about your notes (Shift+Enter)"
+          className={`rounded-full px-3.5 sm:px-4 py-1.5 sm:py-2 text-[13px] sm:text-[13.5px] font-medium inline-flex items-center gap-1.5 shrink-0 transition-all duration-200 cursor-pointer disabled:cursor-not-allowed ${
+            query.trim() || loading
+              ? "border border-stone-900/[0.08] dark:border-white/[0.12] bg-stone-900/[0.07] hover:bg-stone-900/[0.12] dark:bg-white/[0.11] dark:hover:bg-white/[0.16] text-stone-800 dark:text-stone-100"
+              : "border border-transparent bg-stone-900/[0.035] dark:bg-white/[0.05] text-stone-400 dark:text-stone-500"
+          }`}
         >
-          <SparkleIcon className="w-3.5 h-3.5" />
+          <SparkleIcon
+            className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+              query.trim() || loading
+                ? "text-purple-600 dark:text-purple-300"
+                : "text-stone-400 dark:text-stone-500"
+            }`}
+          />
           <span>{loading ? "Asking..." : "Ask"}</span>
         </button>
       </form>
