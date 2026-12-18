@@ -2339,7 +2339,7 @@ const NoteModal: React.FC = () => {
           </div>
 
           {/* Description & Content Block Editor */}
-          <div className="w-full min-w-0 flex-1 min-h-[140px] pb-4 flex flex-col">
+          <div className="w-full min-w-0 grow shrink-0 min-h-[140px] pb-4 flex flex-col">
             <NoteBlockEditor
               ref={blockEditorRef}
               blocks={blocks}
@@ -2353,7 +2353,7 @@ const NoteModal: React.FC = () => {
               }
             />
             {visibleLinkUrls.length > 0 && (
-              <div className="w-full mt-auto pt-4">
+              <div className="w-full shrink-0 mt-auto pt-4">
                 <LinkPreviewList
                   urls={visibleLinkUrls}
                   isDark={isDark}

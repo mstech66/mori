@@ -1091,9 +1091,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               className={`touch-manipulation inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-2.5 sm:px-3 rounded-full text-[12px] font-medium border backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] ${
                 recommendedRitualMode === "morning"
                   ? overdueTasks.length > 0 && !ritualState?.morningDone
-                    ? "bg-amber-200/55 border-amber-500/25 text-amber-950 dark:bg-amber-400/18 dark:border-amber-300/25 dark:text-amber-200"
+                    ? "bg-amber-200/55 border-amber-500/25 text-amber-950 dark:bg-amber-400/15 dark:border-amber-300/25 dark:text-amber-200 dark:hover:bg-amber-400/20"
                     : "bg-white/45 border-black/[0.06] text-stone-700 hover:bg-white/75 dark:bg-white/10 dark:border-white/[0.09] dark:text-stone-200 dark:hover:bg-white/15"
-                  : "bg-indigo-200/45 border-indigo-500/20 text-indigo-950 dark:bg-indigo-400/18 dark:border-indigo-300/20 dark:text-indigo-200"
+                  : "bg-indigo-200/45 border-indigo-500/20 text-indigo-950 dark:bg-indigo-400/15 dark:border-indigo-300/20 dark:text-indigo-200 dark:hover:bg-indigo-400/20"
               }`}
             >
               {recommendedRitualMode === "morning" ? (
@@ -1349,6 +1349,17 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         <div className="flex items-center shrink-0">
           {!captureInput.trim() && (
             <>
+              <kbd
+                aria-hidden="true"
+                title="Press / to focus"
+                className="hidden sm:inline-flex items-center justify-center w-[22px] h-[22px] rounded-md border border-stone-200/90 dark:border-white/[0.1] bg-stone-100/80 dark:bg-white/[0.05] text-[11px] font-medium text-stone-400 dark:text-stone-500 select-none shrink-0"
+              >
+                /
+              </kbd>
+              <span
+                aria-hidden="true"
+                className="hidden sm:block w-px h-4 mx-2 bg-stone-200/90 dark:bg-white/[0.08] shrink-0"
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -1357,17 +1368,10 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 }}
                 aria-label="Speak to create a note or tasks"
                 title="Voice capture (V)"
-                className="inline-flex items-center justify-center w-8 h-8 mr-1 rounded-full text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-100 hover:bg-stone-200/60 dark:hover:bg-stone-800/70 active:scale-[0.95] transition-all cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 mr-1.5 rounded-full text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-100 hover:bg-stone-900/[0.06] dark:hover:bg-white/[0.09] active:scale-[0.95] transition-all cursor-pointer shrink-0"
               >
-                <KeyboardVoiceRounded className="!text-[18px]" />
+                <KeyboardVoiceRounded className="!text-[19px]" />
               </button>
-              <kbd
-                aria-hidden="true"
-                title="Press / to focus"
-                className="hidden sm:inline-flex items-center justify-center w-[22px] h-[22px] mr-2 rounded-md border border-stone-200 dark:border-stone-700 bg-stone-100/80 dark:bg-stone-800/80 text-[11px] font-medium text-stone-400 dark:text-stone-500 select-none shrink-0"
-              >
-                /
-              </kbd>
             </>
           )}
           <button

@@ -175,15 +175,15 @@ const DailyRitualDialog: React.FC<DailyRitualDialogProps> = ({
       fullWidth
       PaperProps={{
         className:
-          "!rounded-[28px] !bg-white/95 dark:!bg-[#1c1c1e]/95 !backdrop-blur-2xl !border !border-stone-900/10 dark:!border-white/12 !shadow-2xl !m-4 overflow-hidden",
+          "!rounded-[26px] sm:!rounded-[28px] !bg-white/95 dark:!bg-[#1c1c1e]/95 !backdrop-blur-2xl !border !border-stone-900/10 dark:!border-white/12 !shadow-2xl !m-3 sm:!m-4 !w-[calc(100%-24px)] sm:!w-full overflow-hidden",
       }}
     >
-      <div className="p-5 sm:p-6 text-stone-900 dark:text-stone-100 max-h-[85vh] overflow-y-auto">
+      <div className="p-4 sm:p-6 text-stone-900 dark:text-stone-100 max-h-[88vh] overflow-y-auto">
         {/* Header + Mode Switcher */}
-        <div className="flex items-center justify-between gap-3 mb-5">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 mb-4 sm:mb-5">
           <div
             ref={handleTabsRef}
-            className="relative inline-flex items-center p-1 rounded-full bg-stone-900/[0.05] dark:bg-white/[0.07] border border-stone-900/[0.06] dark:border-white/[0.08]"
+            className="relative inline-flex items-center p-1 rounded-full bg-stone-900/[0.05] dark:bg-white/[0.07] border border-stone-900/[0.06] dark:border-white/[0.08] min-w-0"
           >
             <span
               ref={indicatorRef}
@@ -194,16 +194,17 @@ const DailyRitualDialog: React.FC<DailyRitualDialogProps> = ({
               ref={morningBtnRef}
               type="button"
               onClick={() => handleSwitchMode("morning")}
-              className={`relative z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-medium transition-colors duration-200 cursor-pointer ${
+              className={`relative z-10 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-[12px] sm:text-[12.5px] font-medium whitespace-nowrap transition-colors duration-200 cursor-pointer ${
                 mode === "morning"
                   ? "text-stone-950 dark:text-white"
                   : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
               }`}
             >
-              <WbSunnyOutlined className="!text-[15px] text-amber-500" />
-              <span>Morning kickoff</span>
+              <WbSunnyOutlined className="!text-[15px] text-amber-500 shrink-0" />
+              <span className="sm:hidden">Kickoff</span>
+              <span className="hidden sm:inline">Morning kickoff</span>
               {morningDone && (
-                <Check className="!text-[13px] text-emerald-600 dark:text-emerald-400" />
+                <Check className="!text-[13px] text-emerald-600 dark:text-emerald-400 shrink-0" />
               )}
             </button>
 
@@ -211,16 +212,17 @@ const DailyRitualDialog: React.FC<DailyRitualDialogProps> = ({
               ref={eveningBtnRef}
               type="button"
               onClick={() => handleSwitchMode("evening")}
-              className={`relative z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-medium transition-colors duration-200 cursor-pointer ${
+              className={`relative z-10 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-[12px] sm:text-[12.5px] font-medium whitespace-nowrap transition-colors duration-200 cursor-pointer ${
                 mode === "evening"
                   ? "text-stone-950 dark:text-white"
                   : "text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200"
               }`}
             >
-              <NightsStayOutlined className="!text-[15px] text-indigo-500 dark:text-indigo-300" />
-              <span>Evening wind-down</span>
+              <NightsStayOutlined className="!text-[15px] text-indigo-500 dark:text-indigo-300 shrink-0" />
+              <span className="sm:hidden">Wind-down</span>
+              <span className="hidden sm:inline">Evening wind-down</span>
               {eveningDone && (
-                <Check className="!text-[13px] text-emerald-600 dark:text-emerald-400" />
+                <Check className="!text-[13px] text-emerald-600 dark:text-emerald-400 shrink-0" />
               )}
             </button>
           </div>

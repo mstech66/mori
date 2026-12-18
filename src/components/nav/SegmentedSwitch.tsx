@@ -66,12 +66,32 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
   const dragStateRef = useRef<{
     pointerId: number;
     startX: number;
+    lastX: number;
     startIndex: number;
     pillWidth: number;
     moved: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
   const [dragIndexOffset, setDragIndexOffset] = useState<number | null>(null);
+  const [dragStretch, setDragStretch] = useState(0);
+  const [isGliding, setIsGliding] = useState(false);
+  const glideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevActiveIndexRef = useRef(activeIndex);
+
+  useEffect(() => {
+    if (prevActiveIndexRef.current !== activeIndex) {
+      prevActiveIndexRef.current = activeIndex;
+      setIsGliding(true);
+      if (glideTimerRef.current) clearTimeout(glideTimerRef.current);
+      glideTimerRef.current = setTimeout(() => setIsGliding(false), 240);
+    }
+  }, [activeIndex]);
+
+  useEffect(() => {
+    return () => {
+      if (glideTimerRef.current) clearTimeout(glideTimerRef.current);
+    };
+  }, []);
 
   const handleSelect = (tab: ActiveTab, targetPath: string) => {
     if (tab === activeTab) return;
@@ -98,6 +118,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
     dragStateRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
+      lastX: e.clientX,
       startIndex: activeIndex,
       pillWidth,
       moved: false,
@@ -114,6 +135,11 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
       state.moved = true;
       e.currentTarget.setPointerCapture(e.pointerId);
     }
+
+    const deltaX = e.clientX - state.lastX;
+    state.lastX = e.clientX;
+    const speedStretch = Math.min(0.28, 0.14 + Math.abs(deltaX) * 0.015);
+    setDragStretch(speedStretch);
 
     const nextOffset = Math.max(
       0,
@@ -150,6 +176,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
 
     dragStateRef.current = null;
     setDragIndexOffset(null);
+    setDragStretch(0);
   };
 
   const isDragging = dragIndexOffset !== null;
@@ -167,23 +194,40 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      className={`inline-flex items-center rounded-full bg-white/90 dark:bg-stone-900/95 backdrop-blur-2xl backdrop-saturate-150 border border-stone-200/85 dark:border-white/15 sm:bg-white/[0.58] sm:dark:bg-[#1c1e1d]/[0.62] sm:border-stone-900/[0.06] sm:dark:border-white/[0.09] p-1 select-none touch-none ${
+      className={`inline-flex items-center rounded-full bg-white/[0.68] dark:bg-[#18191b]/[0.72] backdrop-blur-2xl backdrop-saturate-150 border border-white/60 dark:border-white/[0.14] shadow-[0_12px_36px_-8px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_14px_40px_-8px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.16)] sm:bg-white/[0.58] sm:dark:bg-[#1c1e1d]/[0.62] sm:border-stone-900/[0.06] sm:dark:border-white/[0.09] sm:shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] sm:dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-1 select-none touch-none ${
         isDragging ? "!cursor-grabbing" : "!cursor-pointer"
       } ${className}`}
     >
-      {/* Smooth sliding pill indicator */}
+      {/* Liquid glass sliding lens indicator */}
       <span
         aria-hidden="true"
-        className={`absolute top-1 bottom-1 w-[calc((100%-8px)/3)] rounded-full bg-white/90 dark:bg-white/15 border border-black/[0.05] dark:border-white/[0.09] will-change-transform pointer-events-none ${
+        className={`absolute top-1 bottom-1 w-[calc((100%-8px)/3)] will-change-transform pointer-events-none ${
           isDragging
-            ? "transition-none scale-[1.02]"
-            : "transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            ? "transition-none"
+            : "transition-transform duration-[440ms] ease-[cubic-bezier(0.34,1.32,0.64,1)]"
         }`}
         style={{
           left: "4px",
           transform: `translateX(${visualIndex * 100}%)`,
         }}
-      />
+      >
+        <span
+          className={`block w-full h-full rounded-full backdrop-blur-md bg-gradient-to-b from-white/85 via-white/35 to-white/60 dark:from-white/[0.22] dark:via-white/[0.06] dark:to-white/[0.14] border transition-all duration-300 ease-[cubic-bezier(0.34,1.45,0.64,1)] ${
+            isDragging
+              ? "border-white dark:border-white/40 shadow-[0_6px_20px_-4px_rgba(0,0,0,0.22),inset_0_1.5px_1.5px_rgba(255,255,255,0.98),inset_0_-1.5px_1.5px_rgba(255,255,255,0.35)] dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.65),inset_0_1.5px_1.5px_rgba(255,255,255,0.5),inset_0_-1.5px_1.5px_rgba(255,255,255,0.16)]"
+              : isGliding
+              ? "border-white/90 dark:border-white/30 shadow-[0_4px_14px_-2px_rgba(0,0,0,0.16),inset_0_1px_1px_rgba(255,255,255,0.95),inset_0_-1px_1px_rgba(0,0,0,0.05)] dark:shadow-[0_6px_18px_-2px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.42),inset_0_-1px_1px_rgba(0,0,0,0.2)] scale-x-[1.18] scale-y-[0.91]"
+              : "border-white/80 dark:border-white/[0.22] shadow-[0_2px_10px_-2px_rgba(0,0,0,0.14),inset_0_1px_1px_rgba(255,255,255,0.95),inset_0_-1px_1px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_16px_-2px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.35),inset_0_-1px_1px_rgba(0,0,0,0.25)] scale-100"
+          }`}
+          style={
+            isDragging
+              ? {
+                  transform: `translateY(-1px) scaleX(${(1 + dragStretch).toFixed(3)}) scaleY(${(1 - dragStretch * 0.35).toFixed(3)})`,
+                }
+              : undefined
+          }
+        />
+      </span>
 
       {TABS.map((tab, tabIdx) => {
         const isSelected = activeTab === tab.id;
@@ -213,7 +257,11 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
                 : "text-stone-700 sm:text-stone-600 dark:text-stone-300 sm:dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100"
             }`}
           >
-            <Icon className="!text-[20px] sm:!text-[15px] shrink-0 opacity-85" />
+            <Icon
+              className={`!text-[20px] sm:!text-[15px] shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+                isHighlighted ? "scale-105 opacity-100" : "scale-100 opacity-80"
+              }`}
+            />
             <span className="hidden sm:inline leading-none">{tab.label}</span>
           </button>
         );

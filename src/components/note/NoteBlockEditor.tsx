@@ -1456,7 +1456,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         onInputCapture={() => {
           justDidStructuralEditRef.current = false;
         }}
-        className="w-full min-h-[140px] space-y-2 pr-0.5 font-content"
+        className="w-full shrink-0 min-h-[140px] space-y-2 pr-0.5 font-content"
       >
         {blocks.map((block, index) => {
           if (block.type === "code") {
