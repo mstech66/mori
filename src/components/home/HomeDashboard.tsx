@@ -57,10 +57,14 @@ import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
 import DailyRitualDialog, {
   RitualMode,
 } from "@/components/home/DailyRitualDialog";
+import JournalDrawer from "@/components/home/JournalDrawer";
 import {
   loadTodayRitualState,
-  markRitualDone,
+  saveRitualEntry,
+  pushDailyEntryToServer,
+  syncDailyEntriesFromServer,
   DailyRitualState,
+  RitualMood,
 } from "@/lib/dailyRitual";
 import {
   MasonryItemInput,
@@ -430,14 +434,14 @@ function parseQuickCapture(raw: string): ParsedCapture {
 }
 
 const getBoardColumnSnapshot = (): number => {
-  if (typeof window === "undefined") return 3;
+  if (typeof window === "undefined") return 4;
   const width = window.innerWidth;
-  if (width >= 1024) return 3;
+  if (width >= 1280) return 4;
   if (width >= 640) return 3;
   return 2;
 };
 
-const getServerBoardColumns = (): number => 3;
+const getServerBoardColumns = (): number => 4;
 
 const subscribeResize = (callback: () => void) => {
   window.addEventListener("resize", callback);
@@ -484,69 +488,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const copiedTimerRef = useRef<number | null>(null);
   const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
   const askAbortRef = useRef<AbortController | null>(null);
-  const [tasksCountVisible, setTasksCountVisible] = useState(true);
-  const [notesCountVisible, setNotesCountVisible] = useState(true);
-  const [tasksPillExpanded, setTasksPillExpanded] = useState(true);
-  const [notesPillExpanded, setNotesPillExpanded] = useState(true);
-  const [tasksPillHovered, setTasksPillHovered] = useState(false);
-  const [notesPillHovered, setNotesPillHovered] = useState(false);
-  const tasksTimerRef = useRef<number | null>(null);
-  const notesTimerRef = useRef<number | null>(null);
-  const tasksCollapseTimerRef = useRef<number | null>(null);
-  const notesCollapseTimerRef = useRef<number | null>(null);
-  const lastTasksTapRef = useRef<number>(0);
-  const lastNotesTapRef = useRef<number>(0);
   const captureTextareaRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (!mounted) return;
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    ) {
-      setTasksCountVisible(false);
-      setNotesCountVisible(false);
-      setTasksPillExpanded(false);
-      setNotesPillExpanded(false);
-      return;
-    }
-
-    tasksTimerRef.current = window.setTimeout(() => {
-      setTasksCountVisible(false);
-    }, 900);
-    notesTimerRef.current = window.setTimeout(() => {
-      setNotesCountVisible(false);
-    }, 1100);
-    tasksCollapseTimerRef.current = window.setTimeout(() => {
-      setTasksPillExpanded(false);
-    }, 2600);
-    notesCollapseTimerRef.current = window.setTimeout(() => {
-      setNotesPillExpanded(false);
-    }, 2900);
-
-    return () => {
-      if (tasksTimerRef.current) window.clearTimeout(tasksTimerRef.current);
-      if (notesTimerRef.current) window.clearTimeout(notesTimerRef.current);
-      if (tasksCollapseTimerRef.current) window.clearTimeout(tasksCollapseTimerRef.current);
-      if (notesCollapseTimerRef.current) window.clearTimeout(notesCollapseTimerRef.current);
-    };
-  }, [mounted]);
-
-  const replayMobileTasksCount = () => {
-    if (tasksTimerRef.current) window.clearTimeout(tasksTimerRef.current);
-    setTasksCountVisible(true);
-    tasksTimerRef.current = window.setTimeout(() => {
-      setTasksCountVisible(false);
-    }, 1800);
-  };
-
-  const replayMobileNotesCount = () => {
-    if (notesTimerRef.current) window.clearTimeout(notesTimerRef.current);
-    setNotesCountVisible(true);
-    notesTimerRef.current = window.setTimeout(() => {
-      setNotesCountVisible(false);
-    }, 1800);
-  };
 
   useEffect(() => {
     if (captureInput.length > 0) return;
@@ -660,12 +602,27 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const [ritualOpen, setRitualOpen] = useState(false);
   const [ritualInitialMode, setRitualInitialMode] = useState<RitualMode>("morning");
   const [ritualKey, setRitualKey] = useState(0);
+  const [journalOpen, setJournalOpen] = useState(false);
   const [ritualOverride, setRitualOverride] =
     useState<DailyRitualState | null>(null);
   const ritualState = useMemo(
     () => (mounted ? ritualOverride ?? loadTodayRitualState() : null),
     [mounted, ritualOverride]
   );
+
+  // Background account sync for DailyEntry when mounted
+  useEffect(() => {
+    if (!mounted) return;
+    let active = true;
+    void syncDailyEntriesFromServer().then((syncedToday) => {
+      if (active && syncedToday) {
+        setRitualOverride(syncedToday);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [mounted, session?.user?.id]);
 
   useEffect(() => {
     return () => {
@@ -806,7 +763,44 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
     });
   };
 
-  const handleSaveRitualReflection = (kind: RitualMode, content: string) => {
+  const handleSaveRitual = (
+    kind: RitualMode,
+    content: string,
+    markDone: boolean
+  ) => {
+    const next = saveRitualEntry(kind, {
+      text: content,
+      markDone,
+    });
+    setRitualOverride(next);
+    if (session?.user?.id) {
+      void pushDailyEntryToServer(next);
+    }
+  };
+
+  const handleUpdateRitualMood = (
+    kind: RitualMode,
+    mood: RitualMood | null
+  ) => {
+    const next = saveRitualEntry(kind, { mood });
+    setRitualOverride(next);
+    if (session?.user?.id) {
+      void pushDailyEntryToServer(next);
+    }
+  };
+
+  const handleSelectAnchorTask = (task: (typeof activeTasks)[number] | null) => {
+    const next = saveRitualEntry("morning", {
+      focusTaskId: task ? task.id : null,
+      focusTaskTitle: task ? task.title : null,
+    });
+    setRitualOverride(next);
+    if (session?.user?.id) {
+      void pushDailyEntryToServer(next);
+    }
+  };
+
+  const handleSaveRitualAsNote = (kind: RitualMode, content: string) => {
     const now = Date.now();
     const dateLabel = formatUserDate(now);
     dispatch(
@@ -828,10 +822,6 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
     );
   };
 
-  const handleCompleteRitual = (kind: RitualMode) => {
-    setRitualOverride(markRitualDone(kind));
-  };
-
   const allPinnedNotes = useMemo(() => sortPinnedNotes(notes), [notes]);
   const hasPinnedNotes = allPinnedNotes.length > 0;
 
@@ -844,7 +834,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
             (a.updatedAt ?? a.createdAt ?? 0)
         );
 
-    return baseNotes.slice(0, 6);
+    return baseNotes.slice(0, 8);
   }, [notes, hasPinnedNotes, allPinnedNotes]);
 
   const allPinnedIds = useMemo(
@@ -1059,8 +1049,8 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         className="w-full mori-liquid-glass rounded-[28px] p-5 sm:p-6 mb-6"
       >
         {/* Header Row: Date & Summary Counts */}
-        <div className="flex flex-row items-end justify-between gap-4 sm:gap-6 mb-4 sm:mb-5">
-        <div className="min-w-0">
+        <div className="flex flex-col sm:flex-row items-stretch sm:justify-between gap-3.5 sm:gap-6 mb-4 sm:mb-5">
+        <div className="min-w-0 flex flex-col justify-center">
           {greeting && (
             <p
               key={greeting}
@@ -1069,12 +1059,12 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               {greeting}
             </p>
           )}
-          <h1 className="text-[clamp(21px,5.6vw,26px)] sm:text-[36px] font-bold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none whitespace-nowrap">
+          <h1 className="text-[26px] sm:text-[36px] font-bold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none">
             {headerDateLabel}
           </h1>
         </div>
         {mounted && (
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 pb-0.5 sm:pb-1 select-none">
+          <div className="grid grid-cols-3 sm:flex sm:items-stretch gap-2 sm:gap-3 shrink-0 select-none">
             <button
               type="button"
               onClick={() => handleOpenRitual(recommendedRitualMode)}
@@ -1088,7 +1078,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   ? "Open morning kickoff"
                   : "Open evening wind-down"
               }
-              className={`touch-manipulation inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-2.5 sm:px-3 rounded-full text-[12px] font-medium border backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] ${
+              className={`touch-manipulation inline-flex flex-col items-center justify-center gap-1 sm:gap-1.5 self-stretch sm:min-w-[104px] px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl sm:rounded-[18px] text-[12px] font-medium border backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] ${
                 recommendedRitualMode === "morning"
                   ? overdueTasks.length > 0 && !ritualState?.morningDone
                     ? "bg-amber-200/55 border-amber-500/25 text-amber-950 dark:bg-amber-400/15 dark:border-amber-300/25 dark:text-amber-200 dark:hover:bg-amber-400/20"
@@ -1096,68 +1086,45 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   : "bg-indigo-200/45 border-indigo-500/20 text-indigo-950 dark:bg-indigo-400/15 dark:border-indigo-300/20 dark:text-indigo-200 dark:hover:bg-indigo-400/20"
               }`}
             >
-              {recommendedRitualMode === "morning" ? (
-                <WbSunnyOutlined className="!text-[15px] text-amber-600 dark:text-amber-300" />
-              ) : (
-                <NightsStayOutlined className="!text-[15px] text-indigo-600 dark:text-indigo-300" />
-              )}
-              <span className="hidden sm:inline">
+              <span className="inline-flex items-center justify-center gap-1.5 leading-none">
+                {recommendedRitualMode === "morning" ? (
+                  <WbSunnyOutlined className="!text-[18px] sm:!text-[19px] text-amber-600 dark:text-amber-300" />
+                ) : (
+                  <NightsStayOutlined className="!text-[18px] sm:!text-[19px] text-indigo-600 dark:text-indigo-300" />
+                )}
+                {recommendedRitualMode === "morning" &&
+                  overdueTasks.length > 0 &&
+                  !ritualState?.morningDone && (
+                    <span className="px-1.5 py-0.5 rounded-md text-[10.5px] font-bold leading-none bg-amber-600/15 dark:bg-amber-300/20">
+                      {overdueTasks.length}
+                    </span>
+                  )}
+              </span>
+              <span className="text-[11.5px] sm:text-[12px] leading-none tracking-[-0.01em] whitespace-nowrap">
                 {recommendedRitualMode === "morning" ? "Kickoff" : "Wind down"}
               </span>
-              {recommendedRitualMode === "morning" &&
-                overdueTasks.length > 0 &&
-                !ritualState?.morningDone && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10.5px] font-bold bg-amber-600/15 dark:bg-amber-300/20">
-                    {overdueTasks.length}
-                  </span>
-                )}
             </button>
             <button
               type="button"
-              onMouseEnter={() => setTasksPillHovered(true)}
-              onMouseLeave={() => setTasksPillHovered(false)}
               onClick={() => {
                 triggerHaptic("light");
-                if (typeof window !== "undefined" && window.innerWidth < 640) {
-                  const now = Date.now();
-                  if (now - lastTasksTapRef.current < 320) {
-                    lastTasksTapRef.current = 0;
-                    if (tasksTimerRef.current) {
-                      window.clearTimeout(tasksTimerRef.current);
-                    }
-                    setTasksCountVisible(false);
-                    onNavigateTab("tasks");
-                    return;
-                  }
-                  lastTasksTapRef.current = now;
-                  replayMobileTasksCount();
-                  return;
-                }
-                if (tasksTimerRef.current) {
-                  window.clearTimeout(tasksTimerRef.current);
-                }
-                setTasksCountVisible(false);
                 onNavigateTab("tasks");
               }}
               aria-label={
                 pendingTodayCount === 0 && totalTodayCount > 0
-                  ? "All caught up — double tap on mobile or click to view tasks"
+                  ? "All done — click to view tasks"
                   : pendingTodayCount > 0
-                  ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left — double tap on mobile or click to view tasks`
-                  : "Clear day — double tap on mobile or click to view tasks"
+                  ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left — click to view tasks`
+                  : "Clear day — click to view tasks"
               }
               title={
                 pendingTodayCount === 0 && totalTodayCount > 0
-                  ? "All caught up"
+                  ? "All done"
                   : pendingTodayCount > 0
                   ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left`
                   : "Clear day"
               }
-              className={`touch-manipulation inline-flex items-center justify-center w-9 h-9 sm:h-8 rounded-full text-[12.5px] font-medium border border-black/[0.06] dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.98] dark:hover:brightness-110 ${
-                tasksPillExpanded
-                  ? "sm:w-auto sm:px-3.5 sm:gap-2"
-                  : "sm:w-8 sm:px-0 sm:gap-0"
-              } ${
+              className={`touch-manipulation inline-flex flex-col items-center justify-center gap-1 sm:gap-1.5 self-stretch sm:min-w-[104px] px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl sm:rounded-[18px] font-medium border border-black/[0.06] dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] hover:brightness-[0.98] dark:hover:brightness-110 ${
                 pendingTodayCount === 0 && totalTodayCount > 0
                   ? "bg-emerald-200/38 text-emerald-950 dark:bg-emerald-400/15 dark:text-emerald-200"
                   : pendingTodayCount > 0
@@ -1165,116 +1132,47 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   : "bg-white/40 text-stone-700 dark:bg-white/10 dark:text-stone-200"
               }`}
             >
-              {/* Animated count -> icon slot (mobile tap & desktop hover) */}
-              <span className="relative w-full h-full sm:w-4 sm:h-4 flex items-center justify-center shrink-0 overflow-hidden">
-                <span
-                  className={`absolute inset-0 flex items-center justify-center text-[13px] sm:text-[12px] font-bold tabular-nums leading-none transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                    tasksCountVisible || tasksPillHovered
-                      ? "translate-y-0 opacity-100"
-                      : "-translate-y-full opacity-0"
-                  }`}
-                >
+              <span className="inline-flex items-center justify-center gap-1.5 leading-none">
+                {pendingTodayCount === 0 && totalTodayCount > 0 ? (
+                  <CheckCircleOutlineRounded className="!block !text-[17px] sm:!text-[18px] opacity-85" />
+                ) : pendingTodayCount > 0 ? (
+                  <ScheduleOutlined className="!block !text-[17px] sm:!text-[18px] opacity-85" />
+                ) : (
+                  <CheckCircleOutlineRounded className="!block !text-[17px] sm:!text-[18px] opacity-85" />
+                )}
+                <span className="text-[14px] sm:text-[15px] font-bold tabular-nums leading-none">
                   {pendingTodayCount}
                 </span>
-                <span
-                  className={`absolute inset-0 flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                    tasksCountVisible || tasksPillHovered
-                      ? "translate-y-full opacity-0"
-                      : "translate-y-0 opacity-100"
-                  }`}
-                >
-                  {pendingTodayCount === 0 && totalTodayCount > 0 ? (
-                    <CheckCircleOutlineRounded className="!block !text-[18px] sm:!text-[16px] opacity-85" />
-                  ) : pendingTodayCount > 0 ? (
-                    <ScheduleOutlined className="!block !text-[18px] sm:!text-[16px] opacity-85" />
-                  ) : (
-                    <CheckCircleOutlineRounded className="!block !text-[18px] sm:!text-[16px] opacity-85" />
-                  )}
-                </span>
               </span>
-
-              {/* Desktop: expanding pill label */}
-              <span
-                className={`hidden sm:inline-block overflow-hidden whitespace-nowrap leading-normal py-0.5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                  tasksPillExpanded
-                    ? "sm:max-w-[140px] sm:opacity-100"
-                    : "sm:max-w-0 sm:opacity-0"
-                }`}
-              >
+              <span className="text-[11.5px] sm:text-[12px] leading-none tracking-[-0.01em] whitespace-nowrap opacity-85">
                 {pendingTodayCount === 0 && totalTodayCount > 0
-                  ? "All caught up"
+                  ? "All done"
                   : pendingTodayCount > 0
-                  ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left`
+                  ? pendingTodayCount === 1
+                    ? "Task left"
+                    : "Tasks left"
                   : "Clear day"}
               </span>
             </button>
 
             <button
               type="button"
-              onMouseEnter={() => setNotesPillHovered(true)}
-              onMouseLeave={() => setNotesPillHovered(false)}
               onClick={() => {
                 triggerHaptic("light");
-                if (typeof window !== "undefined" && window.innerWidth < 640) {
-                  const now = Date.now();
-                  if (now - lastNotesTapRef.current < 320) {
-                    lastNotesTapRef.current = 0;
-                    if (notesTimerRef.current) {
-                      window.clearTimeout(notesTimerRef.current);
-                    }
-                    setNotesCountVisible(false);
-                    onNavigateTab("notes");
-                    return;
-                  }
-                  lastNotesTapRef.current = now;
-                  replayMobileNotesCount();
-                  return;
-                }
-                if (notesTimerRef.current) {
-                  window.clearTimeout(notesTimerRef.current);
-                }
-                setNotesCountVisible(false);
                 onNavigateTab("notes");
               }}
-              aria-label={`${notes.length} ${notes.length === 1 ? "note" : "notes"} — double tap on mobile or click to view notes`}
+              aria-label={`${notes.length} ${notes.length === 1 ? "note" : "notes"} — click to view notes`}
               title={`${notes.length} ${notes.length === 1 ? "note" : "notes"}`}
-              className={`touch-manipulation inline-flex items-center justify-center w-9 h-9 sm:h-8 rounded-full text-[12.5px] font-medium bg-[#fbe89d]/42 text-stone-800 border border-black/[0.06] dark:bg-amber-400/15 dark:text-amber-200 dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none active:scale-[0.95] hover:brightness-[0.98] dark:hover:brightness-110 ${
-                notesPillExpanded
-                  ? "sm:w-auto sm:px-3.5 sm:gap-2"
-                  : "sm:w-8 sm:px-0 sm:gap-0"
-              }`}
+              className="touch-manipulation inline-flex flex-col items-center justify-center gap-1 sm:gap-1.5 self-stretch sm:min-w-[104px] px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl sm:rounded-[18px] font-medium bg-[#fbe89d]/42 text-stone-800 border border-black/[0.06] dark:bg-amber-400/15 dark:text-amber-200 dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] hover:brightness-[0.98] dark:hover:brightness-110"
             >
-              {/* Animated count -> icon slot (mobile tap & desktop hover) */}
-              <span className="relative w-full h-full sm:w-4 sm:h-4 flex items-center justify-center shrink-0 overflow-hidden">
-                <span
-                  className={`absolute inset-0 flex items-center justify-center text-[13px] sm:text-[12px] font-bold tabular-nums leading-none transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                    notesCountVisible || notesPillHovered
-                      ? "translate-y-0 opacity-100"
-                      : "-translate-y-full opacity-0"
-                  }`}
-                >
+              <span className="inline-flex items-center justify-center gap-1.5 leading-none">
+                <StickyNote2Outlined className="!block !text-[17px] sm:!text-[18px] opacity-85" />
+                <span className="text-[14px] sm:text-[15px] font-bold tabular-nums leading-none">
                   {notes.length}
                 </span>
-                <span
-                  className={`absolute inset-0 flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                    notesCountVisible || notesPillHovered
-                      ? "translate-y-full opacity-0"
-                      : "translate-y-0 opacity-100"
-                  }`}
-                >
-                  <StickyNote2Outlined className="!block !text-[18px] sm:!text-[16px] opacity-85" />
-                </span>
               </span>
-
-              {/* Desktop: expanding pill label */}
-              <span
-                className={`hidden sm:inline-block overflow-hidden whitespace-nowrap leading-normal py-0.5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                  notesPillExpanded
-                    ? "sm:max-w-[120px] sm:opacity-100"
-                    : "sm:max-w-0 sm:opacity-0"
-                }`}
-              >
-                {notes.length} {notes.length === 1 ? "note" : "notes"}
+              <span className="text-[11.5px] sm:text-[12px] leading-none tracking-[-0.01em] whitespace-nowrap opacity-85">
+                {notes.length === 1 ? "Note" : "Notes"}
               </span>
             </button>
           </div>
@@ -1610,7 +1508,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         {/* Left Column: Unified Focus + Today Panel (Liquid Glass) */}
         <section
           aria-label="Focus and today's tasks"
-          className="w-full lg:w-[320px] xl:w-[360px] shrink-0 mori-liquid-glass rounded-[28px] p-5 sm:p-6 flex flex-col text-stone-900 dark:text-stone-50"
+          className="w-full lg:w-[320px] shrink-0 mori-liquid-glass rounded-[28px] p-5 sm:p-6 flex flex-col text-stone-900 dark:text-stone-50"
         >
           {mounted && (
             <div className="pb-4 mb-4 border-b border-stone-900/[0.06] dark:border-white/[0.08]">
@@ -1640,7 +1538,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                       : `${pendingTaskCount} tasks pending. Finishing this one first builds calm momentum.`}
                   </p>
 
-                  <div className="flex items-start gap-2.5 px-3.5 py-3 rounded-2xl bg-white/70 dark:bg-white/[0.06] border border-stone-900/[0.06] dark:border-white/[0.06]">
+                  <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-3xl bg-white/70 dark:bg-white/[0.06] border border-stone-900/[0.06] dark:border-white/[0.06]">
                     <TaskCheckbox
                       checked={focusTask.completed}
                       onToggle={handleToggleFocusTask}
@@ -1648,7 +1546,6 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                       ariaLabel={`Mark "${focusTask.title}" as ${
                         focusTask.completed ? "incomplete" : "complete"
                       }`}
-                      className="mt-0.5"
                     />
                     <p
                       className="min-w-0 flex-1 break-words text-[13.5px] font-semibold leading-snug"
@@ -1919,9 +1816,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               </button>
             </div>
           ) : (
-            <div className="flex items-start gap-3.5 sm:gap-4">
+            <div className="flex items-start gap-3 sm:gap-4">
               {columns.map((columnItems, colIndex) => (
-                <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-3.5 sm:gap-4">
+                <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
                   {columnItems.map((item, rowIndex) => {
                     const { note } = item;
                     const dropDelayMs = Math.min(rowIndex * 80 + colIndex * 45, 700);
@@ -1981,8 +1878,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         key={ritualKey}
         open={ritualOpen}
         initialMode={ritualInitialMode}
-        morningDone={Boolean(ritualState?.morningDone)}
-        eveningDone={Boolean(ritualState?.eveningDone)}
+        ritualState={ritualState}
         overdueTasks={overdueTasks}
         todayTasks={todayTasks}
         completedTodayTasks={completedTodayTasks}
@@ -1991,8 +1887,19 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         onMoveTask={handleMoveTaskFromRitual}
         onToggleTask={handleToggleTaskFromRitual}
         onDeleteTask={handleDeleteTaskFromRitual}
-        onSaveReflectionNote={handleSaveRitualReflection}
-        onCompleteRitual={handleCompleteRitual}
+        onSaveRitual={handleSaveRitual}
+        onSaveAsNote={handleSaveRitualAsNote}
+        onUpdateMood={handleUpdateRitualMood}
+        onSelectAnchorTask={handleSelectAnchorTask}
+        onOpenJournal={() => {
+          setRitualOpen(false);
+          setJournalOpen(true);
+        }}
+      />
+      <JournalDrawer
+        open={journalOpen}
+        onClose={() => setJournalOpen(false)}
+        onSaveAsNote={handleSaveRitualAsNote}
       />
     </div>
   );

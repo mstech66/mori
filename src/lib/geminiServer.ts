@@ -1052,10 +1052,10 @@ export async function parseVoiceTranscriptWithGemini(
     "- Ideas, meeting recaps, journal thoughts, recipes, lists of facts, or reference info become a note in `note`.",
     "- If the user mentions BOTH actionable items and general thoughts/info, return BOTH `tasks` and `note` with `recommendedAction: \"both\"`.",
     "- Even if the user only asks for a note, you can omit `tasks` (empty array); if they only mention tasks, set `note` to null.",
-    "- For each task: infer `section` ('today', 'this_week', or 'later'), `dueDisplay` ('Today', 'Tomorrow', 'No date', or short date like 'Fri, Dec 18', optionally with time like 'Today · 5:00 PM'), `recurrence` ('daily', 'weekdays', 'weekly', 'monthly', or null), up to 2 short `#tags`, and optional `subtasks` if they listed steps.",
+    "- For each task: infer `section` ('today', 'this_week', or 'later'), `dueDisplay` ('Today', 'Tomorrow', 'No date', or short date like 'Fri, Dec 18', optionally with time like 'Today · 5:00 PM'), `recurrence` ('daily', 'weekdays', 'weekly', 'monthly', or null — e.g. 'every day'/'every morning' -> 'daily', 'every weekday'/'Mon-Fri' -> 'weekdays', 'every week'/'every Monday' -> 'weekly', 'every month' -> 'monthly'), up to 2 short `#tags`, and optional `subtasks` if they listed steps.",
     "- For `note`: provide a concise `title` (or null if very brief), clean well-structured `content`, up to 3 `#tags`, and a pastel `color` from ['#fbe89d', '#cbe5fa', '#c4f99b', '#dec8fa', '#ffd6ba', '#b8f2e6', '#f8c8dc'].",
     "- Prefer reusing relevant tags from `Existing user tags` when applicable.",
-    "- Write `summary` as a friendly 1-sentence confirmation of what you understood.",
+    "- Write `summary` as a friendly, concise 1-sentence confirmation (under ~14 words) of what you understood.",
   ].join("\n");
 
   const userPrompt = [
@@ -1268,6 +1268,213 @@ export async function parseVoiceTranscriptWithGemini(
       recommendedAction,
       tasks,
       note,
+      source,
+      model,
+    };
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw err;
+    }
+    return {
+      ok: false,
+      code: "UPSTREAM_ERROR",
+      error:
+        err instanceof Error ? err.message : "Failed to reach Gemini API.",
+    };
+  }
+}
+
+
+export interface WeeklyRecapEntry {
+  dateKey: string;
+  morningDone?: boolean;
+  eveningDone?: boolean;
+  morningIntention?: string;
+  eveningReflection?: string;
+  morningMood?: string;
+  eveningMood?: string;
+  focusTaskTitle?: string;
+}
+
+export interface WeeklyRecapInput {
+  userId?: string | null;
+  entries: WeeklyRecapEntry[];
+  guestApiKey?: string | null;
+  guestModel?: string | null;
+  signal?: AbortSignal;
+}
+
+export type WeeklyRecapResult =
+  | {
+      ok: true;
+      title: string;
+      lines: string[];
+      gentleNote: string;
+      source: "personal" | "guest" | "server";
+      model: GeminiModelId;
+    }
+  | {
+      ok: false;
+      code:
+        | "DISABLED"
+        | "NEEDS_API_KEY"
+        | "INVALID_API_KEY"
+        | "RATE_LIMITED"
+        | "UPSTREAM_ERROR";
+      error: string;
+    };
+
+export async function generateGeminiWeeklyRecap(
+  input: WeeklyRecapInput
+): Promise<WeeklyRecapResult> {
+  const resolved = await resolveUserGeminiConfig({
+    userId: input.userId,
+    guestApiKey: input.guestApiKey,
+    guestModel: input.guestModel,
+  });
+
+  if (!resolved.ok) {
+    return resolved;
+  }
+
+  const { apiKey, source, model } = resolved;
+
+  const trimmedEntries = input.entries.slice(0, 14);
+  const entryLines = trimmedEntries
+    .map((e) => {
+      const parts: string[] = [];
+      if (e.morningMood) parts.push(`morning mood: ${e.morningMood}`);
+      if (e.focusTaskTitle)
+        parts.push(`anchor: "${e.focusTaskTitle.slice(0, 160)}"`);
+      if (e.morningIntention)
+        parts.push(`intention: "${e.morningIntention.slice(0, 260)}"`);
+      if (e.eveningMood) parts.push(`evening mood: ${e.eveningMood}`);
+      if (e.eveningReflection)
+        parts.push(`reflection: "${e.eveningReflection.slice(0, 260)}"`);
+      if (parts.length === 0) {
+        const checks = [
+          e.morningDone ? "morning check-in" : null,
+          e.eveningDone ? "evening check-in" : null,
+        ].filter(Boolean);
+        parts.push(checks.length > 0 ? checks.join(", ") : "checked in");
+      }
+      return `- ${e.dateKey}: ${parts.join(" | ")}`;
+    })
+    .join("\n");
+
+  const systemInstruction = [
+    "You are Mori's calm, warm journaling companion writing a short weekly postcard for one user.",
+    "Reflect back what they lived through over the past week using ONLY the entries provided.",
+    "Rules:",
+    "- title: 3 to 6 warm, understated words (e.g. 'A steady, thoughtful week').",
+    "- lines: exactly 3 concise sentences (max 24 words each) weaving together moods, intentions, anchors, and small wins. Never sound corporate, preachy, or guilt-tripping.",
+    "- gentleNote: 1 short, kind closing thought for the week ahead (max 16 words).",
+    "- If there are only 1 or 2 short entries, keep it cozy, honest, and grounded — never invent facts.",
+  ].join("\n");
+
+  const userPrompt = [
+    `Recent daily check-ins (${trimmedEntries.length} ${
+      trimmedEntries.length === 1 ? "day" : "days"
+    }):`,
+    entryLines,
+  ].join("\n");
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+    apiKey
+  )}`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: input.signal,
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemInstruction }],
+        },
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: userPrompt }],
+          },
+        ],
+        generationConfig: buildGenerationConfig(model, 0.45, 512, {
+          type: "OBJECT",
+          properties: {
+            title: { type: "STRING" },
+            lines: {
+              type: "ARRAY",
+              items: { type: "STRING" },
+            },
+            gentleNote: { type: "STRING" },
+          },
+          required: ["title", "lines", "gentleNote"],
+        }),
+      }),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      const message =
+        errBody?.error?.message || `Gemini API returned ${response.status}`;
+      return { ok: false, ...mapGeminiHttpError(response.status, message) };
+    }
+
+    const data = await response.json();
+    const rawText = extractGeminiResponseText(data);
+
+    if (!rawText) {
+      return {
+        ok: false,
+        code: "UPSTREAM_ERROR",
+        error: "Gemini returned an empty recap.",
+      };
+    }
+
+    const parsed = parseGeminiJson<{
+      title?: unknown;
+      lines?: unknown;
+      gentleNote?: unknown;
+    }>(rawText);
+
+    if (!parsed) {
+      return {
+        ok: false,
+        code: "UPSTREAM_ERROR",
+        error: "Could not parse the weekly recap response.",
+      };
+    }
+
+    const title =
+      typeof parsed.title === "string" && parsed.title.trim()
+        ? parsed.title.trim().slice(0, 80)
+        : "Your week in reflection";
+
+    const lines = Array.isArray(parsed.lines)
+      ? parsed.lines
+          .filter((l): l is string => typeof l === "string" && l.trim().length > 0)
+          .map((l) => l.trim().slice(0, 220))
+          .slice(0, 3)
+      : [];
+
+    if (lines.length === 0) {
+      return {
+        ok: false,
+        code: "UPSTREAM_ERROR",
+        error: "Could not format the weekly recap.",
+      };
+    }
+
+    const gentleNote =
+      typeof parsed.gentleNote === "string" && parsed.gentleNote.trim()
+        ? parsed.gentleNote.trim().slice(0, 140)
+        : "Carry whatever felt calm into next week.";
+
+    return {
+      ok: true,
+      title,
+      lines,
+      gentleNote,
       source,
       model,
     };

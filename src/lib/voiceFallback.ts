@@ -61,10 +61,19 @@ function extractSchedule(clause: string): {
   const lower = clause.toLowerCase();
 
   let recurrence: "daily" | "weekdays" | "weekly" | "monthly" | null = null;
-  if (/\bevery\s*day\b|\bdaily\b/.test(lower)) recurrence = "daily";
-  else if (/\bevery\s*weekday\b|\bweekdays\b/.test(lower)) recurrence = "weekdays";
-  else if (/\bevery\s*week\b|\bweekly\b/.test(lower)) recurrence = "weekly";
-  else if (/\bevery\s*month\b|\bmonthly\b/.test(lower)) recurrence = "monthly";
+  if (/\bevery\s*(?:day|morning|evening|night)\b|\bdaily\b/.test(lower)) {
+    recurrence = "daily";
+  } else if (/\bevery\s*weekday\b|\bweekdays\b|\bmon(?:day)?\s*(?:to|through|-)\s*fri(?:day)?\b/.test(lower)) {
+    recurrence = "weekdays";
+  } else if (
+    /\bevery\s*week\b|\bweekly\b|\bevery\s+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/.test(
+      lower
+    )
+  ) {
+    recurrence = "weekly";
+  } else if (/\bevery\s*month\b|\bmonthly\b/.test(lower)) {
+    recurrence = "monthly";
+  }
 
   const timeMatch =
     clause.match(/\b(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i) ||
@@ -134,7 +143,7 @@ function cleanTaskTitle(raw: string): string {
     .replace(/\b(?:at|by)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/gi, " ")
     .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, " ")
     .replace(
-      /\b(?:every\s*(?:day|weekday|week|month)|daily|weekdays|weekly|monthly)\b/gi,
+      /\b(?:every\s*(?:day|morning|evening|night|weekday|week|month|sunday|monday|tuesday|wednesday|thursday|friday|saturday)|daily|weekdays|weekly|monthly)\b/gi,
       " "
     )
     .replace(/#[a-zA-Z0-9_-]+/g, " ")
@@ -307,10 +316,10 @@ export function parseVoiceTranscriptFallback(
 
   const summary =
     recommendedAction === "both"
-      ? `Found ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} and a note from what you said.`
+      ? `I've lined up ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} and a note for you.`
       : recommendedAction === "task"
-      ? `Suggested ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} from your voice note.`
-      : "Suggested creating a note from what you said.";
+      ? `I've lined up ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} from what you said.`
+      : "I've captured a note from what you said.";
 
   return {
     summary,

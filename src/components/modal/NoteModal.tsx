@@ -117,18 +117,14 @@ const isDarkColor = (hexColor?: string): boolean => {
 
 const DEFAULT_MODAL_WIDTH = 680;
 const DEFAULT_MODAL_HEIGHT = 650;
-const MAXIMIZE_SNAP_THRESHOLD = 8;
 
-type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+type ResizeEdge = "s" | "e" | "w" | "se" | "sw";
 
 const RESIZE_CURSORS: Record<ResizeEdge, string> = {
-  n: "ns-resize",
   s: "ns-resize",
   e: "ew-resize",
   w: "ew-resize",
-  ne: "nesw-resize",
   sw: "nesw-resize",
-  nw: "nwse-resize",
   se: "nwse-resize",
 };
 
@@ -896,33 +892,35 @@ const NoteModal: React.FC = () => {
     edge: ResizeEdge,
     e: React.PointerEvent<HTMLDivElement>
   ) => {
-    if (isExpanded || e.button !== 0) return;
+    if (e.button !== 0) return;
 
     const { maxWidth, maxHeight } = getExpandedModalBounds();
-    const canResizeWidth = maxWidth > DEFAULT_MODAL_WIDTH + MAXIMIZE_SNAP_THRESHOLD + 4;
-    const canResizeHeight = maxHeight > DEFAULT_MODAL_HEIGHT + MAXIMIZE_SNAP_THRESHOLD + 4;
+    const minWidth = Math.min(DEFAULT_MODAL_WIDTH, maxWidth);
+    const minHeight = Math.min(DEFAULT_MODAL_HEIGHT, maxHeight);
     const hasHorizontal = edge.includes("e") || edge.includes("w");
-    const hasVertical = edge.includes("n") || edge.includes("s");
-
-    if ((hasHorizontal && !canResizeWidth) || (hasVertical && !canResizeHeight)) {
-      return;
-    }
+    const hasVertical = edge.includes("s");
 
     e.preventDefault();
     e.stopPropagation();
 
     const paperRect =
       modalContainerRef.current?.parentElement?.getBoundingClientRect();
-    const startWidth = Math.max(
-      DEFAULT_MODAL_WIDTH,
-      Math.round(
-        paperRect?.width ?? modalSize?.width ?? DEFAULT_MODAL_WIDTH
+    const startWidth = Math.round(
+      Math.max(
+        minWidth,
+        Math.min(
+          paperRect?.width ?? modalSize?.width ?? DEFAULT_MODAL_WIDTH,
+          maxWidth
+        )
       )
     );
-    const startHeight = Math.max(
-      DEFAULT_MODAL_HEIGHT,
-      Math.round(
-        paperRect?.height ?? modalSize?.height ?? DEFAULT_MODAL_HEIGHT
+    const startHeight = Math.round(
+      Math.max(
+        minHeight,
+        Math.min(
+          paperRect?.height ?? modalSize?.height ?? DEFAULT_MODAL_HEIGHT,
+          maxHeight
+        )
       )
     );
     const startX = e.clientX;
@@ -932,6 +930,11 @@ const NoteModal: React.FC = () => {
     const prevCursor = document.body.style.cursor;
     document.body.style.userSelect = "none";
     document.body.style.cursor = RESIZE_CURSORS[edge];
+
+    if (isExpanded) {
+      setIsExpanded(false);
+      dispatch(modalActions.setAlwaysOpenFullscreen(false));
+    }
 
     setIsResizing(true);
     latestDragSizeRef.current = { width: startWidth, height: startHeight };
@@ -950,6 +953,8 @@ const NoteModal: React.FC = () => {
       const dx = moveEvent.clientX - startX;
       const dy = moveEvent.clientY - startY;
       const bounds = getExpandedModalBounds();
+      const curMinWidth = Math.min(DEFAULT_MODAL_WIDTH, bounds.maxWidth);
+      const curMinHeight = Math.min(DEFAULT_MODAL_HEIGHT, bounds.maxHeight);
 
       // Modal is centered by Dialog flex layout, so 2x delta keeps the dragged edge under the cursor
       let rawWidth = startWidth;
@@ -958,44 +963,13 @@ const NoteModal: React.FC = () => {
 
       let rawHeight = startHeight;
       if (edge.includes("s")) rawHeight = startHeight + dy * 2;
-      else if (edge.includes("n")) rawHeight = startHeight - dy * 2;
-
-      const hitMaxWidth =
-        hasHorizontal &&
-        bounds.maxWidth > DEFAULT_MODAL_WIDTH + MAXIMIZE_SNAP_THRESHOLD + 4 &&
-        rawWidth >= bounds.maxWidth - MAXIMIZE_SNAP_THRESHOLD;
-      const hitMaxHeight =
-        hasVertical &&
-        bounds.maxHeight > DEFAULT_MODAL_HEIGHT + MAXIMIZE_SNAP_THRESHOLD + 4 &&
-        rawHeight >= bounds.maxHeight - MAXIMIZE_SNAP_THRESHOLD;
-
-      if (hitMaxWidth || hitMaxHeight) {
-        cleanup();
-        latestDragSizeRef.current = null;
-        setDragSize(null);
-        setIsResizing(false);
-        setIsExpanded(true);
-        dispatch(modalActions.setAlwaysOpenFullscreen(true));
-        return;
-      }
-
-      const maxAllowedWidth = Math.max(
-        DEFAULT_MODAL_WIDTH,
-        bounds.maxWidth - MAXIMIZE_SNAP_THRESHOLD - 1
-      );
-      const maxAllowedHeight = Math.max(
-        DEFAULT_MODAL_HEIGHT,
-        bounds.maxHeight - MAXIMIZE_SNAP_THRESHOLD - 1
-      );
 
       const nextWidth = hasHorizontal
-        ? Math.round(
-            Math.max(DEFAULT_MODAL_WIDTH, Math.min(rawWidth, maxAllowedWidth))
-          )
+        ? Math.round(Math.max(curMinWidth, Math.min(rawWidth, bounds.maxWidth)))
         : startWidth;
       const nextHeight = hasVertical
         ? Math.round(
-            Math.max(DEFAULT_MODAL_HEIGHT, Math.min(rawHeight, maxAllowedHeight))
+            Math.max(curMinHeight, Math.min(rawHeight, bounds.maxHeight))
           )
         : startHeight;
 
@@ -1073,66 +1047,47 @@ const NoteModal: React.FC = () => {
         onDrop={handleDrop}
         className="relative flex flex-col h-full min-h-0"
       >
-        {/* Resize handles (edges and corners) when not maximized */}
-        {!isExpanded && (
-          <>
-            <div
-              onPointerDown={(e) => handleResizePointerDown("n", e)}
-              aria-hidden="true"
-              className="hidden sm:block absolute top-0 left-3.5 right-3.5 h-1.5 z-30 cursor-ns-resize touch-none"
+        {/* Resize handles (all sides except top) */}
+        <div
+          onPointerDown={(e) => handleResizePointerDown("s", e)}
+          aria-hidden="true"
+          className="hidden sm:block absolute bottom-0 left-5 right-5 h-3 z-40 cursor-ns-resize touch-none"
+        />
+        <div
+          onPointerDown={(e) => handleResizePointerDown("w", e)}
+          aria-hidden="true"
+          className="hidden sm:block absolute left-0 top-7 bottom-5 w-3 z-40 cursor-ew-resize touch-none"
+        />
+        <div
+          onPointerDown={(e) => handleResizePointerDown("e", e)}
+          aria-hidden="true"
+          className="hidden sm:block absolute right-0 top-7 bottom-5 w-3 z-40 cursor-ew-resize touch-none"
+        />
+        <div
+          onPointerDown={(e) => handleResizePointerDown("sw", e)}
+          aria-hidden="true"
+          className="hidden sm:block absolute bottom-0 left-0 w-5 h-5 z-40 cursor-nesw-resize touch-none"
+        />
+        <div
+          onPointerDown={(e) => handleResizePointerDown("se", e)}
+          aria-hidden="true"
+          className="hidden sm:block group absolute bottom-0 right-0 w-5 h-5 z-40 cursor-nwse-resize touch-none"
+        >
+          <svg
+            viewBox="0 0 12 12"
+            fill="none"
+            className={`w-2.5 h-2.5 absolute bottom-1.5 right-1.5 opacity-0 group-hover:opacity-60 transition-opacity ${
+              isDark ? "text-white" : "text-stone-700"
+            }`}
+          >
+            <path
+              d="M10 3L3 10M10 7L7 10"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
             />
-            <div
-              onPointerDown={(e) => handleResizePointerDown("s", e)}
-              aria-hidden="true"
-              className="hidden sm:block absolute bottom-0 left-3.5 right-3.5 h-1.5 z-30 cursor-ns-resize touch-none"
-            />
-            <div
-              onPointerDown={(e) => handleResizePointerDown("w", e)}
-              aria-hidden="true"
-              className="hidden sm:block absolute left-0 top-3.5 bottom-3.5 w-1.5 z-30 cursor-ew-resize touch-none"
-            />
-            <div
-              onPointerDown={(e) => handleResizePointerDown("e", e)}
-              aria-hidden="true"
-              className="hidden sm:block absolute right-0 top-3.5 bottom-3.5 w-1.5 z-30 cursor-ew-resize touch-none"
-            />
-            <div
-              onPointerDown={(e) => handleResizePointerDown("nw", e)}
-              aria-hidden="true"
-              className="hidden sm:block absolute top-0 left-0 w-3.5 h-3.5 z-30 cursor-nwse-resize touch-none"
-            />
-            <div
-              onPointerDown={(e) => handleResizePointerDown("ne", e)}
-              aria-hidden="true"
-              className="hidden sm:block absolute top-0 right-0 w-3.5 h-3.5 z-30 cursor-nesw-resize touch-none"
-            />
-            <div
-              onPointerDown={(e) => handleResizePointerDown("sw", e)}
-              aria-hidden="true"
-              className="hidden sm:block absolute bottom-0 left-0 w-3.5 h-3.5 z-30 cursor-nesw-resize touch-none"
-            />
-            <div
-              onPointerDown={(e) => handleResizePointerDown("se", e)}
-              aria-hidden="true"
-              className="hidden sm:block group absolute bottom-0 right-0 w-4 h-4 z-30 cursor-nwse-resize touch-none"
-            >
-              <svg
-                viewBox="0 0 12 12"
-                fill="none"
-                className={`w-2.5 h-2.5 absolute bottom-1.5 right-1.5 opacity-0 group-hover:opacity-60 transition-opacity ${
-                  isDark ? "text-white" : "text-stone-700"
-                }`}
-              >
-                <path
-                  d="M10 3L3 10M10 7L7 10"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
-          </>
-        )}
+          </svg>
+        </div>
         {/* Hidden file input for multiple image browsing */}
         <input
           ref={fileInputRef}
