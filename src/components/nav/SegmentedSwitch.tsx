@@ -194,7 +194,7 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      className={`inline-flex items-center rounded-full bg-white/[0.68] dark:bg-[#18191b]/[0.72] backdrop-blur-2xl backdrop-saturate-150 border border-white/60 dark:border-white/[0.14] shadow-[0_12px_36px_-8px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_14px_40px_-8px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.16)] sm:bg-white/[0.58] sm:dark:bg-[#1c1e1d]/[0.62] sm:border-stone-900/[0.06] sm:dark:border-white/[0.09] sm:shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] sm:dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-1 select-none touch-none ${
+      className={`inline-flex items-center font-google-sans rounded-full bg-white/[0.68] dark:bg-[#18191b]/[0.72] backdrop-blur-2xl backdrop-saturate-150 border border-white/60 dark:border-white/[0.14] shadow-[0_12px_36px_-8px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_14px_40px_-8px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.16)] sm:bg-white/[0.58] sm:dark:bg-[#1c1e1d]/[0.62] sm:border-stone-900/[0.06] sm:dark:border-white/[0.09] sm:shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] sm:dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] p-1 select-none touch-none ${
         isDragging ? "!cursor-grabbing" : "!cursor-pointer"
       } ${className}`}
     >

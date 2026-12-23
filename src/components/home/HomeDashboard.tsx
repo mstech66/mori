@@ -1525,7 +1525,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
               {focusTask ? (
                 <>
-                  <h2 className="text-[17px] font-display font-bold leading-snug tracking-tight mb-1 text-stone-950 dark:text-stone-50">
+                  <h2 className="text-[17px] font-display font-medium leading-snug tracking-[-0.02em] mb-1 text-stone-950 dark:text-stone-50">
                     {focusTask.section === "overdue"
                       ? "Clear this overdue task first"
                       : focusTask.section === "today"
@@ -1579,7 +1579,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 </>
               ) : totalTodayCount > 0 && doneTodayCount === totalTodayCount ? (
                 <>
-                  <h2 className="text-[17px] font-display font-bold leading-snug tracking-tight mb-1 text-stone-950 dark:text-stone-50">
+                  <h2 className="text-[17px] font-display font-medium leading-snug tracking-[-0.02em] mb-1 text-stone-950 dark:text-stone-50">
                     Breathe easy — today is clear
                   </h2>
                   <p className="text-[12.5px] leading-relaxed text-stone-700/90 dark:text-stone-300/85">
@@ -1589,7 +1589,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 </>
               ) : (
                 <>
-                  <h2 className="text-[17px] font-display font-bold leading-snug tracking-tight mb-1 text-stone-950 dark:text-stone-50">
+                  <h2 className="text-[17px] font-display font-medium leading-snug tracking-[-0.02em] mb-1 text-stone-950 dark:text-stone-50">
                     Nothing urgent right now
                   </h2>
                   <p className="text-[12.5px] leading-relaxed text-stone-700/90 dark:text-stone-300/85">
@@ -1604,7 +1604,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           <div className="flex flex-col">
           {/* Section Header */}
           <div className="flex items-center justify-between">
-            <h2 className="text-[18px] font-display font-bold tracking-tight text-stone-900 dark:text-stone-100">
+            <h2 className="text-[18px] font-display font-medium tracking-[-0.02em] text-stone-900 dark:text-stone-100">
               Today
             </h2>
             {mounted ? (

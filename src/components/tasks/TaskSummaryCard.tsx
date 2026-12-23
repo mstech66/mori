@@ -828,7 +828,7 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
                   loading ? "opacity-55" : "opacity-100"
                 }`}
               >
-                <h2 className="font-display text-[20px] sm:text-[21px] font-bold text-stone-950 dark:text-stone-50 leading-[1.25] tracking-[-0.02em] mb-2 min-h-[1.3em]">
+                <h2 className="font-display text-[20px] sm:text-[21px] font-medium text-stone-950 dark:text-stone-50 leading-[1.25] tracking-[-0.025em] mb-2 min-h-[1.3em]">
                   {typedHeadline}
                   {isTyping && activeLineIndex === 0 && TypingCursor}
                 </h2>
@@ -865,7 +865,7 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
               </div>
             ) : (
               <>
-                <h2 className="font-display text-[20px] sm:text-[21px] font-bold text-stone-950 dark:text-stone-50 leading-[1.25] tracking-[-0.02em] mb-2">
+                <h2 className="font-display text-[20px] sm:text-[21px] font-medium text-stone-950 dark:text-stone-50 leading-[1.25] tracking-[-0.025em] mb-2">
                   {pendingCount === 0
                     ? "All tasks completed"
                     : `${pendingCount} pending ${pendingCount === 1 ? "task" : "tasks"}`}

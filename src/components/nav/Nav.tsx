@@ -139,7 +139,7 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
 
   return (
     <nav className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-5 pb-4 sm:py-6 flex items-center justify-between gap-3 sm:gap-2">
-      <span className="inline-flex items-center h-9 text-xl sm:text-2xl font-display font-bold leading-none tracking-tight text-stone-900 dark:text-stone-100 select-none shrink-0">
+      <span className="inline-flex items-center h-9 font-google-sans text-xl sm:text-2xl font-semibold leading-none tracking-[-0.03em] text-stone-900 dark:text-stone-100 select-none shrink-0">
         mori.
       </span>
 

@@ -3,6 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { get as idbGet, set as idbSet } from "idb-keyval";
 import { getLinkDomain } from "./links";
+import {
+  GoogleMapsPlaceInfo,
+  isGoogleMapsUrl,
+  isShortGoogleMapsUrl,
+  parseGoogleMapsUrl,
+} from "./googleMaps";
 
 export interface LinkPreviewData {
   url: string;
@@ -13,6 +19,7 @@ export interface LinkPreviewData {
   favicon?: string;
   siteName?: string;
   fallback?: boolean;
+  map?: GoogleMapsPlaceInfo;
 }
 
 export interface LinkPreviewState {
@@ -35,6 +42,19 @@ const memoryCache = new Map<string, LinkPreviewData>();
 const inflightRequests = new Map<string, Promise<LinkPreviewData>>();
 
 function buildClientFallback(url: string): LinkPreviewData {
+  const mapInfo = isGoogleMapsUrl(url) ? parseGoogleMapsUrl(url, url) : null;
+  if (mapInfo) {
+    return {
+      url,
+      domain: "google.com/maps",
+      title: mapInfo.placeName,
+      description: mapInfo.subtitle,
+      favicon: "https://www.google.com/favicon.ico",
+      siteName: "Google Maps",
+      map: mapInfo,
+      fallback: mapInfo.isShortUrl,
+    };
+  }
   const domain = getLinkDomain(url);
   let favicon: string | undefined;
   try {
@@ -55,6 +75,24 @@ function buildClientFallback(url: string): LinkPreviewData {
 export async function fetchLinkPreview(url: string): Promise<LinkPreviewData> {
   const mem = memoryCache.get(url);
   if (mem) return mem;
+
+  // Full Google Maps links can be parsed synchronously without any network round-trip
+  if (isGoogleMapsUrl(url) && !isShortGoogleMapsUrl(url)) {
+    const mapInfo = parseGoogleMapsUrl(url, url);
+    if (mapInfo) {
+      const immediate: LinkPreviewData = {
+        url,
+        domain: "google.com/maps",
+        title: mapInfo.placeName,
+        description: mapInfo.subtitle,
+        favicon: "https://www.google.com/favicon.ico",
+        siteName: "Google Maps",
+        map: mapInfo,
+      };
+      memoryCache.set(url, immediate);
+      return immediate;
+    }
+  }
 
   const existing = inflightRequests.get(url);
   if (existing) return existing;
@@ -129,6 +167,23 @@ export function useLinkPreviews(
     if (toFetch.length === 0) return;
 
     for (const u of toFetch) {
+      // Seed full Google Maps links synchronously into memory cache
+      if (isGoogleMapsUrl(u) && !isShortGoogleMapsUrl(u)) {
+        const mapInfo = parseGoogleMapsUrl(u, u);
+        if (mapInfo) {
+          const immediate: LinkPreviewData = {
+            url: u,
+            domain: "google.com/maps",
+            title: mapInfo.placeName,
+            description: mapInfo.subtitle,
+            favicon: "https://www.google.com/favicon.ico",
+            siteName: "Google Maps",
+            map: mapInfo,
+          };
+          memoryCache.set(u, immediate);
+          continue;
+        }
+      }
       fetchLinkPreview(u).then((data) => {
         if (cancelled) return;
         setFetched((prev) => ({
@@ -146,7 +201,21 @@ export function useLinkPreviews(
   return useMemo(() => {
     const result: Record<string, LinkPreviewState> = {};
     for (const u of stableUrls) {
-      const data = memoryCache.get(u) ?? fetched[u];
+      let data = memoryCache.get(u) ?? fetched[u];
+      if (!data && isGoogleMapsUrl(u) && !isShortGoogleMapsUrl(u)) {
+        const mapInfo = parseGoogleMapsUrl(u, u);
+        if (mapInfo) {
+          data = {
+            url: u,
+            domain: "google.com/maps",
+            title: mapInfo.placeName,
+            description: mapInfo.subtitle,
+            favicon: "https://www.google.com/favicon.ico",
+            siteName: "Google Maps",
+            map: mapInfo,
+          };
+        }
+      }
       result[u] = data ? { status: "ready", data } : { status: "loading" };
     }
     return result;

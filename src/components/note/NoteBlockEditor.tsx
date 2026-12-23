@@ -16,6 +16,7 @@ import {
   Code,
   ContentCopyOutlined,
   DeleteOutline,
+  FlightTakeoffRounded,
   MoreHoriz,
   MoreVert,
   TableChartOutlined,
@@ -24,6 +25,7 @@ import {
 import {
   copyTableToClipboard,
   createBlockId,
+  createEmptyFlightData,
   detectCodeSnippetFromPaste,
   NoteBlock,
   parseTableFromClipboard,
@@ -31,6 +33,9 @@ import {
   TableData,
 } from "@/lib/noteContent";
 import { parseTextWithLinks } from "@/lib/links";
+import { isGoogleMapsUrl } from "@/lib/googleMaps";
+import InlineMapCard from "./InlineMapCard";
+import InlineFlightCard from "./InlineFlightCard";
 import {
   editableDomToNoteText,
   FontColorKey,
@@ -60,6 +65,7 @@ export interface NoteBlockEditorHandle {
   insertCodeAtActive: () => void;
   insertChecklistAtActive: () => void;
   insertTableAtActive: () => void;
+  insertFlightAtActive: () => void;
   applyHeading: (style: HeadingStyle) => void;
   toggleBold: () => void;
   toggleItalic: () => void;
@@ -406,6 +412,12 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         description: "Insert a 2×2 table",
         keywords: ["table", "grid", "rows", "columns"],
       },
+      {
+        id: "flight" as const,
+        label: "Flight",
+        description: "Add a boarding-pass card",
+        keywords: ["flight", "plane", "travel", "trip", "boarding", "airport", "ticket"],
+      },
     ];
 
     const filteredSlashCommands = slashMenu
@@ -420,7 +432,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       : [];
 
     const executeSlashCommand = (
-      commandId: "checklist" | "code" | "table"
+      commandId: "checklist" | "code" | "table" | "flight"
     ) => {
       if (!slashMenu) return;
       const { blockIndex, slashIndex, caretIndex } = slashMenu;
@@ -438,6 +450,14 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           { headers: ["Column 1", "Column 2"], rows: [["", ""]] },
           true
         );
+      } else if (commandId === "flight") {
+        const newFlightBlock: NoteBlock = {
+          id: createBlockId(),
+          type: "flight",
+          data: createEmptyFlightData(),
+        };
+        insertBlockInText(blockIndex, slashIndex, caretIndex, newFlightBlock);
+        activeBlockIdRef.current = newFlightBlock.id;
       }
     };
 
@@ -580,6 +600,33 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       insertTableBlockInText(blockIndex, caret, caret, defaultTable, true);
     };
 
+    const triggerFlightInsertForBlock = (blockIndex: number) => {
+      const block = blocks[blockIndex];
+      const newFlightBlock: NoteBlock = {
+        id: createBlockId(),
+        type: "flight",
+        data: createEmptyFlightData(),
+      };
+      if (!block || block.type !== "text") {
+        pushUndoSnapshot(blocks);
+        const insertAt = block ? blockIndex + 1 : blocks.length;
+        onChange([
+          ...blocks.slice(0, insertAt),
+          newFlightBlock,
+          ...blocks.slice(insertAt),
+        ]);
+        activeBlockIdRef.current = newFlightBlock.id;
+        return;
+      }
+
+      const richEl = richEditorRefs.current[block.id];
+      const caret = richEl
+        ? getCaretOffsetInEditable(richEl)
+        : block.text.length;
+      insertBlockInText(blockIndex, caret, caret, newFlightBlock);
+      activeBlockIdRef.current = newFlightBlock.id;
+    };
+
     useImperativeHandle(ref, () => ({
       focusFirst: () => {
         const first = blocks[0];
@@ -607,6 +654,13 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           ? blocks.findIndex((b) => b.id === activeId)
           : blocks.length - 1;
         triggerTableInsertForBlock(idx >= 0 ? idx : 0);
+      },
+      insertFlightAtActive: () => {
+        const activeId = activeBlockIdRef.current;
+        const idx = activeId
+          ? blocks.findIndex((b) => b.id === activeId)
+          : blocks.length - 1;
+        triggerFlightInsertForBlock(idx >= 0 ? idx : 0);
       },
       applyHeading: (style: HeadingStyle) => {
         const active = getActiveRichEditor();
@@ -693,7 +747,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         const lineIndex = value.slice(0, slashIndex).split("\n").length - 1;
         const lineHeight = 24;
         const menuWidth = 248;
-        const menuHeight = 176;
+        const menuHeight = 232;
         const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
         const vh = typeof window !== "undefined" ? window.innerHeight : 768;
 
@@ -1070,15 +1124,63 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       if (plain) {
         e.preventDefault();
         e.stopPropagation();
-        const segments = parseTextWithLinks(plain);
-        if (segments.some((s) => s.type === "link")) {
+        const trimmedPlain = plain.trim();
+        const segments = parseTextWithLinks(trimmedPlain);
+        // If pasting a standalone Google Maps URL, immediately turn it into a rounded rectangular map card block
+        if (
+          segments.length === 1 &&
+          segments[0].type === "link" &&
+          isGoogleMapsUrl(segments[0].href)
+        ) {
+          const target = blocks[blockIndex];
+          if (target && target.type === "text") {
+            pushUndoSnapshot(blocks);
+            const before = target.text.slice(0, start).replace(/\r?\n$/, "");
+            const after = target.text.slice(end).replace(/^\r?\n/, "");
+            const newMapBlock: NoteBlock = {
+              id: createBlockId(),
+              type: "map",
+              url: segments[0].href,
+            };
+            const nextBlock = blocks[blockIndex + 1];
+            const reuseNextText =
+              after.length === 0 && nextBlock?.type === "text";
+            const trailingTextBlock: NoteBlock | null = reuseNextText
+              ? null
+              : {
+                  id: createBlockId(),
+                  type: "text",
+                  text: after,
+                };
+            const replacement: NoteBlock[] = [];
+            if (before.length > 0) {
+              replacement.push({ id: createBlockId(), type: "text", text: before });
+            }
+            replacement.push(newMapBlock);
+            if (trailingTextBlock) {
+              replacement.push(trailingTextBlock);
+            }
+            onChange([
+              ...blocks.slice(0, blockIndex),
+              ...replacement,
+              ...blocks.slice(blockIndex + 1),
+            ]);
+            focusBlock(
+              trailingTextBlock ? trailingTextBlock.id : nextBlock.id,
+              0
+            );
+          }
+          return;
+        }
+        const rawSegments = parseTextWithLinks(plain);
+        if (rawSegments.some((s) => s.type === "link")) {
           const escapeHtml = (str: string) =>
             str
               .replace(/&/g, "&amp;")
               .replace(/</g, "&lt;")
               .replace(/>/g, "&gt;")
               .replace(/"/g, "&quot;");
-          const html = segments
+          const html = rawSegments
             .map((seg) =>
               seg.type === "link"
                 ? `<a href="${escapeHtml(seg.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(seg.value)}</a>`
@@ -1449,6 +1551,42 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       return r.cloneRange();
     };
 
+    const insertTextBlockAt = (insertIndex: number) => {
+      pushUndoSnapshot(blocks);
+      const newTextBlock: NoteBlock = {
+        id: createBlockId(),
+        type: "text",
+        text: "",
+      };
+      onChange([
+        ...blocks.slice(0, insertIndex),
+        newTextBlock,
+        ...blocks.slice(insertIndex),
+      ]);
+      activeBlockIdRef.current = newTextBlock.id;
+      focusBlock(newTextBlock.id, 0);
+    };
+
+    const focusOrInsertTextAt = (insertIndex: number) => {
+      const existingNext = blocks[insertIndex];
+      if (existingNext?.type === "text") {
+        focusBlock(existingNext.id, 0);
+        return;
+      }
+      insertTextBlockAt(insertIndex);
+    };
+
+    const renderBlockClickZone = (insertIndex: number, key: string) => (
+      <div
+        key={key}
+        onClick={(e) => {
+          e.stopPropagation();
+          focusOrInsertTextAt(insertIndex);
+        }}
+        className="w-full h-2.5 -my-1 cursor-text"
+      />
+    );
+
     const lastBlock = blocks[blocks.length - 1];
 
     return (
@@ -1456,16 +1594,72 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         onInputCapture={() => {
           justDidStructuralEditRef.current = false;
         }}
-        className="w-full shrink-0 min-h-[140px] space-y-2 pr-0.5 font-content"
+        onClick={(e) => {
+          if (e.target !== e.currentTarget) return;
+          const clickY = e.clientY;
+          const children = Array.from(
+            e.currentTarget.querySelectorAll<HTMLElement>("[data-block-index]")
+          );
+
+          if (children.length > 0) {
+            const firstRect = children[0].getBoundingClientRect();
+            if (clickY < firstRect.top) {
+              focusOrInsertTextAt(0);
+              return;
+            }
+            for (const el of children) {
+              const rect = el.getBoundingClientRect();
+              const idx = Number(el.dataset.blockIndex);
+              if (
+                Number.isFinite(idx) &&
+                clickY >= rect.top &&
+                clickY <= rect.bottom + 8
+              ) {
+                focusOrInsertTextAt(idx + 1);
+                return;
+              }
+            }
+          }
+
+          if (!lastBlock || lastBlock.type !== "text") {
+            const nextText: NoteBlock = {
+              id: createBlockId(),
+              type: "text",
+              text: "",
+            };
+            onChange([...blocks, nextText]);
+            focusBlock(nextText.id, 0);
+          } else {
+            focusBlock(lastBlock.id, lastBlock.text.length);
+          }
+        }}
+        className="w-full grow shrink-0 min-h-[140px] space-y-2 pr-0.5 font-content cursor-text"
       >
         {blocks.map((block, index) => {
+          const nextBlock = blocks[index + 1];
+          const showTopGap = index === 0 && block.type !== "text";
+          const showBetweenGap =
+            block.type !== "text" &&
+            nextBlock !== undefined &&
+            nextBlock.type !== "text";
+
+          const wrapWithGaps = (node: React.ReactNode) => (
+            <React.Fragment key={block.id}>
+              {showTopGap && renderBlockClickZone(0, `gap-top-${block.id}`)}
+              <div data-block-index={index} className="w-full min-w-0">
+                {node}
+              </div>
+              {showBetweenGap &&
+                renderBlockClickZone(index + 1, `gap-after-${block.id}`)}
+            </React.Fragment>
+          );
+
           if (block.type === "code") {
             const isCopied = copiedBlockId === block.id;
             const lineCount = Math.max(2, block.code.split("\n").length);
 
-            return (
+            return wrapWithGaps(
               <div
-                key={block.id}
                 className={`rounded-2xl overflow-hidden border shadow-sm transition-colors ${
                   isDark
                     ? "bg-black/25 border-white/15 text-white/95 focus-within:border-white/30 dark:bg-black/45 dark:text-stone-100"
@@ -1712,10 +1906,54 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
             );
           }
 
+          if (block.type === "map") {
+            return wrapWithGaps(
+              <InlineMapCard
+                url={block.url}
+                isDark={isDark}
+                variant="modal"
+                onRemove={() => removeNonTextBlock(index)}
+              />
+            );
+          }
+
+          if (block.type === "flight") {
+            return wrapWithGaps(
+              <InlineFlightCard
+                data={block.data}
+                isDark={isDark}
+                variant="modal"
+                onChange={(nextData) => {
+                  onChange(
+                    blocks.map((b, idx) =>
+                      idx === index && b.type === "flight"
+                        ? { ...b, data: nextData }
+                        : b
+                    )
+                  );
+                }}
+                onImportFlights={(flights) => {
+                  if (flights.length === 0) return;
+                  pushUndoSnapshot(blocks);
+                  const newFlightBlocks: NoteBlock[] = flights.map((data, i) => ({
+                    id: i === 0 ? block.id : createBlockId(),
+                    type: "flight",
+                    data,
+                  }));
+                  onChange([
+                    ...blocks.slice(0, index),
+                    ...newFlightBlocks,
+                    ...blocks.slice(index + 1),
+                  ]);
+                }}
+                onRemove={() => removeNonTextBlock(index)}
+              />
+            );
+          }
+
           if (block.type === "checklist") {
-            return (
+            return wrapWithGaps(
               <div
-                key={block.id}
                 onFocus={() => {
                   activeBlockIdRef.current = block.id;
                 }}
@@ -1820,9 +2058,8 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           if (block.type === "table") {
             const isCopied = copiedBlockId === block.id;
 
-            return (
+            return wrapWithGaps(
               <div
-                key={block.id}
                 className={`rounded-2xl overflow-hidden border shadow-sm transition-colors ${
                   isDark
                     ? "bg-black/25 border-white/15 text-white/95 focus-within:border-white/30 dark:bg-black/45 dark:text-stone-100"
@@ -2243,6 +2480,11 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           }
 
           const showPlaceholder = index === 0 && blocks.length === 1;
+          const prevBlock = index > 0 ? blocks[index - 1] : null;
+          const hideDuplicatePlaceholder =
+            block.text.length === 0 &&
+            prevBlock?.type === "text" &&
+            prevBlock.text.length === 0;
 
           return (
             <div key={block.id} className="relative">
@@ -2253,6 +2495,8 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                 placeholder={
                   showPlaceholder
                     ? placeholder
+                    : hideDuplicatePlaceholder
+                    ? ""
                     : "Continue writing, or type / for commands..."
                 }
                 minHeightClass={blocks.length === 1 ? "min-h-[120px]" : "min-h-[24px]"}
@@ -2277,17 +2521,20 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           );
         })}
 
-        {(lastBlock?.type === "code" || lastBlock?.type === "table") && (
+        {(lastBlock?.type === "code" ||
+          lastBlock?.type === "table" ||
+          lastBlock?.type === "map" ||
+          lastBlock?.type === "flight") && (
           <button
             type="button"
             onClick={() => ensureTrailingTextBlockAndFocus(blocks.length - 1)}
-            className={`w-full text-left py-1.5 text-xs transition-colors cursor-text ${
+            className={`w-full text-left p-0 m-0 bg-transparent border-0 text-base sm:text-[15px] leading-relaxed transition-colors cursor-text ${
               isDark
-                ? "text-white/40 hover:text-white/70"
-                : "text-stone-500/70 hover:text-stone-700"
+                ? "text-white/40 hover:text-white/60"
+                : "text-stone-500/60 hover:text-stone-600/80"
             }`}
           >
-            Click here or press Ctrl+Enter to continue writing...
+            Continue writing, or type / for commands...
           </button>
         )}
 
@@ -2486,6 +2733,8 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                   ? CheckBoxOutlined
                   : cmd.id === "code"
                   ? Code
+                  : cmd.id === "flight"
+                  ? FlightTakeoffRounded
                   : TableChartOutlined;
               return (
                 <button

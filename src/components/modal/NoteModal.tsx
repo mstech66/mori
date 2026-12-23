@@ -20,6 +20,7 @@ import {
   LinkOutlined,
   ImageOutlined,
   ExpandMoreRounded,
+  FlightTakeoffRounded,
   TableChartOutlined,
   ZoomIn,
   AddPhotoAlternateOutlined,
@@ -1115,7 +1116,7 @@ const NoteModal: React.FC = () => {
           <div
             ref={formatBarRef}
             onMouseDown={(e) => e.preventDefault()}
-            className="flex items-center gap-1.5 sm:gap-2 relative"
+            className="flex items-center gap-1.5 sm:gap-2 relative font-google-sans"
           >
             {/* Aa Style & Size Pill (includes B/I/Highlight/Color on mobile) */}
             <div className="relative">
@@ -1462,7 +1463,7 @@ const NoteModal: React.FC = () => {
                   )
                 }
                 aria-label="Insert block"
-                title="Insert todo list, code block, or table"
+                title="Insert todo list, code block, table, or flight"
                 className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
                   openFormatMenu === "insert"
                     ? isDark
@@ -1535,6 +1536,19 @@ const NoteModal: React.FC = () => {
                   >
                     <TableChartOutlined className="!text-[16px] opacity-80" />
                     <span>Table</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      blockEditorRef.current?.insertFlightAtActive();
+                      setOpenFormatMenu(null);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs font-medium transition-colors cursor-pointer ${
+                      isDark ? "hover:bg-white/10" : "hover:bg-black/[0.06]"
+                    }`}
+                  >
+                    <FlightTakeoffRounded className="!text-[16px] opacity-80" />
+                    <span>Flight</span>
                   </button>
                 </div>
               </div>
@@ -1834,7 +1848,7 @@ const NoteModal: React.FC = () => {
                 : "max-h-0 opacity-0 -translate-y-2 pointer-events-none"
             }`}
           >
-            <div className="space-y-2 pb-1">
+            <div className="space-y-2 pt-1 pb-1">
               {/* Warning notification banner if user reaches limit */}
               {imageWarning && (
                 <div className="p-2.5 px-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-medium flex items-center justify-between animate-in fade-in">
@@ -1851,79 +1865,90 @@ const NoteModal: React.FC = () => {
 
               {images.length > 0 ? (
                 <div className="space-y-2">
-                  {/* Gallery Subheader Bar */}
-                  <div className="flex items-center justify-between px-0.5 text-xs">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`font-semibold ${
-                          isDark ? "text-white/90" : "text-stone-800"
-                        }`}
-                      >
-                        Photos
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                          isDark
-                            ? "bg-white/15 text-white/90"
-                            : "bg-black/10 text-stone-700"
-                        }`}
-                      >
-                        {images.length} / {MAX_IMAGES_PER_NOTE}
-                      </span>
-                      <span
-                        className={`text-[11px] hidden sm:inline ${
-                          isDark ? "text-white/50" : "text-stone-500"
-                        }`}
-                      >
-                        · Click photo to view full screen
+                  {/* Refined Gallery Header */}
+                  <div className="flex items-center justify-between px-1 py-0.5">
+                    <div
+                      className={`inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums tracking-wide select-none ${
+                        isDark ? "text-white/50" : "text-stone-500"
+                      }`}
+                    >
+                      <ImageOutlined className="!text-[13.5px] opacity-75" />
+                      <span>
+                        {images.length === 1
+                          ? "1 photo"
+                          : `${images.length} / ${MAX_IMAGES_PER_NOTE}`}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div
+                      className={`inline-flex items-center gap-0.5 p-0.5 rounded-full backdrop-blur-sm border ${
+                        isDark
+                          ? "bg-white/[0.06] border-white/[0.09]"
+                          : "bg-black/[0.04] border-black/[0.07]"
+                      }`}
+                    >
                       {images.length < MAX_IMAGES_PER_NOTE && (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className={`h-6 px-2.5 rounded-full flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                              isDark
-                                ? "bg-white/15 hover:bg-white/25 text-white"
-                                : "bg-black/10 hover:bg-black/15 text-stone-800"
-                            }`}
-                          >
-                            <AddPhotoAlternateOutlined className="!text-[13px]" />
-                            <span>Add</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setShowUrlInput(!showUrlInput)}
-                            className={`h-6 px-2.5 rounded-full flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                              isDark
-                                ? "bg-white/10 hover:bg-white/20 text-white/80"
-                                : "bg-black/5 hover:bg-black/10 text-stone-700"
-                            }`}
-                          >
-                            <LinkOutlined className="!text-[13px]" />
-                            <span>URL</span>
-                          </button>
+                          <Tooltip title="Add photo" arrow placement="bottom">
+                            <button
+                              type="button"
+                              onClick={() => fileInputRef.current?.click()}
+                              aria-label="Add photo"
+                              className={`w-7 h-7 p-0 m-0 rounded-full flex items-center justify-center leading-none transition-all cursor-pointer ${
+                                isDark
+                                  ? "text-white/70 hover:text-white hover:bg-white/[0.12]"
+                                  : "text-stone-600 hover:text-stone-900 hover:bg-black/[0.08]"
+                              }`}
+                            >
+                              <AddPhotoAlternateOutlined className="!block !text-[16px]" />
+                            </button>
+                          </Tooltip>
+                          <Tooltip title="Add from URL" arrow placement="bottom">
+                            <button
+                              type="button"
+                              onClick={() => setShowUrlInput(!showUrlInput)}
+                              aria-label="Add photo from URL"
+                              aria-pressed={showUrlInput}
+                              className={`w-7 h-7 p-0 m-0 rounded-full flex items-center justify-center leading-none transition-all cursor-pointer ${
+                                showUrlInput
+                                  ? isDark
+                                    ? "bg-white text-stone-900 shadow-xs"
+                                    : "bg-stone-900 text-white shadow-xs"
+                                  : isDark
+                                  ? "text-white/70 hover:text-white hover:bg-white/[0.12]"
+                                  : "text-stone-600 hover:text-stone-900 hover:bg-black/[0.08]"
+                              }`}
+                            >
+                              <LinkOutlined className="!block !text-[16px]" />
+                            </button>
+                          </Tooltip>
                         </>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (images.length > 0) {
-                            void deleteFromImageKit(images);
-                          }
-                          setImages([]);
-                        }}
-                        className={`h-6 px-2 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                          isDark
-                            ? "text-red-300 hover:bg-red-500/20"
-                            : "text-red-600 hover:bg-red-500/10"
+                      <span
+                        aria-hidden="true"
+                        className={`mx-0.5 w-px h-3 ${
+                          isDark ? "bg-white/15" : "bg-black/10"
                         }`}
-                      >
-                        Clear
-                      </button>
+                      />
+                      <Tooltip title="Clear all photos" arrow placement="bottom">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (images.length > 0) {
+                              void deleteFromImageKit(images);
+                            }
+                            setImages([]);
+                          }}
+                          aria-label="Clear all photos"
+                          className={`w-7 h-7 p-0 m-0 rounded-full flex items-center justify-center leading-none transition-all cursor-pointer ${
+                            isDark
+                              ? "text-white/45 hover:text-red-300 hover:bg-red-500/20"
+                              : "text-stone-400 hover:text-red-600 hover:bg-red-500/12"
+                          }`}
+                        >
+                          <DeleteOutlineRounded className="!block !text-[16px]" />
+                        </button>
+                      </Tooltip>
                     </div>
                   </div>
 
@@ -1960,61 +1985,46 @@ const NoteModal: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Multi-Photo Grid */}
+                  {/* Multi-Photo Grid (medium rounded rectangle for single photo, compact grid for 2+) */}
                   {images.length === 1 ? (
-                    /* Single Photo Featured Hero View with Click-to-Fullscreen */
                     <div
                       onClick={() => openFullscreenAt(0)}
-                      className="relative w-full rounded-2xl overflow-hidden border border-black/10 shadow-sm group cursor-pointer"
+                      className={`relative inline-block w-fit max-w-full sm:max-w-[400px] rounded-2xl overflow-hidden group cursor-pointer transition-all duration-200 ${
+                        isDark
+                          ? "ring-1 ring-white/[0.12] shadow-md shadow-black/30 hover:ring-white/25 hover:shadow-lg hover:shadow-black/40 bg-black/20"
+                          : "ring-1 ring-black/[0.08] shadow-sm hover:ring-black/15 hover:shadow-md bg-black/[0.04]"
+                      }`}
                     >
-                      <div className="max-h-[240px] w-full overflow-hidden flex items-center justify-center bg-black/10">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={images[0]}
-                          alt="Note photo preview"
-                          className="w-full h-full object-cover max-h-[240px] transition-transform duration-300 group-hover:scale-102"
-                        />
-                      </div>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={images[0]}
+                        alt="Photo 1"
+                        className="block max-w-full max-h-[240px] w-auto h-auto object-contain group-hover:scale-[1.02] transition-transform duration-300"
+                      />
 
-                      {/* Hover Fullscreen Indicator */}
-                      <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center gap-1.5 text-white transition-opacity duration-200 backdrop-blur-[1px]">
-                        <ZoomIn className="!text-2xl" />
-                        <span className="text-xs font-semibold drop-shadow-sm">
-                          Click to view full screen
+                      {/* Hover View Fullscreen Overlay */}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/15 to-transparent opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-200">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/55 backdrop-blur-md ring-1 ring-white/20 text-white text-[11px] font-medium shadow-sm">
+                          <ZoomIn className="!text-[15px]" />
+                          <span>Expand</span>
                         </span>
                       </div>
 
-                      {/* Photo circle badge */}
-                      <div className="absolute bottom-3 left-3 w-7 h-7 rounded-full bg-white/95 dark:bg-stone-900/90 backdrop-blur-md flex items-center justify-center shadow-md border border-black/5 select-none pointer-events-none">
-                        <ImageOutlined className="!text-[15px] text-stone-800 dark:text-stone-100" />
-                      </div>
-
-                      {/* Actions overlay */}
-                      <div
-                        className="absolute top-3 right-3 flex items-center gap-1.5"
-                        onClick={(e) => e.stopPropagation()}
+                      {/* Remove Single Photo Button */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveImage(0);
+                        }}
+                        className="absolute top-2 right-2 z-20 w-7 h-7 rounded-full bg-black/55 hover:bg-red-600/90 backdrop-blur-md ring-1 ring-white/20 text-white flex items-center justify-center shadow-sm opacity-0 group-hover:opacity-100 transition-all duration-150 cursor-pointer"
+                        title="Remove photo"
+                        aria-label="Remove photo 1"
                       >
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="h-7 px-3 rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-md text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                        >
-                          <FolderOpenOutlined className="!text-[14px]" />
-                          <span>Change</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveImage(0)}
-                          className="w-7 h-7 rounded-full bg-black/60 hover:bg-red-600 text-white backdrop-blur-md flex items-center justify-center shadow-sm transition-colors cursor-pointer"
-                          title="Remove photo"
-                          aria-label="Remove photo"
-                        >
-                          <CloseRounded className="!text-[14px]" />
-                        </button>
-                      </div>
+                        <CloseRounded className="!text-[14px]" />
+                      </button>
                     </div>
                   ) : (
-                    /* 2 to 10 Photos Grid with Individual Fullscreen & Remove */
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-[270px] overflow-y-auto p-0.5 pr-1 no-scrollbar">
                       {images.map((img, idx) => (
                         <div
@@ -2200,7 +2210,7 @@ const NoteModal: React.FC = () => {
                 }
               }}
               placeholder={type === "photo" ? "Photo Title" : "Title"}
-              className={`!w-full !text-2xl sm:!text-[26px] !font-display !font-bold !tracking-tight ${
+              className={`!w-full !text-2xl sm:!text-[26px] !font-display !font-medium !tracking-[-0.025em] ${
                 isDark
                   ? "!text-white placeholder:!text-white/45"
                   : "!text-stone-900 placeholder:!text-stone-500/60"

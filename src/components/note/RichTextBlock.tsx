@@ -677,7 +677,7 @@ export const RichTextBlock: React.FC<RichTextBlockProps> = ({
             }
           }
         }}
-        className={`w-full ${minHeightClass} outline-none border-0 p-0 m-0 text-base sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words [&_h1]:text-[22px] sm:[&_h1]:text-2xl [&_h1]:font-bold [&_h1]:leading-tight [&_h1]:tracking-tight [&_h1]:my-1 [&_h2]:text-[18px] sm:[&_h2]:text-xl [&_h2]:font-bold [&_h2]:leading-snug [&_h2]:my-0.5 [&_h3]:text-[16px] sm:[&_h3]:text-[17px] [&_h3]:font-semibold [&_h3]:leading-snug [&_h3]:my-0.5 [&_strong]:font-bold [&_em]:italic [&_code]:font-mono [&_code]:text-[0.87em] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded-md [&_a]:cursor-pointer ${
+        className={`w-full ${minHeightClass} outline-none border-0 p-0 m-0 text-base sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words [&_h1]:text-[22px] sm:[&_h1]:text-2xl [&_h1]:font-medium [&_h1]:leading-tight [&_h1]:tracking-[-0.025em] [&_h1]:my-1 [&_h2]:text-[18px] sm:[&_h2]:text-xl [&_h2]:font-medium [&_h2]:leading-snug [&_h2]:tracking-[-0.02em] [&_h2]:my-0.5 [&_h3]:text-[16px] sm:[&_h3]:text-[17px] [&_h3]:font-medium [&_h3]:leading-snug [&_h3]:tracking-[-0.015em] [&_h3]:my-0.5 [&_strong]:font-bold [&_em]:italic [&_code]:font-mono [&_code]:text-[0.87em] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded-md [&_a]:cursor-pointer ${
           isDark
             ? "text-white/95 caret-white selection:bg-white/25 [&_code]:bg-white/15 [&_a]:text-sky-200 [&_a]:underline"
             : "text-stone-800 caret-stone-900 selection:bg-stone-900/15 [&_code]:bg-black/[0.07] [&_a]:text-blue-700 [&_a]:underline"

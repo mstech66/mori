@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getLinkDomain } from "@/lib/links";
+import {
+  GoogleMapsPlaceInfo,
+  isGoogleMapsUrl,
+  isShortGoogleMapsUrl,
+  parseGoogleMapsUrl,
+} from "@/lib/googleMaps";
 
 export interface LinkPreviewResponse {
   url: string;
@@ -10,6 +16,7 @@ export interface LinkPreviewResponse {
   favicon?: string;
   siteName?: string;
   fallback?: boolean;
+  map?: GoogleMapsPlaceInfo;
 }
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -286,6 +293,28 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  // Fast path for full (non-shortened) Google Maps URLs: parse directly without waiting on consent HTML
+  if (isGoogleMapsUrl(normalizedUrl) && !isShortGoogleMapsUrl(normalizedUrl)) {
+    const mapInfo = parseGoogleMapsUrl(normalizedUrl, normalizedUrl);
+    if (mapInfo) {
+      const mapPreview: LinkPreviewResponse = {
+        url: normalizedUrl,
+        domain: "google.com/maps",
+        title: mapInfo.placeName,
+        description: mapInfo.subtitle,
+        favicon: "https://www.google.com/favicon.ico",
+        siteName: "Google Maps",
+        map: mapInfo,
+      };
+      setCachedPreview(normalizedUrl, mapPreview);
+      return NextResponse.json(mapPreview, {
+        headers: {
+          "Cache-Control": "public, max-age=3600, s-maxage=86400",
+        },
+      });
+    }
+  }
+
   try {
     const response = await fetch(normalizedUrl, {
       method: "GET",
@@ -306,6 +335,31 @@ export async function GET(request: NextRequest) {
         { error: "Blocked redirect destination" },
         { status: 400 }
       );
+    }
+
+    const finalUrl = finalParsed.toString();
+
+    // If a shortened Google Maps share link (maps.app.goo.gl / goo.gl/maps) redirected
+    // to a full Google Maps URL, parse it directly for exact place name & coordinates.
+    if (isGoogleMapsUrl(normalizedUrl) || isGoogleMapsUrl(finalUrl)) {
+      const mapInfo = parseGoogleMapsUrl(finalUrl, normalizedUrl);
+      if (mapInfo && !mapInfo.isShortUrl) {
+        const mapPreview: LinkPreviewResponse = {
+          url: normalizedUrl,
+          domain: "google.com/maps",
+          title: mapInfo.placeName,
+          description: mapInfo.subtitle,
+          favicon: "https://www.google.com/favicon.ico",
+          siteName: "Google Maps",
+          map: mapInfo,
+        };
+        setCachedPreview(normalizedUrl, mapPreview);
+        return NextResponse.json(mapPreview, {
+          headers: {
+            "Cache-Control": "public, max-age=3600, s-maxage=86400",
+          },
+        });
+      }
     }
 
     if (!response.ok) {

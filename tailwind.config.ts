@@ -16,8 +16,8 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
-          "'Google Sans'",
-          "'Plus Jakarta Sans'",
+          "var(--font-geist)",
+          "'Geist'",
           "system-ui",
           "-apple-system",
           "BlinkMacSystemFont",
@@ -26,8 +26,8 @@ const config: Config = {
           "sans-serif",
         ],
         display: [
-          "'Google Sans'",
-          "'Plus Jakarta Sans'",
+          "var(--font-geist)",
+          "'Geist'",
           "system-ui",
           "-apple-system",
           "BlinkMacSystemFont",
@@ -36,8 +36,18 @@ const config: Config = {
           "sans-serif",
         ],
         content: [
+          "var(--font-geist)",
+          "'Geist'",
+          "system-ui",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Segoe UI",
+          "Roboto",
+          "sans-serif",
+        ],
+        "google-sans": [
           "'Google Sans'",
-          "'Plus Jakarta Sans'",
+          "var(--font-geist)",
           "system-ui",
           "-apple-system",
           "BlinkMacSystemFont",
@@ -46,6 +56,7 @@ const config: Config = {
           "sans-serif",
         ],
         mono: [
+          "var(--font-jetbrains-mono)",
           "'JetBrains Mono'",
           "ui-monospace",
           "SFMono-Regular",

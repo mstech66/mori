@@ -22,6 +22,9 @@ import {
   RichInlineNode,
   splitHeadingPrefix,
 } from "@/lib/richText";
+import { isGoogleMapsUrl } from "@/lib/googleMaps";
+import InlineMapCard, { InlineMapPill } from "./InlineMapCard";
+import InlineFlightCard from "./InlineFlightCard";
 
 interface NoteContentRendererProps {
   content: string;
@@ -561,6 +564,16 @@ const renderRichNodes = (
           </code>
         );
       case "link":
+        if (isGoogleMapsUrl(node.href)) {
+          return (
+            <InlineMapPill
+              key={key}
+              url={node.href}
+              isDark={isDark}
+              variant={variant}
+            />
+          );
+        }
         return (
           <a
             key={key}
@@ -602,6 +615,26 @@ const renderInlineSegment = (
   isDark: boolean,
   variant: "card" | "modal"
 ) => {
+  if (segment.type === "map") {
+    return (
+      <InlineMapCard
+        key={index}
+        url={segment.url}
+        isDark={isDark}
+        variant={variant}
+      />
+    );
+  }
+  if (segment.type === "flight") {
+    return (
+      <InlineFlightCard
+        key={index}
+        data={segment.data}
+        isDark={isDark}
+        variant={variant}
+      />
+    );
+  }
   if (segment.type === "checklist") {
     return (
       <ChecklistBlockView
@@ -632,6 +665,16 @@ const renderInlineSegment = (
   }
 
   if (segment.type === "link") {
+    if (isGoogleMapsUrl(segment.href)) {
+      return (
+        <InlineMapPill
+          key={index}
+          url={segment.href}
+          isDark={isDark}
+          variant={variant}
+        />
+      );
+    }
     return (
       <a
         key={index}
@@ -717,15 +760,26 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
   if (variant === "card" && bleedBlocks) {
     type InlineSeg = Exclude<
       NoteContentSegment,
-      { type: "code-block" | "table" }
+      { type: "code-block" | "table" | "map" | "flight" }
     >;
     const groups: Array<
-      | { kind: "block"; segment: Extract<NoteContentSegment, { type: "code-block" | "table" }> }
+      | {
+          kind: "block";
+          segment: Extract<
+            NoteContentSegment,
+            { type: "code-block" | "table" | "map" | "flight" }
+          >;
+        }
       | { kind: "inline"; segments: InlineSeg[] }
     > = [];
 
     for (const seg of segments) {
-      if (seg.type === "code-block" || seg.type === "table") {
+      if (
+        seg.type === "code-block" ||
+        seg.type === "table" ||
+        seg.type === "map" ||
+        seg.type === "flight"
+      ) {
         groups.push({ kind: "block", segment: seg });
       } else {
         const last = groups[groups.length - 1];
@@ -757,6 +811,29 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
                 />
               );
             }
+            if (group.segment.type === "map") {
+              return (
+                <InlineMapCard
+                  key={groupIdx}
+                  url={group.segment.url}
+                  isDark={isDark}
+                  variant={variant}
+                  bleed
+                />
+              );
+            }
+            if (group.segment.type === "flight") {
+              return (
+                <InlineFlightCard
+                  key={groupIdx}
+                  data={group.segment.data}
+                  isDark={isDark}
+                  variant={variant}
+                  bleed
+                  bleedNoteColor={bleedNoteColor}
+                />
+              );
+            }
             return (
               <TableBlockView
                 key={groupIdx}
@@ -770,6 +847,12 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
               />
             );
           }
+
+          // Skip trailing blank-only text groups so bleed maps/blocks sit flush
+          const hasVisibleContent = group.segments.some((s) =>
+            s.type === "text" ? s.value.trim().length > 0 : true
+          );
+          if (!hasVisibleContent) return null;
 
           return (
             <div

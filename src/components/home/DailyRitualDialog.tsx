@@ -422,7 +422,7 @@ const DailyRitualDialog: React.FC<DailyRitualDialogProps> = ({
             {mode === "morning" ? (
               <div className="space-y-5">
                 <div>
-                  <h2 className="text-[24px] sm:text-[26px] font-display font-semibold tracking-tight leading-tight text-[#2c241d] dark:text-amber-50">
+                  <h2 className="text-[24px] sm:text-[26px] font-display font-medium tracking-[-0.025em] leading-tight text-[#2c241d] dark:text-amber-50">
                     Set your day up calmly
                   </h2>
                   <p className="text-[15px] leading-relaxed text-[#6b5d50] dark:text-stone-300/80 mt-1.5">
@@ -723,7 +723,7 @@ const DailyRitualDialog: React.FC<DailyRitualDialogProps> = ({
             ) : (
               <div className="space-y-5">
                 <div>
-                  <h2 className="text-[24px] sm:text-[26px] font-display font-semibold tracking-tight leading-tight text-[#262038] dark:text-indigo-50">
+                  <h2 className="text-[24px] sm:text-[26px] font-display font-medium tracking-[-0.025em] leading-tight text-[#262038] dark:text-indigo-50">
                     Wind down &amp; close the day
                   </h2>
                   <p className="text-[15px] leading-relaxed text-[#625b73] dark:text-indigo-100/70 mt-1.5">

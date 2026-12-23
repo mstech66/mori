@@ -53,7 +53,8 @@ function ThemeController({ children }: { children: ReactNode }) {
         },
         typography: {
           fontFamily: [
-            "'Plus Jakarta Sans'",
+            "var(--font-geist)",
+            "'Geist'",
             "system-ui",
             "-apple-system",
             "BlinkMacSystemFont",

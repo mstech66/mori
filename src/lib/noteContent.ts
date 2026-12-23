@@ -1,4 +1,5 @@
 import { isValidHttpUrl, parseTextWithLinks } from "./links";
+import { isGoogleMapsUrl } from "./googleMaps";
 
 export type TableData = {
   headers: string[];
@@ -10,13 +11,98 @@ export type ChecklistItem = {
   text: string;
 };
 
+export interface FlightData {
+  airline?: string;
+  flightNumber: string;
+  from: string;
+  to: string;
+  date?: string;
+  departureTime?: string;
+  arrivalTime?: string;
+  duration?: string;
+  terminal?: string;
+  gate?: string;
+  seat?: string;
+  pnr?: string;
+}
+
+export function createEmptyFlightData(): FlightData {
+  return {
+    airline: "",
+    flightNumber: "",
+    from: "",
+    to: "",
+    date: "",
+    departureTime: "",
+    arrivalTime: "",
+    duration: "",
+    terminal: "",
+    gate: "",
+    seat: "",
+    pnr: "",
+  };
+}
+
+export function parseFlightData(raw: string): FlightData | null {
+  try {
+    const parsed = JSON.parse(raw.trim());
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    const obj = parsed as Record<string, unknown>;
+    const str = (key: string) =>
+      typeof obj[key] === "string" ? (obj[key] as string) : "";
+    return {
+      airline: str("airline"),
+      flightNumber: str("flightNumber"),
+      from: str("from"),
+      to: str("to"),
+      date: str("date"),
+      departureTime: str("departureTime"),
+      arrivalTime: str("arrivalTime"),
+      duration: str("duration"),
+      terminal: str("terminal"),
+      gate: str("gate"),
+      seat: str("seat"),
+      pnr: str("pnr"),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function serializeFlightData(data: FlightData): string {
+  const clean: Record<string, string> = {};
+  const keys: (keyof FlightData)[] = [
+    "airline",
+    "flightNumber",
+    "from",
+    "to",
+    "date",
+    "departureTime",
+    "arrivalTime",
+    "duration",
+    "terminal",
+    "gate",
+    "seat",
+    "pnr",
+  ];
+  for (const k of keys) {
+    const v = (data[k] ?? "").trim();
+    if (v) clean[k] = v;
+  }
+  return JSON.stringify(clean);
+}
+
 export type NoteContentSegment =
   | { type: "text"; value: string }
   | { type: "link"; value: string; href: string }
   | { type: "inline-code"; value: string; raw?: string }
   | { type: "code-block"; language: string; title?: string; code: string }
   | { type: "table"; headers: string[]; rows: string[][] }
-  | { type: "checklist"; items: ChecklistItem[] };
+  | { type: "checklist"; items: ChecklistItem[] }
+  | { type: "map"; url: string }
+  | { type: "flight"; data: FlightData };
 
 // Matches fenced code blocks: ```lang title="..."\n...\n``` (or longer backtick fences when code contains ```)
 // Supports optional language identifier, optional title metadata, and CRLF/LF line endings.
@@ -128,7 +214,20 @@ export function normalizeTableData(
 const CHECKLIST_LINE_REGEX = /^\s*[-*]\s+\[([ xX])\]\s?(.*)$/;
 
 /**
- * Splits a non-code-block chunk into Markdown table, checklist, and inline-parsed text segments.
+ * If a line contains only a single Google Maps URL (ignoring surrounding whitespace),
+ * returns its normalized href; otherwise returns null.
+ */
+function extractStandaloneGoogleMapsUrl(line: string): string | null {
+  const trimmed = line.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  const segments = parseTextWithLinks(trimmed);
+  if (segments.length !== 1 || segments[0].type !== "link") return null;
+  const href = segments[0].href.replace(/\*+$/, "");
+  return isGoogleMapsUrl(href) ? href : null;
+}
+
+/**
+ * Splits a non-code-block chunk into Markdown table, checklist, map, and inline-parsed text segments.
  */
 function parseNonCodeContent(text: string): NoteContentSegment[] {
   if (!text) return [];
@@ -145,7 +244,14 @@ function parseNonCodeContent(text: string): NoteContentSegment[] {
   };
 
   for (let i = 0; i < lines.length; i++) {
-    if (
+    const standaloneMapUrl = extractStandaloneGoogleMapsUrl(lines[i]);
+    if (standaloneMapUrl) {
+      flushTextLines(true);
+      segments.push({
+        type: "map",
+        url: standaloneMapUrl,
+      });
+    } else if (
       i + 1 < lines.length &&
       lines[i].includes("|") &&
       isMarkdownTableSeparator(lines[i + 1])
@@ -215,12 +321,26 @@ export function parseNoteContent(text: string): NoteContentSegment[] {
       segments.push(...parseNonCodeContent(text.slice(lastIndex, blockStart)));
     }
 
-    segments.push({
-      type: "code-block",
-      language,
-      ...(title ? { title } : {}),
-      code,
-    });
+    if (language.toLowerCase() === "flight") {
+      const flightData = parseFlightData(code);
+      if (flightData) {
+        segments.push({ type: "flight", data: flightData });
+      } else {
+        segments.push({
+          type: "code-block",
+          language,
+          ...(title ? { title } : {}),
+          code,
+        });
+      }
+    } else {
+      segments.push({
+        type: "code-block",
+        language,
+        ...(title ? { title } : {}),
+        code,
+      });
+    }
 
     lastIndex = matchIndex + match[0].length;
     // Consume one trailing newline right after closing ``` so the block
@@ -268,6 +388,8 @@ export function extractUrlsFromNoteContent(
     // Strip trailing rich-text formatting markers like `**` or `]]` if adjacent
     const cleaned = href.replace(/\*+$/, "");
     if (!isValidHttpUrl(cleaned)) return;
+    // Google Maps links render directly inline as rounded rectangular cards
+    if (isGoogleMapsUrl(cleaned)) return;
     if (seen.has(cleaned)) return;
     seen.add(cleaned);
     urls.push(cleaned);
@@ -302,7 +424,9 @@ export type NoteBlock =
   | { id: string; type: "text"; text: string }
   | { id: string; type: "code"; language: string; title?: string; code: string }
   | { id: string; type: "table"; headers: string[]; rows: string[][] }
-  | { id: string; type: "checklist"; items: NoteChecklistItem[] };
+  | { id: string; type: "checklist"; items: NoteChecklistItem[] }
+  | { id: string; type: "map"; url: string }
+  | { id: string; type: "flight"; data: FlightData };
 
 let blockCounter = 0;
 export function createBlockId(): string {
@@ -362,6 +486,20 @@ export function parseContentToBlocks(content: string): NoteBlock[] {
           checked: item.checked,
           text: item.text,
         })),
+      });
+    } else if (seg.type === "map") {
+      flushText(true);
+      blocks.push({
+        id: createBlockId(),
+        type: "map",
+        url: seg.url,
+      });
+    } else if (seg.type === "flight") {
+      flushText(true);
+      blocks.push({
+        id: createBlockId(),
+        type: "flight",
+        data: seg.data,
       });
     } else if (seg.type === "inline-code") {
       textBuffer += seg.raw ?? `\`${seg.value}\``;
@@ -439,6 +577,12 @@ export function serializeBlocksToContent(blocks: NoteBlock[]): string {
       if (lines.length > 0) {
         parts.push(lines.join("\n"));
       }
+    } else if (block.type === "map") {
+      if (block.url.trim()) {
+        parts.push(block.url.trim());
+      }
+    } else if (block.type === "flight") {
+      parts.push(`\`\`\`flight\n${serializeFlightData(block.data)}\n\`\`\``);
     } else if (block.text.length > 0) {
       parts.push(block.text);
     }

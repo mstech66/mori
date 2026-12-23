@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+﻿import { prisma } from "@/lib/prisma";
 import { decryptSecret } from "@/lib/crypto";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
@@ -281,7 +281,7 @@ export async function generateGeminiSuggestions(
       ? "- Since the note has no title yet, also provide a clean 2-4 word suggestedTitle summarizing the topic (never include dates, times, or meta text like 'relative to')."
       : "- Omit suggestedTitle or leave it empty.",
     shouldSuggestTask
-      ? "- If the note clearly expresses an actionable reminder, plan, or to-do (e.g. 'need to pay rent every 5th of month', 'watch big boss tomorrow at 10:30', 'code everyday after 7 pm'), ALSO include suggestedTask with: title (concise 1-5 words of ONLY the core action — NEVER include dates, times, or repeat words like 'after 7 PM', 'tomorrow', or 'every day', e.g. 'Pay rent', 'Watch Big Boss', 'Code'), section ('today' | 'this_week' | 'later'), dueDisplay (e.g. 'Today', 'Thu 7:00 PM', 'Jan 5' using Current date below), and recurrence ('none' | 'daily' | 'weekdays' | 'weekly' | 'monthly'). IMPORTANT: set recurrence to 'none' unless the note explicitly says it repeats (e.g. 'every day', 'everyday', 'daily', 'every weekday', 'every week', 'every month', 'every 5th'). If the note is purely informational/reference (links, quotes, meeting notes with no user action), omit suggestedTask."
+      ? "- If the note clearly expresses an actionable reminder, plan, or to-do (e.g. 'need to pay rent every 5th of month', 'watch big boss tomorrow at 10:30', 'code everyday after 7 pm'), ALSO include suggestedTask with: title (concise 1-5 words of ONLY the core action â€” NEVER include dates, times, or repeat words like 'after 7 PM', 'tomorrow', or 'every day', e.g. 'Pay rent', 'Watch Big Boss', 'Code'), section ('today' | 'this_week' | 'later'), dueDisplay (e.g. 'Today', 'Thu 7:00 PM', 'Jan 5' using Current date below), and recurrence ('none' | 'daily' | 'weekdays' | 'weekly' | 'monthly'). IMPORTANT: set recurrence to 'none' unless the note explicitly says it repeats (e.g. 'every day', 'everyday', 'daily', 'every weekday', 'every week', 'every month', 'every 5th'). If the note is purely informational/reference (links, quotes, meeting notes with no user action), omit suggestedTask."
       : "- Omit suggestedTask.",
   ].join("\n");
 
@@ -857,7 +857,7 @@ export async function askNotesWithGemini(
             t.section ? ` section="${t.section}"` : ""
           }${t.dueDisplay ? ` due="${t.dueDisplay}"` : ""}${
             t.completedAt ? ` completedAt="${t.completedAt}"` : ""
-          }${t.tags.length > 0 ? ` tags="${t.tags.join(" ")}"` : ""}${subStr} — ${t.title}`;
+          }${t.tags.length > 0 ? ` tags="${t.tags.join(" ")}"` : ""}${subStr} â€” ${t.title}`;
         })
         .join("\n")
     : "";
@@ -1052,7 +1052,7 @@ export async function parseVoiceTranscriptWithGemini(
     "- Ideas, meeting recaps, journal thoughts, recipes, lists of facts, or reference info become a note in `note`.",
     "- If the user mentions BOTH actionable items and general thoughts/info, return BOTH `tasks` and `note` with `recommendedAction: \"both\"`.",
     "- Even if the user only asks for a note, you can omit `tasks` (empty array); if they only mention tasks, set `note` to null.",
-    "- For each task: infer `section` ('today', 'this_week', or 'later'), `dueDisplay` ('Today', 'Tomorrow', 'No date', or short date like 'Fri, Dec 18', optionally with time like 'Today · 5:00 PM'), `recurrence` ('daily', 'weekdays', 'weekly', 'monthly', or null — e.g. 'every day'/'every morning' -> 'daily', 'every weekday'/'Mon-Fri' -> 'weekdays', 'every week'/'every Monday' -> 'weekly', 'every month' -> 'monthly'), up to 2 short `#tags`, and optional `subtasks` if they listed steps.",
+    "- For each task: infer `section` ('today', 'this_week', or 'later'), `dueDisplay` ('Today', 'Tomorrow', 'No date', or short date like 'Fri, Dec 18', optionally with time like 'Today Â· 5:00 PM'), `recurrence` ('daily', 'weekdays', 'weekly', 'monthly', or null â€” e.g. 'every day'/'every morning' -> 'daily', 'every weekday'/'Mon-Fri' -> 'weekdays', 'every week'/'every Monday' -> 'weekly', 'every month' -> 'monthly'), up to 2 short `#tags`, and optional `subtasks` if they listed steps.",
     "- For `note`: provide a concise `title` (or null if very brief), clean well-structured `content`, up to 3 `#tags`, and a pastel `color` from ['#fbe89d', '#cbe5fa', '#c4f99b', '#dec8fa', '#ffd6ba', '#b8f2e6', '#f8c8dc'].",
     "- Prefer reusing relevant tags from `Existing user tags` when applicable.",
     "- Write `summary` as a friendly, concise 1-sentence confirmation (under ~14 words) of what you understood.",
@@ -1369,7 +1369,7 @@ export async function generateGeminiWeeklyRecap(
     "- title: 3 to 6 warm, understated words (e.g. 'A steady, thoughtful week').",
     "- lines: exactly 3 concise sentences (max 24 words each) weaving together moods, intentions, anchors, and small wins. Never sound corporate, preachy, or guilt-tripping.",
     "- gentleNote: 1 short, kind closing thought for the week ahead (max 16 words).",
-    "- If there are only 1 or 2 short entries, keep it cozy, honest, and grounded — never invent facts.",
+    "- If there are only 1 or 2 short entries, keep it cozy, honest, and grounded â€” never invent facts.",
   ].join("\n");
 
   const userPrompt = [
@@ -1475,6 +1475,226 @@ export async function generateGeminiWeeklyRecap(
       title,
       lines,
       gentleNote,
+      source,
+      model,
+    };
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw err;
+    }
+    return {
+      ok: false,
+      code: "UPSTREAM_ERROR",
+      error:
+        err instanceof Error ? err.message : "Failed to reach Gemini API.",
+    };
+  }
+}
+
+export interface ParsedFlightPayload {
+  airline: string;
+  flightNumber: string;
+  from: string;
+  to: string;
+  date: string;
+  departureTime: string;
+  arrivalTime: string;
+  duration: string;
+  terminal: string;
+  gate: string;
+  seat: string;
+  pnr: string;
+}
+
+export interface ParseFlightDocumentInput {
+  userId?: string | null;
+  mimeType: string;
+  base64Data: string;
+  guestApiKey?: string | null;
+  guestModel?: string | null;
+  signal?: AbortSignal;
+}
+
+export type ParseFlightDocumentResult =
+  | {
+      ok: true;
+      flights: ParsedFlightPayload[];
+      source: "personal" | "guest" | "server";
+      model: GeminiModelId;
+    }
+  | {
+      ok: false;
+      code:
+        | "DISABLED"
+        | "NEEDS_API_KEY"
+        | "INVALID_API_KEY"
+        | "RATE_LIMITED"
+        | "UPSTREAM_ERROR";
+      error: string;
+    };
+
+/**
+ * Extracts one or more flight legs from a boarding pass or e-ticket PDF/image
+ * using Gemini multimodal input.
+ */
+export async function parseFlightDocumentWithGemini(
+  input: ParseFlightDocumentInput
+): Promise<ParseFlightDocumentResult> {
+  const config = await resolveUserGeminiConfig({
+    userId: input.userId,
+    guestApiKey: input.guestApiKey,
+    guestModel: input.guestModel,
+  });
+
+  if (!config.ok) {
+    return config;
+  }
+
+  const { apiKey, source, model } = config;
+
+  const systemInstruction = [
+    "You extract structured flight details from boarding passes, e-tickets, airline confirmation PDFs, or flight screenshots.",
+    "Return JSON matching the schema with a `flights` array containing one entry per flight leg in chronological order (handle round-trip or connecting flights cleanly).",
+    "Rules:",
+    "- Use 3-letter uppercase IATA airport codes for `from` and `to` (e.g. DEL, HYD, BOM, BLR). If only a city/airport name is visible, infer its standard IATA code.",
+    "- Format `date` as YYYY-MM-DD when a full date is present (otherwise empty string).",
+    "- Format `departureTime` and `arrivalTime` in 24-hour HH:mm format when possible (e.g. 09:15, 21:40).",
+    "- Format `flightNumber` in uppercase with standard spacing (e.g. '6E 2041', 'AI 542').",
+    "- Format `duration` concisely (e.g. '2h 15m'). If not explicitly listed, leave empty.",
+    "- Put terminal like 'T1' or '1', gate like '12' or 'A4', seat like '14A', and booking reference/PNR uppercase.",
+    "- Use empty string \"\" for any field not found in the document. Do not invent values.",
+    "- If no flight details exist in the document, return an empty `flights` array.",
+  ].join("\n");
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+    apiKey
+  )}`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: input.signal,
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemInstruction }],
+        },
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: "Extract all flight legs from this travel document into the requested JSON schema.",
+              },
+              {
+                inlineData: {
+                  mimeType: input.mimeType,
+                  data: input.base64Data,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: buildGenerationConfig(model, 0.1, 1024, {
+          type: "OBJECT",
+          properties: {
+            flights: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  airline: { type: "STRING" },
+                  flightNumber: { type: "STRING" },
+                  from: { type: "STRING" },
+                  to: { type: "STRING" },
+                  date: { type: "STRING" },
+                  departureTime: { type: "STRING" },
+                  arrivalTime: { type: "STRING" },
+                  duration: { type: "STRING" },
+                  terminal: { type: "STRING" },
+                  gate: { type: "STRING" },
+                  seat: { type: "STRING" },
+                  pnr: { type: "STRING" },
+                },
+                required: [
+                  "airline",
+                  "flightNumber",
+                  "from",
+                  "to",
+                  "date",
+                  "departureTime",
+                  "arrivalTime",
+                  "duration",
+                  "terminal",
+                  "gate",
+                  "seat",
+                  "pnr",
+                ],
+              },
+            },
+          },
+          required: ["flights"],
+        }),
+      }),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      const message =
+        errBody?.error?.message || `Gemini API returned ${response.status}`;
+      return { ok: false, ...mapGeminiHttpError(response.status, message) };
+    }
+
+    const data = await response.json();
+    const rawText = extractGeminiResponseText(data);
+
+    if (!rawText) {
+      return {
+        ok: false,
+        code: "UPSTREAM_ERROR",
+        error: "Gemini returned an empty response.",
+      };
+    }
+
+    const parsed = parseGeminiJson<{ flights?: unknown }>(rawText);
+    if (!parsed || !Array.isArray(parsed.flights)) {
+      return {
+        ok: false,
+        code: "UPSTREAM_ERROR",
+        error: "Could not parse flight details from the document.",
+      };
+    }
+
+    const cleanStr = (val: unknown, upper = false, maxLen = 40) => {
+      if (typeof val !== "string") return "";
+      const s = val.trim().slice(0, maxLen);
+      return upper ? s.toUpperCase() : s;
+    };
+
+    const flights: ParsedFlightPayload[] = parsed.flights
+      .filter((item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === "object" && !Array.isArray(item))
+      )
+      .map((item) => ({
+        airline: cleanStr(item.airline, false, 32),
+        flightNumber: cleanStr(item.flightNumber, true, 16),
+        from: cleanStr(item.from, true, 5),
+        to: cleanStr(item.to, true, 5),
+        date: cleanStr(item.date, false, 16),
+        departureTime: cleanStr(item.departureTime, false, 12),
+        arrivalTime: cleanStr(item.arrivalTime, false, 12),
+        duration: cleanStr(item.duration, false, 14),
+        terminal: cleanStr(item.terminal, true, 8),
+        gate: cleanStr(item.gate, true, 8),
+        seat: cleanStr(item.seat, true, 8),
+        pnr: cleanStr(item.pnr, true, 12),
+      }))
+      .filter((f) => f.flightNumber || f.from || f.to)
+      .slice(0, 6);
+
+    return {
+      ok: true,
+      flights,
       source,
       model,
     };

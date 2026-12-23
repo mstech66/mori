@@ -222,7 +222,7 @@ const JournalDrawer: React.FC<JournalDrawerProps> = ({
               <MenuBookOutlined className="!text-[18px] block" />
             </span>
             <div className="min-w-0">
-              <h2 className="text-[20px] font-display font-semibold tracking-tight leading-tight text-[#2c241d] dark:text-amber-50">
+              <h2 className="text-[20px] font-display font-medium tracking-[-0.025em] leading-tight text-[#2c241d] dark:text-amber-50">
                 Daily log
               </h2>
               <p className="text-[12px] text-[#7a6d5f] dark:text-stone-400 leading-tight mt-0.5">
