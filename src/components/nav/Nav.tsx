@@ -26,6 +26,16 @@ import { ActiveTab } from "@/store/View";
 import SegmentedSwitch from "./SegmentedSwitch";
 
 const emptySubscribe = () => () => {};
+const subscribeOnlineStatus = (callback: () => void) => {
+  window.addEventListener("online", callback);
+  window.addEventListener("offline", callback);
+  return () => {
+    window.removeEventListener("online", callback);
+    window.removeEventListener("offline", callback);
+  };
+};
+const getOnlineSnapshot = () => navigator.onLine;
+const getServerOnlineSnapshot = () => true;
 
 interface NavProps {
   initialTab?: ActiveTab;
@@ -43,6 +53,11 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
   const dispatch = useAppDispatch();
   const isDarkMode = useAppSelector((state) => state.theme.isDarkMode);
   const { data: session, isPending: sessionPending } = useSession();
+  const isOnline = useSyncExternalStore(
+    subscribeOnlineStatus,
+    getOnlineSnapshot,
+    getServerOnlineSnapshot
+  );
   const cachedUser = useSyncExternalStore(
     subscribeCachedUser,
     getCachedUserSnapshot,
@@ -177,6 +192,43 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
       />
 
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        {mounted &&
+          (!isOnline ||
+            (syncPill.phase !== "hidden" &&
+              (syncPill.tone === "syncing" || syncPill.tone === "error"))) && (
+            <span
+              role="status"
+              aria-live="polite"
+              aria-label={
+                !isOnline
+                  ? "Offline — saved locally"
+                  : syncPill.tone === "error"
+                  ? "Sync failed — saved locally"
+                  : "Syncing"
+              }
+              title={
+                !isOnline
+                  ? "Offline — saved locally"
+                  : syncPill.tone === "error"
+                  ? "Sync failed — saved locally"
+                  : "Syncing..."
+              }
+              className="sm:hidden relative flex h-2.5 w-2.5 items-center justify-center shrink-0"
+            >
+              {isOnline && syncPill.tone === "syncing" && (
+                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping" />
+              )}
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${
+                  !isOnline
+                    ? "bg-amber-500"
+                    : syncPill.tone === "error"
+                    ? "bg-rose-500"
+                    : "bg-emerald-500"
+                }`}
+              />
+            </span>
+          )}
         {mounted && syncPill.phase !== "hidden" && (
           <span
             aria-live="polite"

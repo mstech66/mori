@@ -65,8 +65,44 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
     [activeTab, dispatch]
   );
 
-  // Initialize from prop or current pathname on mount
+  // Initialize from prop or current pathname on mount, and handle deep-link quick capture
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const capture = params.get("capture");
+      if (capture === "task" || capture === "note" || capture === "ask") {
+        params.delete("capture");
+        const nextSearch = params.toString();
+        const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+        window.history.replaceState(window.history.state, "", cleanUrl);
+
+        if (capture === "note") {
+          dispatch(viewActions.setActiveTab("notes"));
+          dispatch(
+            modalActions.showModal({
+              data: {
+                title: null,
+                content: null,
+                color: "#fbe89d",
+                type: "text",
+              },
+            })
+          );
+          return;
+        }
+
+        dispatch(viewActions.setActiveTab("home"));
+        setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent(MORI_FOCUS_HOME_CAPTURE_EVENT, {
+              detail: { mode: capture },
+            })
+          );
+        }, 120);
+        return;
+      }
+    }
+
     if (initialTab) {
       dispatch(viewActions.setActiveTab(initialTab));
       return;

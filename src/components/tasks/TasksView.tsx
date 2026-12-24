@@ -40,6 +40,7 @@ import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
 import TaskSummaryCard from "@/components/tasks/TaskSummaryCard";
 import DialogTransition from "@/components/modal/DialogTransition";
 import { TaskCheckbox } from "@/components/tasks/TaskCheckbox";
+import SwipeableTaskRow from "@/components/tasks/SwipeableTaskRow";
 import { appendTagToString, formatTagInput, parseTagList } from "@/lib/geminiClient";
 import { useGeminiSuggestions } from "@/lib/useGeminiSuggestions";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
@@ -1487,7 +1488,7 @@ const TasksView: React.FC = () => {
       id="view-tasks"
       role="tabpanel"
       aria-labelledby="tab-tasks"
-      className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-24"
+      className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))]"
     >
       {/* Tag Filter Chips */}
       {taskTags.length > 1 && (
@@ -2512,8 +2513,14 @@ const TaskRow: React.FC<TaskRowProps> = ({
   };
 
   return (
+    <SwipeableTaskRow
+      completed={task.completed}
+      onSwipeComplete={onToggle}
+      onSwipeDelete={onDelete}
+      className="rounded-xl -mx-2.5"
+    >
     <div
-      className={`group flex flex-col select-none -mx-2.5 px-2.5 py-1.5 rounded-xl transition-all ${
+      className={`group flex flex-col select-none px-2.5 py-1.5 rounded-xl transition-all ${
         isNew ? "animate-mori-task-enter" : ""
       } ${
         isPastDue
@@ -2691,6 +2698,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
         </div>
       )}
     </div>
+    </SwipeableTaskRow>
   );
 };
 

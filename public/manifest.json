@@ -33,5 +33,19 @@
   "display": "standalone",
   "orientation": "portrait",
   "theme_color": "#f4f3ef",
-  "background_color": "#f4f3ef"
+  "background_color": "#f4f3ef",
+  "shortcuts": [
+    {
+      "name": "New task",
+      "short_name": "Task",
+      "url": "/?capture=task",
+      "icons": [{ "src": "/logo192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "New note",
+      "short_name": "Note",
+      "url": "/?capture=note",
+      "icons": [{ "src": "/logo192.png", "sizes": "192x192" }]
+    }
+  ]
 }

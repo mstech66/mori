@@ -73,8 +73,49 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
   const [dragIndexOffset, setDragIndexOffset] = useState<number | null>(null);
   const [dragStretch, setDragStretch] = useState(0);
   const [isGliding, setIsGliding] = useState(false);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
   const glideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevActiveIndexRef = useRef(activeIndex);
+
+  // Hide the floating mobile bottom dock when an editable field is focused
+  // so it never crowds or overlaps the on-screen keyboard.
+  useEffect(() => {
+    const isEditable = (el: EventTarget | null): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      if (tag === "TEXTAREA" || tag === "SELECT") return true;
+      if (tag === "INPUT") {
+        const inputType = (el as HTMLInputElement).type;
+        return !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(inputType);
+      }
+      return el.isContentEditable;
+    };
+
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+    const handleFocusIn = (e: FocusEvent) => {
+      if (blurTimer) {
+        clearTimeout(blurTimer);
+        blurTimer = null;
+      }
+      if (isEditable(e.target)) {
+        setIsKeyboardOpen(true);
+      }
+    };
+    const handleFocusOut = () => {
+      if (blurTimer) clearTimeout(blurTimer);
+      blurTimer = setTimeout(() => {
+        setIsKeyboardOpen(isEditable(document.activeElement));
+      }, 80);
+    };
+
+    document.addEventListener("focusin", handleFocusIn);
+    document.addEventListener("focusout", handleFocusOut);
+    return () => {
+      document.removeEventListener("focusin", handleFocusIn);
+      document.removeEventListener("focusout", handleFocusOut);
+      if (blurTimer) clearTimeout(blurTimer);
+    };
+  }, []);
 
   useEffect(() => {
     if (prevActiveIndexRef.current !== activeIndex) {
@@ -192,7 +233,11 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
-      className={`inline-flex items-center font-google-sans rounded-full bg-white/[0.68] dark:bg-[#18191b]/[0.72] backdrop-blur-2xl backdrop-saturate-150 border border-white/60 dark:border-white/[0.11] shadow-[0_12px_36px_-8px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_14px_40px_-8px_rgba(0,0,0,0.55),inset_0_0.5px_0_rgba(255,255,255,0.1)] sm:bg-white/[0.58] sm:dark:bg-[#1c1e1d]/[0.62] sm:border-stone-900/[0.06] sm:dark:border-white/[0.09] sm:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.7)] sm:dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.06)] p-1 select-none touch-none ${
+      className={`inline-flex items-center font-google-sans rounded-full bg-white/[0.68] dark:bg-[#18191b]/[0.72] backdrop-blur-2xl backdrop-saturate-150 border border-white/60 dark:border-white/[0.11] shadow-[0_12px_36px_-8px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_14px_40px_-8px_rgba(0,0,0,0.55),inset_0_0.5px_0_rgba(255,255,255,0.1)] sm:bg-white/[0.58] sm:dark:bg-[#1c1e1d]/[0.62] sm:border-stone-900/[0.06] sm:dark:border-white/[0.09] sm:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.7)] sm:dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.06)] p-1 select-none touch-none transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isKeyboardOpen
+          ? "opacity-0 translate-y-6 pointer-events-none sm:opacity-100 sm:translate-y-0 sm:pointer-events-auto"
+          : "opacity-100 translate-y-0"
+      } ${
         isDragging ? "!cursor-grabbing" : "!cursor-pointer"
       } ${className}`}
     >

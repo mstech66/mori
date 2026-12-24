@@ -359,7 +359,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
           onKeyDown={handleKeyDown}
           placeholder="Search notes..."
           aria-label="Search notes or ask a question"
-          className="flex-1 min-w-0 bg-transparent py-1.5 text-[14.5px] sm:text-[15px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
+          className="flex-1 min-w-0 bg-transparent py-1.5 text-base sm:text-[15px] text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none"
         />
 
         {query.length > 0 ? (

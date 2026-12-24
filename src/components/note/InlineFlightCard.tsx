@@ -327,7 +327,7 @@ const InlineFlightCard: React.FC<InlineFlightCardProps> = ({
   const mutedText = isDark ? "text-white/50" : "text-stone-500";
   const labelText = `text-[9.5px] font-semibold uppercase tracking-[0.08em] ${mutedText}`;
 
-  const metaInputClass = `${inputBase} text-[12.5px] font-semibold tabular-nums mt-0.5 ${
+  const metaInputClass = `${inputBase} text-base sm:text-[12.5px] font-semibold tabular-nums mt-0.5 ${
     isDark
       ? "text-white placeholder:text-white/30"
       : "text-stone-900 placeholder:text-stone-400"
@@ -582,7 +582,7 @@ const InlineFlightCard: React.FC<InlineFlightCardProps> = ({
                   placeholder="09:15"
                   aria-label="Departure time"
                   maxLength={12}
-                  className={`${inputBase} text-[12px] font-medium tabular-nums mt-1 ${
+                  className={`${inputBase} text-base sm:text-[12px] font-medium tabular-nums mt-1 ${
                     isDark
                       ? "text-white/70 placeholder:text-white/30"
                       : "text-stone-600 placeholder:text-stone-400"
@@ -644,7 +644,7 @@ const InlineFlightCard: React.FC<InlineFlightCardProps> = ({
                 placeholder="Duration"
                 aria-label="Flight duration"
                 maxLength={14}
-                className={`${inputBase} text-center text-[10.5px] font-medium tabular-nums mt-1.5 max-w-[90px] ${
+                className={`${inputBase} text-center text-base sm:text-[10.5px] font-medium tabular-nums mt-1.5 max-w-[90px] ${
                   isDark
                     ? "text-white/55 placeholder:text-white/25"
                     : "text-stone-500 placeholder:text-stone-400"
@@ -687,7 +687,7 @@ const InlineFlightCard: React.FC<InlineFlightCardProps> = ({
                   placeholder="11:30"
                   aria-label="Arrival time"
                   maxLength={12}
-                  className={`${inputBase} text-right text-[12px] font-medium tabular-nums mt-1 ${
+                  className={`${inputBase} text-right text-base sm:text-[12px] font-medium tabular-nums mt-1 ${
                     isDark
                       ? "text-white/70 placeholder:text-white/30"
                       : "text-stone-600 placeholder:text-stone-400"

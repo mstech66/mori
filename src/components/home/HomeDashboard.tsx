@@ -43,6 +43,7 @@ import {
 } from "@/lib/dateTime";
 import Note from "@/components/note/Note";
 import { TaskCheckbox } from "@/components/tasks/TaskCheckbox";
+import SwipeableTaskRow from "@/components/tasks/SwipeableTaskRow";
 import { ScribbleText } from "@/components/tasks/ScribbleStrike";
 import { playPencilScribbleSound } from "@/lib/sounds";
 import { triggerAllDoneCelebration } from "@/lib/celebration";
@@ -507,7 +508,12 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   }, [captureInput]);
 
   useEffect(() => {
-    const handleFocusCapture = () => {
+    const handleFocusCapture = (e: Event) => {
+      const mode = (e as CustomEvent<{ mode?: CaptureMode }>).detail?.mode;
+      if (mode === "task" || mode === "note" || mode === "ask") {
+        setManualModeOverride(true);
+        setCaptureMode(mode);
+      }
       requestAnimationFrame(() => {
         const el = captureTextareaRef.current;
         if (!el) return;
@@ -1197,7 +1203,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           {!captureInput && (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center overflow-hidden select-none text-[14.5px] sm:text-[15px] leading-snug text-stone-400 dark:text-stone-500"
+              className="pointer-events-none absolute inset-0 flex items-center overflow-hidden select-none text-base sm:text-[15px] leading-snug text-stone-400 dark:text-stone-500"
             >
               <span className="inline-grid items-center overflow-hidden">
                 {IDLE_CAPTURE_PROMPTS.map((prompt, idx) => {
@@ -1249,7 +1255,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               }
             }}
             aria-label="Add a task, note, or ask a question"
-            className="w-full min-w-0 resize-none overflow-y-auto max-h-[120px] bg-transparent py-1.5 text-[14.5px] sm:text-[15px] leading-snug text-stone-900 dark:text-stone-100 focus:outline-none"
+            className="w-full min-w-0 resize-none overflow-y-auto max-h-[120px] bg-transparent py-1.5 text-base sm:text-[15px] leading-snug text-stone-900 dark:text-stone-100 focus:outline-none"
           />
         </div>
 
@@ -1700,8 +1706,13 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   typeof task.createdAt === "number" && task.createdAt > mountTime;
 
                 return (
-                  <div
+                  <SwipeableTaskRow
                     key={task.id}
+                    completed={task.completed}
+                    onSwipeComplete={() => handleToggleTaskFromRitual(task.id)}
+                    onSwipeDelete={() => handleDeleteTaskFromRitual(task)}
+                  >
+                  <div
                     className={`py-3.5 sm:py-3 flex items-start gap-3.5 sm:gap-3 select-none rounded-xl ${
                       isNew ? "animate-mori-task-enter" : ""
                     }`}
@@ -1792,6 +1803,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                       </div>
                     </div>
                   </div>
+                  </SwipeableTaskRow>
                 );
               })}
             </div>

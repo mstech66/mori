@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Dialog,
   DialogContent,
@@ -229,6 +229,41 @@ const NoteModal: React.FC = () => {
   const [openFormatMenu, setOpenFormatMenu] = useState<
     "aa" | "highlight" | "color" | "insert" | null
   >(null);
+  const isMobileSheet = useSyncExternalStore(
+    (cb) => {
+      if (typeof window === "undefined" || !window.matchMedia) return () => {};
+      const mq = window.matchMedia("(max-width: 639px)");
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () =>
+      typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(max-width: 639px)").matches),
+    () => false
+  );
+  const [visualViewportHeight, setVisualViewportHeight] = useState<number | null>(null);
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const [isSheetDragging, setIsSheetDragging] = useState(false);
+  const sheetStartYRef = useRef(0);
+  const sheetDragYRef = useRef(0);
+
+  // Track visualViewport height on mobile so the note modal's bottom bar stays
+  // pinned right above the iOS on-screen keyboard.
+  useEffect(() => {
+    if (!open || !isMobileSheet || typeof window === "undefined" || !window.visualViewport) {
+      return;
+    }
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      setVisualViewportHeight(Math.round(vv.height));
+    };
+    syncViewport();
+    vv.addEventListener("resize", syncViewport);
+    return () => {
+      vv.removeEventListener("resize", syncViewport);
+      setVisualViewportHeight(null);
+    };
+  }, [open, isMobileSheet]);
   const savedRangeRef = useRef<Range | null>(null);
   const formatBarRef = useRef<HTMLDivElement | null>(null);
   const insertMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1055,26 +1090,40 @@ const NoteModal: React.FC = () => {
         useViewTransition ? { transitionDuration: 0 } : undefined
       }
       PaperProps={{
-        style: {
-          backgroundColor: color,
-          width: isExpanded
-            ? "calc(100vw - clamp(1rem, 4vw, 5rem))"
-            : `min(${activeWidth}px, calc(100vw - 1.25rem))`,
-          maxWidth: "100vw",
-          height: isExpanded
-            ? "calc(100dvh - clamp(1rem, 4dvh, 4rem))"
-            : `min(${activeHeight}px, calc(100dvh - 1.5rem))`,
-          maxHeight: "calc(100dvh - 1rem)",
-          margin: 0,
-          transition:
-            isResizing || !open
-              ? "background-color 0.25s ease-in-out"
-              : "background-color 0.25s ease-in-out, width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1)",
-        },
-        className: `mori-note-modal-paper overflow-hidden border border-black/10 dark:border-white/10 relative ${
+        style: isMobileSheet
+          ? {
+              backgroundColor: color,
+              width: "100vw",
+              maxWidth: "100vw",
+              height: visualViewportHeight ? `${visualViewportHeight}px` : "100dvh",
+              maxHeight: "100dvh",
+              margin: 0,
+              transform:
+                sheetDragY > 0 ? `translate3d(0, ${sheetDragY}px, 0)` : undefined,
+              transition: isSheetDragging
+                ? "background-color 0.25s ease-in-out"
+                : "background-color 0.25s ease-in-out, transform 240ms cubic-bezier(0.22, 1, 0.36, 1)",
+            }
+          : {
+              backgroundColor: color,
+              width: isExpanded
+                ? "calc(100vw - clamp(1rem, 4vw, 5rem))"
+                : `min(${activeWidth}px, calc(100vw - 1.25rem))`,
+              maxWidth: "100vw",
+              height: isExpanded
+                ? "calc(100dvh - clamp(1rem, 4dvh, 4rem))"
+                : `min(${activeHeight}px, calc(100dvh - 1.5rem))`,
+              maxHeight: "calc(100dvh - 1rem)",
+              margin: 0,
+              transition:
+                isResizing || !open
+                  ? "background-color 0.25s ease-in-out"
+                  : "background-color 0.25s ease-in-out, width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1)",
+            },
+        className: `mori-note-modal-paper overflow-hidden relative !rounded-none !border-0 sm:!border sm:border-black/10 sm:dark:border-white/10 ${
           isExpanded
-            ? "!rounded-[24px] shadow-[0_32px_80px_-16px_rgba(0,0,0,0.42)]"
-            : "!rounded-[28px] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35)]"
+            ? "sm:!rounded-[24px] shadow-[0_32px_80px_-16px_rgba(0,0,0,0.42)]"
+            : "sm:!rounded-[28px] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35)]"
         }`,
       }}
     >
@@ -1148,8 +1197,51 @@ const NoteModal: React.FC = () => {
           </div>
         )}
 
+        {/* Mobile grabber handle — swipe down to dismiss sheet */}
+        {isMobileSheet && (
+          <div
+            onTouchStart={(e) => {
+              if (e.touches.length !== 1) return;
+              sheetStartYRef.current = e.touches[0].clientY;
+              sheetDragYRef.current = 0;
+              setIsSheetDragging(true);
+            }}
+            onTouchMove={(e) => {
+              if (!isSheetDragging || e.touches.length !== 1) return;
+              const dy = Math.max(0, e.touches[0].clientY - sheetStartYRef.current);
+              sheetDragYRef.current = dy;
+              setSheetDragY(dy);
+            }}
+            onTouchEnd={() => {
+              const dy = sheetDragYRef.current;
+              setIsSheetDragging(false);
+              sheetDragYRef.current = 0;
+              if (dy >= 96) {
+                setSheetDragY(0);
+                triggerHaptic("light");
+                saveNoteHandler();
+              } else {
+                setSheetDragY(0);
+              }
+            }}
+            onTouchCancel={() => {
+              setIsSheetDragging(false);
+              sheetDragYRef.current = 0;
+              setSheetDragY(0);
+            }}
+            aria-label="Swipe down to close note"
+            className="sm:hidden w-full flex items-center justify-center pt-[max(0.6rem,env(safe-area-inset-top))] pb-1 touch-none shrink-0"
+          >
+            <span
+              className={`w-10 h-1 rounded-full ${
+                isDark ? "bg-white/30" : "bg-black/20"
+              }`}
+            />
+          </div>
+        )}
+
         {/* Top Bar Header with Frosted Glass Floating Pills */}
-        <div className="flex items-center justify-between px-3.5 sm:px-6 pt-4 sm:pt-5 pb-2.5 gap-1.5 sm:gap-2">
+        <div className="flex items-center justify-between px-3.5 sm:px-6 pt-1.5 sm:pt-5 pb-2.5 gap-1.5 sm:gap-2">
           {/* Left Pills: Formatting Controls (Apple Notes / Notion style) */}
           <div
             ref={formatBarRef}
@@ -2397,7 +2489,7 @@ const NoteModal: React.FC = () => {
 
         {/* Tag Line */}
         <div
-          className={`w-full pt-2 pb-4 sm:pb-5 transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`w-full pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5 transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isExpanded ? "px-4 sm:px-8" : "px-4 sm:px-6"
           }`}
         >

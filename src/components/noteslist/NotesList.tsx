@@ -335,7 +335,7 @@ const NotesList: React.FC = () => {
     ));
 
   return (
-    <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-3 sm:pt-0 pb-20">
+    <div className="relative min-h-[calc(100vh-80px)] max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-3 sm:pt-0 pb-[calc(6rem+env(safe-area-inset-bottom))]">
       {/* Search & Ask AI Bar */}
       <NotesSearchAsk
         query={searchQuery}

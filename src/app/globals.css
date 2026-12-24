@@ -19,6 +19,20 @@
     background-color: var(--bg-dark);
   }
 
+  button,
+  a,
+  [role="button"],
+  [role="tab"] {
+    touch-action: manipulation;
+  }
+
+  nav,
+  button,
+  [role="tab"],
+  [role="tablist"] {
+    -webkit-touch-callout: none;
+  }
+
   body {
     margin: 0;
     padding: 0;
@@ -257,6 +271,26 @@
   html.dark .mori-liquid-glyph {
     color: inherit;
     filter: none;
+  }
+
+  /* Lighter frosted blur radii on mobile for smoother 120Hz scrolling */
+  @media (max-width: 639px) {
+    .mori-glass,
+    .mori-glass-card {
+      backdrop-filter: blur(14px) saturate(150%);
+      -webkit-backdrop-filter: blur(14px) saturate(150%);
+    }
+
+    .mori-liquid-glass {
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+    }
+
+    .mori-liquid-icon,
+    .mori-glass-pill {
+      backdrop-filter: blur(10px) saturate(145%);
+      -webkit-backdrop-filter: blur(10px) saturate(145%);
+    }
   }
 }
 
