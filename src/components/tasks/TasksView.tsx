@@ -13,6 +13,7 @@ import {
 } from "@mui/icons-material";
 import { Dialog } from "@mui/material";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
+import { useAppHydrated } from "@/providers/AppProviders";
 import { MORI_NEW_TASK_EVENT } from "@/lib/shortcuts";
 import {
   taskActions,
@@ -911,6 +912,7 @@ const SectionInputSlot: React.FC<{
 // ---------------------------------------------------------------------------
 const TasksView: React.FC = () => {
   const dispatch = useAppDispatch();
+  const isHydrated = useAppHydrated();
   const { tasks, suggestedTodos, suggestedNoteTitle } =
     useAppSelector((state) => state.tasks);
 
@@ -1899,6 +1901,15 @@ const TasksView: React.FC = () => {
                       />
                     ))}
                   </div>
+                ) : !isHydrated ? (
+                  <div className="space-y-3 py-2" aria-busy="true">
+                    {[0, 1].map((idx) => (
+                      <div key={idx} className="flex items-center gap-3 animate-pulse">
+                        <span className="w-5 h-5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] shrink-0" />
+                        <span className={`h-3.5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] ${idx === 0 ? "w-2/3" : "w-1/2"}`} />
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <p className="text-xs text-stone-400 dark:text-stone-500 py-1">
                     No tasks scheduled for today.
@@ -2047,16 +2058,30 @@ const TasksView: React.FC = () => {
             )}
 
             {/* Empty state when there are no tasks yet */}
-            {!hasAnyTasks && (
-              <div className="py-2">
-                <p className="text-sm font-medium text-stone-600 dark:text-stone-400">
-                  No tasks yet
-                </p>
-                <p className="text-xs text-stone-400 dark:text-stone-500 mt-0.5">
-                  Add a task above to start organizing your to-dos.
-                </p>
-              </div>
-            )}
+            {!hasAnyTasks &&
+              (isHydrated ? (
+                <div className="py-2">
+                  <p className="text-sm font-medium text-stone-600 dark:text-stone-400">
+                    No tasks yet
+                  </p>
+                  <p className="text-xs text-stone-400 dark:text-stone-500 mt-0.5">
+                    Add a task above to start organizing your to-dos.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3 py-2" aria-busy="true">
+                  {[0, 1, 2].map((idx) => (
+                    <div key={idx} className="flex items-center gap-3 animate-pulse">
+                      <span className="w-5 h-5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] shrink-0" />
+                      <span
+                        className={`h-3.5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] ${
+                          idx === 0 ? "w-3/4" : idx === 1 ? "w-1/2" : "w-2/3"
+                        }`}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ))}
           </div>
         </div>
 

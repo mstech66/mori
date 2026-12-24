@@ -1,16 +1,90 @@
 "use client";
 
 import React from "react";
-import { Zoom } from "@mui/material";
+import { Fade } from "@mui/material";
 import { TransitionProps } from "@mui/material/transitions";
 
 interface DialogTransitionProps extends TransitionProps {
   children: React.ReactElement;
 }
 
+const ENTER_MS = 220;
+const EXIT_MS = 150;
+const ENTER_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+const EXIT_EASE = "cubic-bezier(0.4, 0, 1, 1)";
+
+const prefersReducedMotion = (): boolean =>
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
 const DialogTransition = React.forwardRef<unknown, DialogTransitionProps>(
-  function Transition(props, ref) {
-    return <Zoom in timeout={500} ref={ref} {...props} />;
+  function Transition(
+    { onEnter, onEntering, onEntered, onExit, onExiting, timeout, easing, ...props },
+    ref
+  ) {
+    const resolvedTimeout = timeout ?? { enter: ENTER_MS, exit: EXIT_MS };
+    const resolvedEasing = easing ?? { enter: ENTER_EASE, exit: EXIT_EASE };
+
+    const handleEnter = (node: HTMLElement, isAppearing: boolean) => {
+      if (!prefersReducedMotion()) {
+        node.style.transform = "translate3d(0, 10px, 0) scale(0.96)";
+        node.style.willChange = "transform, opacity";
+      }
+      onEnter?.(node, isAppearing);
+    };
+
+    const handleEntering = (node: HTMLElement, isAppearing: boolean) => {
+      if (!prefersReducedMotion()) {
+        const ms =
+          typeof resolvedTimeout === "number"
+            ? resolvedTimeout
+            : resolvedTimeout.enter ?? ENTER_MS;
+        node.style.transition = `opacity ${ms}ms ${ENTER_EASE}, transform ${ms}ms ${ENTER_EASE}`;
+        // Force style flush so the browser animates from the initial state
+        void node.offsetHeight;
+        node.style.transform = "translate3d(0, 0, 0) scale(1)";
+      }
+      onEntering?.(node, isAppearing);
+    };
+
+    const handleEntered = (node: HTMLElement, isAppearing: boolean) => {
+      node.style.transform = "";
+      node.style.transition = "";
+      node.style.willChange = "";
+      onEntered?.(node, isAppearing);
+    };
+
+    const handleExit = (node: HTMLElement) => {
+      if (!prefersReducedMotion()) {
+        const ms =
+          typeof resolvedTimeout === "number"
+            ? resolvedTimeout
+            : resolvedTimeout.exit ?? EXIT_MS;
+        node.style.willChange = "transform, opacity";
+        node.style.transition = `opacity ${ms}ms ${EXIT_EASE}, transform ${ms}ms ${EXIT_EASE}`;
+        node.style.transform = "translate3d(0, 6px, 0) scale(0.975)";
+      }
+      onExit?.(node);
+    };
+
+    const handleExiting = (node: HTMLElement) => {
+      onExiting?.(node);
+    };
+
+    return (
+      <Fade
+        in
+        ref={ref}
+        timeout={resolvedTimeout}
+        easing={resolvedEasing}
+        onEnter={handleEnter}
+        onEntering={handleEntering}
+        onEntered={handleEntered}
+        onExit={handleExit}
+        onExiting={handleExiting}
+        {...props}
+      />
+    );
   }
 );
 

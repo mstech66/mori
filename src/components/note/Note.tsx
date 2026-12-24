@@ -26,6 +26,7 @@ import {
   triggerHaptic,
   useHapticRef,
 } from "@/lib/haptics";
+import { openNoteWithViewTransition } from "@/lib/noteViewTransition";
 
 export interface NoteProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, "id" | "title" | "content"> {
@@ -220,27 +221,36 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
       [extractedUrls, dismissedUrls]
     );
 
-    const noteClickHandler = () => {
+    const noteClickHandler = (e: React.MouseEvent<HTMLDivElement>) => {
       triggerHaptic("light");
-      dispatch(
-        modalActions.showModal({
-          data: {
-            id,
-            title,
-            content,
-            color: noteColor,
-            type: isPhoto ? "photo" : "text",
-            photoHeight,
-            imageUrl: noteImages[0] || null,
-            images: noteImages,
-            date,
-            time,
-            tag,
-            pinned,
-            createdAt,
-            updatedAt,
-          },
-        })
+      const sourceCard = e.currentTarget.querySelector<HTMLElement>(
+        "[data-note-morph-id]"
+      );
+      openNoteWithViewTransition(
+        id,
+        () => {
+          dispatch(
+            modalActions.showModal({
+              data: {
+                id,
+                title,
+                content,
+                color: noteColor,
+                type: isPhoto ? "photo" : "text",
+                photoHeight,
+                imageUrl: noteImages[0] || null,
+                images: noteImages,
+                date,
+                time,
+                tag,
+                pinned,
+                createdAt,
+                updatedAt,
+              },
+            })
+          );
+        },
+        sourceCard
       );
     };
 
@@ -368,20 +378,21 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
           /* Photo Note Style - Unified card matching regular notes */
           <div>
             <div
+              data-note-morph-id={String(id)}
               style={{ backgroundColor: noteColor }}
               className="w-full rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] overflow-hidden relative transition-colors duration-200 flex flex-col"
             >
-              {/* Pin button on photo card */}
+              {/* Pin button on photo card — high contrast against both bright & dark photos */}
               <button
                 ref={attachHapticRef}
                 type="button"
                 onClick={handleTogglePin}
                 aria-label={pinned ? "Unpin note" : "Pin note"}
                 title={pinned ? "Unpin note" : "Pin note"}
-                className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full items-center justify-center transition-all duration-150 cursor-pointer ${
+                className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full backdrop-blur-md items-center justify-center transition-all duration-150 cursor-pointer ${
                   pinned
-                    ? "flex bg-stone-900/85 text-white shadow-sm opacity-100"
-                    : "hidden [@media(hover:hover)]:flex bg-white/85 dark:bg-stone-900/80 text-stone-700 dark:text-stone-200 shadow-sm opacity-0 group-hover:opacity-100 hover:scale-105"
+                    ? "flex bg-stone-900/80 border border-white/20 text-white opacity-100 hover:bg-stone-900"
+                    : "hidden [@media(hover:hover)]:flex bg-white/85 border border-black/10 text-stone-800 opacity-0 group-hover:opacity-100 hover:bg-white"
                 }`}
               >
                 {pinned ? (
@@ -401,8 +412,8 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                     className="w-full h-auto object-cover max-h-[220px] transition-transform duration-500 group-hover:scale-105"
                   />
                   {/* Photo circle badge with icon only */}
-                  <div className="absolute bottom-2.5 left-2.5 w-6 h-6 rounded-full bg-white/90 dark:bg-stone-900/90 backdrop-blur-md flex items-center justify-center shadow-sm border border-black/5 select-none">
-                    <ImageOutlined className="!text-[13px] text-stone-800 dark:text-stone-100" />
+                  <div className="absolute bottom-2.5 left-2.5 w-6 h-6 rounded-full bg-white/90 border border-black/10 text-stone-800 backdrop-blur-md flex items-center justify-center select-none">
+                    <ImageOutlined className="!text-[13px]" />
                   </div>
 
                   {/* Multi-photo count pill */}
@@ -439,8 +450,8 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                   </div>
 
                   {/* Photo circle badge with icon only */}
-                  <div className="absolute bottom-2.5 left-2.5 w-6 h-6 rounded-full bg-white/90 dark:bg-stone-900/90 backdrop-blur-md flex items-center justify-center shadow-sm border border-black/5 select-none">
-                    <ImageOutlined className="!text-[13px] text-stone-800 dark:text-stone-100" />
+                  <div className="absolute bottom-2.5 left-2.5 w-6 h-6 rounded-full bg-white/90 border border-black/10 text-stone-800 backdrop-blur-md flex items-center justify-center select-none">
+                    <ImageOutlined className="!text-[13px]" />
                   </div>
                 </div>
               )}
@@ -496,6 +507,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
             return (
               <div>
                 <div
+                  data-note-morph-id={String(id)}
                   style={{ backgroundColor: noteColor }}
                   className={`w-full min-h-[110px] max-h-[236px] rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] ${
                     endsWithFullBleedBlock
@@ -503,7 +515,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                       : "pt-3 sm:pt-4"
                   } flex flex-col justify-between overflow-hidden relative transition-colors duration-200`}
                 >
-                  {/* Pin button on text card */}
+                  {/* Pin button on text card — follows card luminance (isDark), not global theme */}
                   <button
                     ref={attachHapticRef}
                     type="button"
@@ -513,11 +525,11 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                     className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full items-center justify-center transition-all duration-150 cursor-pointer ${
                       pinned
                         ? isDark
-                          ? "flex bg-white/25 text-white opacity-100"
-                          : "flex bg-black/12 text-stone-900 opacity-100"
+                          ? "flex bg-white/20 border border-white/25 text-white opacity-100 hover:bg-white/30"
+                          : "flex bg-black/[0.12] border border-black/[0.1] text-stone-900 opacity-100 hover:bg-black/[0.18]"
                         : isDark
-                        ? "hidden [@media(hover:hover)]:flex bg-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/25"
-                        : "hidden [@media(hover:hover)]:flex bg-black/[0.06] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/10"
+                        ? "hidden [@media(hover:hover)]:flex bg-white/12 border border-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/22"
+                        : "hidden [@media(hover:hover)]:flex bg-black/[0.06] border border-black/[0.08] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/[0.12]"
                     }`}
                   >
                     {pinned ? (

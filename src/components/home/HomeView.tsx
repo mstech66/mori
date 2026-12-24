@@ -11,6 +11,7 @@ import VoiceCaptureDialog from "@/components/voice/VoiceCaptureDialog";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { modalActions } from "@/store/Modal";
 import { ActiveTab, viewActions } from "@/store/View";
+import { openNoteWithViewTransition } from "@/lib/noteViewTransition";
 import {
   hasOpenModal,
   isEditableTarget,
@@ -129,17 +130,19 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
           selectedTag && selectedTag.toLowerCase() !== "all"
             ? `#${selectedTag.toLowerCase()}`
             : undefined;
-        dispatch(
-          modalActions.showModal({
-            data: {
-              title: null,
-              content: null,
-              color: "#fbe89d",
-              type: "text",
-              tag: defaultTag,
-            },
-          })
-        );
+        openNoteWithViewTransition(undefined, () => {
+          dispatch(
+            modalActions.showModal({
+              data: {
+                title: null,
+                content: null,
+                color: "#fbe89d",
+                type: "text",
+                tag: defaultTag,
+              },
+            })
+          );
+        });
         return;
       }
 

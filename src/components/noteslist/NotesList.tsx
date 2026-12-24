@@ -14,7 +14,9 @@ import { usePinnedReorder } from "@/lib/usePinnedReorder";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { MORI_RELOAD_EVENT } from "@/lib/shortcuts";
 import { useMounted } from "@/lib/useMounted";
+import { useAppHydrated } from "@/providers/AppProviders";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
+import { openNoteWithViewTransition } from "@/lib/noteViewTransition";
 import NoteModal from "../modal/NoteModal";
 import Note from "../note/Note";
 import TagChips from "../tags/TagChips";
@@ -72,6 +74,7 @@ const NotesList: React.FC = () => {
   const notes = useAppSelector((state) => state.notes.notes);
   const selectedTag = useAppSelector((state) => state.notes.selectedTag) || "All";
   const mounted = useMounted();
+  const isHydrated = useAppHydrated();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
@@ -85,22 +88,28 @@ const NotesList: React.FC = () => {
     return () => window.removeEventListener(MORI_RELOAD_EVENT, handleReload);
   }, []);
 
-  const addNoteHandler = () => {
+  const addNoteHandler = (sourceEl?: HTMLElement | null) => {
     const defaultTag =
       selectedTag && selectedTag.toLowerCase() !== "all"
         ? `#${selectedTag.toLowerCase()}`
         : undefined;
 
-    dispatch(
-      modalActions.showModal({
-        data: {
-          title: null,
-          content: null,
-          color: "#fbe89d",
-          type: "text",
-          tag: defaultTag,
-        },
-      })
+    openNoteWithViewTransition(
+      undefined,
+      () => {
+        dispatch(
+          modalActions.showModal({
+            data: {
+              title: null,
+              content: null,
+              color: "#fbe89d",
+              type: "text",
+              tag: defaultTag,
+            },
+          })
+        );
+      },
+      sourceEl
     );
   };
 
@@ -200,15 +209,18 @@ const NotesList: React.FC = () => {
                 <button
                   ref={attachHapticRef}
                   type="button"
-                  onClick={() => {
+                  data-new-note-trigger="true"
+                  onClick={(e) => {
                     triggerHaptic("light");
-                    addNoteHandler();
+                    addNoteHandler(e.currentTarget);
                   }}
                   aria-label="Create new note"
                   title="New note (N)"
                   className="relative w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 hover:bg-[#e4e5dd] dark:hover:bg-stone-800/60 hover:border-stone-400 dark:hover:border-stone-500 transition-all duration-200 cursor-pointer flex flex-col items-center justify-center group focus:outline-none focus:ring-2 focus:ring-stone-400"
                 >
-                  <Add className="!text-[22px] text-stone-500 dark:text-stone-400 group-hover:scale-110 transition-transform mb-1" />
+                  <span className="w-9 h-9 rounded-full mori-liquid-icon flex items-center justify-center mb-1.5 group-hover:scale-105 transition-transform">
+                    <Add className="!text-[20px]" />
+                  </span>
                   <span className="text-[12.5px] font-medium text-stone-700 dark:text-stone-300">
                     New note
                   </span>
@@ -237,6 +249,17 @@ const NotesList: React.FC = () => {
           }
 
           if (item.kind === "empty") {
+            if (!isHydrated) {
+              return (
+                <div
+                  key={item.key}
+                  data-masonry-key={item.key}
+                  ref={registerFn(item.key)}
+                >
+                  <div className="w-full min-h-[110px] h-[110px] rounded-[18px] mori-glass-card animate-pulse" />
+                </div>
+              );
+            }
             return (
               <div
                 key={item.key}

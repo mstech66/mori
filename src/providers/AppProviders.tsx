@@ -1,6 +1,13 @@
 "use client";
 
-import React, { ReactNode, useEffect, useMemo, useState } from "react";
+import React, {
+  createContext,
+  ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { Provider } from "react-redux";
 import { createTheme, ThemeProvider } from "@mui/material/styles";
 import store, { hydrationPromise, useAppDispatch, useAppSelector } from "@/store/Index";
@@ -15,9 +22,12 @@ function ThemeController({ children }: { children: ReactNode }) {
   const dispatch = useAppDispatch();
   const isDarkMode = useAppSelector((state) => state.theme.isDarkMode);
 
-  // Sync dark class on documentElement
+  // Sync dark class on documentElement and theme-color meta tags
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDarkMode);
+    const color = isDarkMode ? "#141615" : "#f4f3ef";
+    const metas = document.querySelectorAll('meta[name="theme-color"]');
+    metas.forEach((meta) => meta.setAttribute("content", color));
   }, [isDarkMode]);
 
   // Listen to system OS theme changes
@@ -126,6 +136,16 @@ function SyncController() {
   return null;
 }
 
+const HydrationContext = createContext<boolean>(false);
+
+/**
+ * Returns `true` once the Redux store has finished hydrating from IndexedDB.
+ * Lets views show subtle placeholders instead of flashing empty states on launch.
+ */
+export function useAppHydrated(): boolean {
+  return useContext(HydrationContext);
+}
+
 interface AppProvidersProps {
   children: ReactNode;
 }
@@ -139,7 +159,7 @@ export default function AppProviders({ children }: AppProvidersProps) {
       if (active) setHydrated(true);
     };
 
-    const fallbackTimer = setTimeout(finish, 1500);
+    const fallbackTimer = setTimeout(finish, 1000);
     hydrationPromise.catch(() => undefined).finally(() => {
       clearTimeout(fallbackTimer);
       finish();
@@ -153,12 +173,14 @@ export default function AppProviders({ children }: AppProvidersProps) {
 
   return (
     <Provider store={store}>
-      <ThemeController>
-        <SyncController />
-        {hydrated ? children : null}
-        <UndoToastHost />
-        <TodayCelebrationHost />
-      </ThemeController>
+      <HydrationContext.Provider value={hydrated}>
+        <ThemeController>
+          <SyncController />
+          {children}
+          <UndoToastHost />
+          <TodayCelebrationHost />
+        </ThemeController>
+      </HydrationContext.Provider>
     </Provider>
   );
 }

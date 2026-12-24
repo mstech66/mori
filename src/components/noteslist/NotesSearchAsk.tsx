@@ -344,7 +344,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
         onSubmit={handleAsk}
         className="w-full rounded-full mori-glass flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 transition-colors focus-within:border-stone-900/15 dark:focus-within:border-white/20"
       >
-        <Search className="!text-[20px] text-stone-400 dark:text-stone-500 shrink-0" />
+        <Search className="!text-[20px] mori-liquid-glyph shrink-0" />
         <input
           ref={inputRef}
           type="text"
@@ -367,7 +367,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
             type="button"
             onClick={handleClearAll}
             aria-label="Clear search"
-            className="p-1.5 rounded-full text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+            className="w-7 h-7 rounded-full mori-liquid-icon-subtle-themed flex items-center justify-center cursor-pointer"
           >
             <Close className="!text-[17px]" />
           </button>
@@ -433,7 +433,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
                     type="button"
                     onClick={clearAnswer}
                     aria-label="Dismiss answer"
-                    className="p-0.5 rounded-full text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 transition-colors cursor-pointer"
+                    className="w-6 h-6 rounded-full mori-liquid-icon-subtle-themed flex items-center justify-center cursor-pointer"
                   >
                     <Close className="!text-[15px]" />
                   </button>

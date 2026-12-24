@@ -50,26 +50,26 @@ export const TaskCheckbox: React.FC<TaskCheckboxProps> = ({
   const checkedStyle =
     tone === "ink"
       ? onDarkSurface
-        ? "bg-white/90 border border-white/90 text-stone-900"
-        : "bg-stone-900 border border-stone-900 text-white"
+        ? "bg-white/[0.20] backdrop-blur-md border border-white/[0.34] text-white shadow-[0_1px_6px_-1px_rgba(0,0,0,0.28),inset_0_0.5px_0_rgba(255,255,255,0.32)] hover:bg-white/[0.26] hover:border-white/[0.44]"
+        : "bg-stone-900/[0.14] backdrop-blur-md border border-stone-900/[0.24] text-stone-900 shadow-[0_1px_4px_-1px_rgba(28,25,23,0.12),inset_0_0.5px_0_rgba(255,255,255,0.6)] hover:bg-stone-900/[0.20] hover:border-stone-900/[0.32]"
       : onDarkSurface
-      ? "bg-emerald-600/80 border border-emerald-400 text-emerald-50"
-      : "bg-[#86efac] dark:bg-emerald-600/70 border border-emerald-400 dark:border-emerald-500 text-emerald-950 dark:text-emerald-50";
+      ? "bg-emerald-400/[0.24] backdrop-blur-md border border-emerald-300/[0.40] text-emerald-100 shadow-[0_1px_8px_-1px_rgba(16,185,129,0.28),inset_0_0.5px_0_rgba(255,255,255,0.28)] hover:bg-emerald-400/[0.30] hover:border-emerald-300/[0.50]"
+      : "bg-emerald-400/[0.30] dark:bg-emerald-500/[0.22] backdrop-blur-md border border-emerald-500/[0.36] dark:border-emerald-400/[0.38] text-emerald-900 dark:text-emerald-100 shadow-[0_1px_5px_-1px_rgba(16,185,129,0.22),inset_0_0.5px_0_rgba(255,255,255,0.72)] dark:shadow-[0_1px_8px_-1px_rgba(16,185,129,0.28),inset_0_0.5px_0_rgba(255,255,255,0.24)] hover:bg-emerald-400/[0.38] dark:hover:bg-emerald-500/[0.28] dark:hover:border-emerald-400/[0.48]";
 
   const uncheckedStyle = isPastDue
-    ? "border-2 border-[#c85a32] dark:border-[#f87171] bg-[#c85a32]/10 dark:bg-[#f87171]/15 shadow-[0_0_0_2px_rgba(200,90,50,0.15)] dark:shadow-[0_0_0_2px_rgba(248,113,113,0.2)] hover:border-[#b04b25] dark:hover:border-[#ef4444]"
+    ? "border-[1.5px] border-[#c85a32] dark:border-[#f87171] bg-[#c85a32]/[0.12] dark:bg-[#f87171]/[0.14] backdrop-blur-sm shadow-[0_0_0_2px_rgba(200,90,50,0.14)] dark:shadow-[0_0_0_2px_rgba(248,113,113,0.18)] hover:border-[#b04b25] dark:hover:border-[#ef4444]"
     : onDarkSurface
-    ? "border border-white/45 bg-transparent hover:border-white/75"
+    ? "border border-white/35 bg-white/[0.05] hover:border-white/60 hover:bg-white/[0.10]"
     : tone === "ink"
-    ? "border border-stone-700/45 bg-transparent hover:border-stone-900"
-    : "border border-stone-300 dark:border-stone-600 bg-transparent hover:border-stone-400 dark:hover:border-stone-500";
+    ? "border border-stone-700/35 bg-stone-900/[0.04] hover:border-stone-900/60 hover:bg-stone-900/[0.08]"
+    : "border border-stone-300/90 dark:border-white/[0.22] bg-white/30 dark:bg-white/[0.04] hover:border-stone-400 dark:hover:border-white/[0.34] hover:bg-white/50 dark:hover:bg-white/[0.08]";
 
   const ringColorClass =
     tone === "ink"
       ? onDarkSurface
-        ? "border-white/60"
-        : "border-stone-900/45"
-      : "border-emerald-400/75 dark:border-emerald-400/65";
+        ? "border-white/50"
+        : "border-stone-900/35"
+      : "border-emerald-400/60 dark:border-emerald-400/50";
 
   return (
     <button
@@ -80,7 +80,7 @@ export const TaskCheckbox: React.FC<TaskCheckboxProps> = ({
       aria-checked={checked}
       aria-label={ariaLabel}
       title={title}
-      className={`relative ${boxSizeClass} rounded-full flex items-center justify-center transition-colors duration-200 active:scale-90 cursor-pointer shrink-0 ${
+      className={`relative ${boxSizeClass} rounded-full flex items-center justify-center transition-[background-color,border-color,box-shadow,color,transform] duration-200 active:scale-90 cursor-pointer shrink-0 ${
         checked ? checkedStyle : uncheckedStyle
       } ${justCompleted ? "animate-mori-tick-pop" : ""} ${className}`}
     >

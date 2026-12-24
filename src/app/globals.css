@@ -6,8 +6,17 @@
   :root {
     --font-color-light: #1c1917;
     --font-color-dark: #f5f5f4;
-    --bg-light: #f3f4ee;
-    --bg-dark: #181a18;
+    --bg-light: #f4f3ef;
+    --bg-dark: #141615;
+  }
+
+  html {
+    background-color: var(--bg-light);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html.dark {
+    background-color: var(--bg-dark);
   }
 
   body {
@@ -126,6 +135,128 @@
       inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
       inset 0 -1px 0 0 rgba(255, 255, 255, 0.04),
       0 20px 52px -12px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Uniform frosted glass circular button (even 360° edge, no uneven shine or GPU seam artifacts) */
+  .mori-liquid-icon,
+  .mori-liquid-icon-subtle,
+  .mori-liquid-icon-dark,
+  .mori-liquid-icon-active,
+  .mori-liquid-icon-active-dark {
+    position: relative;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 200ms ease,
+      border-color 200ms ease,
+      background-color 200ms ease,
+      opacity 160ms ease;
+  }
+
+  /* Primary light-surface frosted glass (floats over ambient mesh backdrop) */
+  .mori-liquid-icon {
+    background-color: rgba(255, 255, 255, 0.56);
+    backdrop-filter: blur(18px) saturate(165%);
+    -webkit-backdrop-filter: blur(18px) saturate(165%);
+    border: 1px solid rgba(255, 255, 255, 0.72) !important;
+    color: #292524;
+    box-shadow: 0 1px 2px rgba(28, 25, 23, 0.05);
+  }
+
+  .mori-liquid-icon:hover {
+    background-color: rgba(255, 255, 255, 0.74);
+    border-color: rgba(255, 255, 255, 0.9) !important;
+    box-shadow: 0 2px 6px -1px rgba(28, 25, 23, 0.07);
+  }
+
+  .mori-liquid-icon:active,
+  .mori-liquid-icon-subtle:active,
+  .mori-liquid-icon-dark:active,
+  .mori-liquid-icon-active:active,
+  .mori-liquid-icon-active-dark:active {
+    transform: scale(0.95);
+  }
+
+  /* Quieter light-surface frosted glass (surface-controlled: NEVER overridden by html.dark) */
+  .mori-liquid-icon-subtle {
+    background-color: rgba(28, 25, 23, 0.055);
+    border: 1px solid rgba(28, 25, 23, 0.08) !important;
+    color: #292524;
+    box-shadow: none;
+  }
+
+  .mori-liquid-icon-subtle:hover {
+    background-color: rgba(28, 25, 23, 0.10);
+    border-color: rgba(28, 25, 23, 0.14) !important;
+  }
+
+  /* Active/enabled glass button on light surfaces (surface-controlled: NEVER overridden by html.dark) */
+  .mori-liquid-icon-active {
+    background-color: rgba(28, 25, 23, 0.86);
+    border: 1px solid rgba(28, 25, 23, 0.12) !important;
+    color: #fafaf9;
+    box-shadow: 0 1px 3px rgba(28, 25, 23, 0.14);
+  }
+
+  .mori-liquid-icon-active:hover {
+    background-color: rgba(28, 25, 23, 0.92);
+  }
+
+  /* Theme-following subtle icon button (for global app chrome outside colored note cards) */
+  .mori-liquid-icon-subtle-themed {
+    position: relative;
+    background-color: rgba(255, 255, 255, 0.48);
+    border: 1px solid rgba(255, 255, 255, 0.62) !important;
+    color: #292524;
+    box-shadow: none;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 200ms ease,
+      background-color 200ms ease,
+      opacity 160ms ease;
+  }
+
+  .mori-liquid-icon-subtle-themed:hover {
+    background-color: rgba(255, 255, 255, 0.68);
+    border-color: rgba(255, 255, 255, 0.84) !important;
+  }
+
+  .mori-liquid-icon-subtle-themed:active {
+    transform: scale(0.95);
+  }
+
+  /* Dark-surface frosted glass (global dark mode for .mori-liquid-icon & themed buttons, or dark NoteModal cards) */
+  html.dark .mori-liquid-icon,
+  html.dark .mori-liquid-icon-subtle-themed,
+  .mori-liquid-icon-dark {
+    background-color: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    color: #f5f5f4;
+    box-shadow: none;
+  }
+
+  html.dark .mori-liquid-icon:hover,
+  html.dark .mori-liquid-icon-subtle-themed:hover,
+  .mori-liquid-icon-dark:hover {
+    background-color: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 255, 255, 0.22) !important;
+    color: #ffffff;
+  }
+
+  /* Active/enabled glass button on dark surfaces (surface-controlled: dark NoteModal cards) */
+  .mori-liquid-icon-active-dark {
+    background-color: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.94) !important;
+    color: #1c1917;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  }
+
+  .mori-liquid-icon-active-dark:hover {
+    background-color: rgba(255, 255, 255, 0.96);
+  }
+
+  /* Crisp inline glyphs (no drop-shadow haze) */
+  .mori-liquid-glyph,
+  html.dark .mori-liquid-glyph {
+    color: inherit;
+    filter: none;
   }
 }
 
@@ -384,5 +515,69 @@
     .animate-mori-calm-greet {
       animation: none;
     }
+  }
+}
+
+/* Native View Transitions API: GPU-composited Google Keep note card morph */
+::view-transition-group(root) {
+  animation-duration: 160ms;
+  animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+::view-transition-group(mori-active-note) {
+  animation-duration: 180ms;
+  animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+::view-transition-image-pair(mori-active-note) {
+  isolation: isolate;
+}
+
+::view-transition-old(mori-active-note),
+::view-transition-new(mori-active-note) {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  overflow: clip;
+  border-radius: inherit;
+  animation-duration: 120ms;
+  animation-timing-function: ease-out;
+}
+
+@keyframes moriNoteModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes moriNoteModalOut {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+::view-transition-new(mori-active-note):only-child {
+  animation: moriNoteModalIn 160ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+::view-transition-old(mori-active-note):only-child {
+  animation: moriNoteModalOut 130ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
   }
 }

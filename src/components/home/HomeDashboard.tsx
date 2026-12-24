@@ -26,6 +26,7 @@ import { modalActions } from "@/store/Modal";
 import { taskActions, TaskSection } from "@/store/Task";
 import { ActiveTab } from "@/store/View";
 import { useMounted } from "@/lib/useMounted";
+import { useAppHydrated } from "@/providers/AppProviders";
 import { useSession } from "@/lib/auth-client";
 import { generateUuid } from "@/lib/id";
 import {
@@ -46,6 +47,7 @@ import { ScribbleText } from "@/components/tasks/ScribbleStrike";
 import { playPencilScribbleSound } from "@/lib/sounds";
 import { triggerAllDoneCelebration } from "@/lib/celebration";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
+import { openNoteWithViewTransition } from "@/lib/noteViewTransition";
 import { getLocalGeminiConfig } from "@/lib/geminiClient";
 import { parseTextWithLinks } from "@/lib/links";
 import {
@@ -464,6 +466,7 @@ type BoardGridItem = MasonryItemInput & { note: NoteItem };
 const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const dispatch = useAppDispatch();
   const mounted = useMounted();
+  const isHydrated = useAppHydrated();
   const { data: session } = useSession();
   const [greetingSeed] = useState(() => Math.random());
   const tasks = useAppSelector((state) => state.tasks.tasks);
@@ -990,16 +993,23 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
     setCaptureMode("task");
   };
 
-  const handleNewNote = () => {
-    dispatch(
-      modalActions.showModal({
-        data: {
-          title: null,
-          content: null,
-          color: "#fbe89d",
-          type: "text",
-        },
-      })
+  const handleNewNote = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    const sourceEl = e?.currentTarget ?? null;
+    openNoteWithViewTransition(
+      undefined,
+      () => {
+        dispatch(
+          modalActions.showModal({
+            data: {
+              title: null,
+              content: null,
+              color: "#fbe89d",
+              type: "text",
+            },
+          })
+        );
+      },
+      sourceEl
     );
   };
 
@@ -1041,7 +1051,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       id="view-home"
       role="tabpanel"
       aria-labelledby="tab-home"
-      className="w-full max-w-[1360px] mx-auto px-5 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-24"
+      className="w-full max-w-[1360px] mx-auto px-5 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))]"
     >
       {/* Top Liquid Glass Hero: Greeting, Date & Quick Capture */}
       <section
@@ -1078,29 +1088,29 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   ? "Open morning kickoff"
                   : "Open evening wind-down"
               }
-              className={`touch-manipulation inline-flex flex-col items-center justify-center gap-1 sm:gap-1.5 self-stretch sm:min-w-[104px] px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl sm:rounded-[18px] text-[12px] font-medium border backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] ${
+              className={`touch-manipulation inline-flex flex-col items-center justify-center gap-1.5 self-stretch sm:min-w-[108px] px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl sm:rounded-[18px] font-medium border backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] hover:brightness-[0.98] dark:hover:brightness-110 ${
                 recommendedRitualMode === "morning"
                   ? overdueTasks.length > 0 && !ritualState?.morningDone
-                    ? "bg-amber-200/55 border-amber-500/25 text-amber-950 dark:bg-amber-400/15 dark:border-amber-300/25 dark:text-amber-200 dark:hover:bg-amber-400/20"
-                    : "bg-white/45 border-black/[0.06] text-stone-700 hover:bg-white/75 dark:bg-white/10 dark:border-white/[0.09] dark:text-stone-200 dark:hover:bg-white/15"
-                  : "bg-indigo-200/45 border-indigo-500/20 text-indigo-950 dark:bg-indigo-400/15 dark:border-indigo-300/20 dark:text-indigo-200 dark:hover:bg-indigo-400/20"
+                    ? "bg-amber-200/55 border-amber-500/25 text-amber-950 dark:bg-amber-400/15 dark:border-amber-300/25 dark:text-amber-200"
+                    : "bg-white/40 border-black/[0.06] text-stone-700 dark:bg-white/10 dark:border-white/[0.09] dark:text-stone-200"
+                  : "bg-indigo-200/45 border-indigo-500/20 text-indigo-950 dark:bg-indigo-400/15 dark:border-indigo-300/20 dark:text-indigo-200"
               }`}
             >
-              <span className="inline-flex items-center justify-center gap-1.5 leading-none">
+              <span className="inline-flex items-center justify-center gap-1.5 h-[20px] leading-none">
                 {recommendedRitualMode === "morning" ? (
-                  <WbSunnyOutlined className="!text-[18px] sm:!text-[19px] text-amber-600 dark:text-amber-300" />
+                  <WbSunnyOutlined className="!block !text-[17px] sm:!text-[18px] opacity-85" />
                 ) : (
-                  <NightsStayOutlined className="!text-[18px] sm:!text-[19px] text-indigo-600 dark:text-indigo-300" />
+                  <NightsStayOutlined className="!block !text-[17px] sm:!text-[18px] opacity-85" />
                 )}
                 {recommendedRitualMode === "morning" &&
                   overdueTasks.length > 0 &&
                   !ritualState?.morningDone && (
-                    <span className="px-1.5 py-0.5 rounded-md text-[10.5px] font-bold leading-none bg-amber-600/15 dark:bg-amber-300/20">
+                    <span className="text-[14px] sm:text-[15px] font-bold tabular-nums leading-none">
                       {overdueTasks.length}
                     </span>
                   )}
               </span>
-              <span className="text-[11.5px] sm:text-[12px] leading-none tracking-[-0.01em] whitespace-nowrap">
+              <span className="text-[11.5px] sm:text-[12px] leading-none tracking-[-0.01em] whitespace-nowrap opacity-85">
                 {recommendedRitualMode === "morning" ? "Kickoff" : "Wind down"}
               </span>
             </button>
@@ -1124,7 +1134,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left`
                   : "Clear day"
               }
-              className={`touch-manipulation inline-flex flex-col items-center justify-center gap-1 sm:gap-1.5 self-stretch sm:min-w-[104px] px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl sm:rounded-[18px] font-medium border border-black/[0.06] dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] hover:brightness-[0.98] dark:hover:brightness-110 ${
+              className={`touch-manipulation inline-flex flex-col items-center justify-center gap-1.5 self-stretch sm:min-w-[108px] px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl sm:rounded-[18px] font-medium border border-black/[0.06] dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] hover:brightness-[0.98] dark:hover:brightness-110 ${
                 pendingTodayCount === 0 && totalTodayCount > 0
                   ? "bg-emerald-200/38 text-emerald-950 dark:bg-emerald-400/15 dark:text-emerald-200"
                   : pendingTodayCount > 0
@@ -1132,7 +1142,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   : "bg-white/40 text-stone-700 dark:bg-white/10 dark:text-stone-200"
               }`}
             >
-              <span className="inline-flex items-center justify-center gap-1.5 leading-none">
+              <span className="inline-flex items-center justify-center gap-1.5 h-[20px] leading-none">
                 {pendingTodayCount === 0 && totalTodayCount > 0 ? (
                   <CheckCircleOutlineRounded className="!block !text-[17px] sm:!text-[18px] opacity-85" />
                 ) : pendingTodayCount > 0 ? (
@@ -1141,11 +1151,13 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   <CheckCircleOutlineRounded className="!block !text-[17px] sm:!text-[18px] opacity-85" />
                 )}
                 <span className="text-[14px] sm:text-[15px] font-bold tabular-nums leading-none">
-                  {pendingTodayCount}
+                  {isHydrated ? pendingTodayCount : "–"}
                 </span>
               </span>
               <span className="text-[11.5px] sm:text-[12px] leading-none tracking-[-0.01em] whitespace-nowrap opacity-85">
-                {pendingTodayCount === 0 && totalTodayCount > 0
+                {!isHydrated
+                  ? "Tasks"
+                  : pendingTodayCount === 0 && totalTodayCount > 0
                   ? "All done"
                   : pendingTodayCount > 0
                   ? pendingTodayCount === 1
@@ -1163,12 +1175,12 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               }}
               aria-label={`${notes.length} ${notes.length === 1 ? "note" : "notes"} — click to view notes`}
               title={`${notes.length} ${notes.length === 1 ? "note" : "notes"}`}
-              className="touch-manipulation inline-flex flex-col items-center justify-center gap-1 sm:gap-1.5 self-stretch sm:min-w-[104px] px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl sm:rounded-[18px] font-medium bg-[#fbe89d]/42 text-stone-800 border border-black/[0.06] dark:bg-amber-400/15 dark:text-amber-200 dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] hover:brightness-[0.98] dark:hover:brightness-110"
+              className="touch-manipulation inline-flex flex-col items-center justify-center gap-1.5 self-stretch sm:min-w-[108px] px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl sm:rounded-[18px] font-medium bg-[#fbe89d]/42 text-stone-800 border border-black/[0.06] dark:bg-amber-400/15 dark:text-amber-200 dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] hover:brightness-[0.98] dark:hover:brightness-110"
             >
-              <span className="inline-flex items-center justify-center gap-1.5 leading-none">
+              <span className="inline-flex items-center justify-center gap-1.5 h-[20px] leading-none">
                 <StickyNote2Outlined className="!block !text-[17px] sm:!text-[18px] opacity-85" />
                 <span className="text-[14px] sm:text-[15px] font-bold tabular-nums leading-none">
-                  {notes.length}
+                  {isHydrated ? notes.length : "–"}
                 </span>
               </span>
               <span className="text-[11.5px] sm:text-[12px] leading-none tracking-[-0.01em] whitespace-nowrap opacity-85">
@@ -1266,7 +1278,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 }}
                 aria-label="Speak to create a note or tasks"
                 title="Voice capture (V)"
-                className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 mr-1.5 rounded-full text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-100 hover:bg-stone-900/[0.06] dark:hover:bg-white/[0.09] active:scale-[0.95] transition-all cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 mr-1.5 rounded-full mori-liquid-icon active:scale-[0.95] cursor-pointer shrink-0"
               >
                 <KeyboardVoiceRounded className="!text-[19px]" />
               </button>
@@ -1471,8 +1483,8 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   title={copiedValue === "full-answer" ? "Copied" : "Copy full answer"}
                   className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                     copiedValue === "full-answer"
-                      ? "text-emerald-600 dark:text-emerald-300 bg-emerald-500/15"
-                      : "text-stone-500 hover:text-stone-800 hover:bg-black/[0.06] dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10"
+                      ? "text-emerald-700 dark:text-emerald-300 bg-emerald-500/15"
+                      : "mori-liquid-icon-subtle-themed"
                   }`}
                 >
                   {copiedValue === "full-answer" ? (
@@ -1492,7 +1504,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 }}
                 aria-label="Dismiss answer"
                 title="Dismiss"
-                className="w-6 h-6 rounded-full flex items-center justify-center text-stone-500 hover:text-stone-800 hover:bg-black/[0.06] dark:text-stone-400 dark:hover:text-white dark:hover:bg-white/10 transition-colors cursor-pointer"
+                className="w-6 h-6 rounded-full mori-liquid-icon-subtle-themed flex items-center justify-center cursor-pointer"
               >
                 <Close className="!text-[15px]" />
               </button>
@@ -1655,9 +1667,18 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
             )}
 
           {/* Task List */}
-          {!mounted ? (
-            <div className="py-8 text-center text-[13px] text-stone-400">
-              Loading tasks...
+          {!mounted || !isHydrated ? (
+            <div className="py-2 space-y-3" aria-busy="true" aria-label="Loading tasks">
+              {[0, 1, 2].map((idx) => (
+                <div key={idx} className="flex items-center gap-3 py-2 animate-pulse">
+                  <span className="w-5 h-5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] shrink-0" />
+                  <span
+                    className={`h-3.5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] ${
+                      idx === 0 ? "w-3/4" : idx === 1 ? "w-1/2" : "w-2/3"
+                    }`}
+                  />
+                </div>
+              ))}
             </div>
           ) : todayCardTasks.length === 0 ? (
             <div className="py-8 text-center">
@@ -1801,13 +1822,28 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           className="flex-1 min-w-0 w-full"
         >
           {/* Notes Masonry Grid */}
-          {mounted && deskNotes.length === 0 ? (
+          {!mounted || !isHydrated ? (
+            <div
+              className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4"
+              aria-busy="true"
+              aria-label="Loading notes"
+            >
+              {[136, 176, 152, 128].map((height, idx) => (
+                <div
+                  key={idx}
+                  style={{ height }}
+                  className="rounded-[24px] mori-glass-card animate-pulse"
+                />
+              ))}
+            </div>
+          ) : deskNotes.length === 0 ? (
             <div className="w-full min-h-[180px] rounded-[24px] border-[1.5px] border-dashed border-stone-300/80 dark:border-stone-700/80 bg-white/45 dark:bg-stone-900/40 backdrop-blur-md p-6 flex flex-col items-center justify-center text-center">
               <p className="text-[13.5px] font-medium text-stone-600 dark:text-stone-400 mb-2">
                 No notes yet.
               </p>
               <button
                 type="button"
+                data-new-note-trigger="true"
                 onClick={handleNewNote}
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-[12.5px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
               >

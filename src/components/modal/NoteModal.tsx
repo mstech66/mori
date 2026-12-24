@@ -8,6 +8,7 @@ import {
   InputBase,
   Tooltip,
 } from "@mui/material";
+import type { TransitionProps } from "@mui/material/transitions";
 import {
   AddRounded,
   CheckBoxOutlined,
@@ -33,6 +34,10 @@ import { noteActions, MAX_IMAGES_PER_NOTE, getNoteImages } from "@/store/Note";
 import { taskActions, SubtaskItem } from "@/store/Task";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import DialogTransition from "./DialogTransition";
+import {
+  closeNoteWithViewTransition,
+  supportsNoteViewTransition,
+} from "@/lib/noteViewTransition";
 import FullscreenImageViewer from "./FullscreenImageViewer";
 import TagSuggestionStrip from "@/components/ai/TagSuggestionStrip";
 import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
@@ -156,6 +161,22 @@ const DEFAULT_NOTE_TIMES: Record<string, string> = {
   "n-goa": "7:00 PM",
   "n-archived-memories": "2:15 PM",
 };
+
+/** Zero-overhead transition wrapper so native View Transitions mount/unmount synchronously. */
+const InstantTransition = React.forwardRef<
+  unknown,
+  TransitionProps & {
+    children: React.ReactElement;
+    role?: string;
+    tabIndex?: number;
+  }
+>(function InstantTransition({ children, role, tabIndex }, ref) {
+  return React.cloneElement(children, {
+    ref,
+    role,
+    ...(tabIndex !== undefined ? { tabIndex } : {}),
+  });
+});
 
 const NoteModal: React.FC = () => {
   const dispatch = useAppDispatch();
@@ -742,8 +763,13 @@ const NoteModal: React.FC = () => {
       clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = null;
     }
-    persistCurrentNote();
-    dispatch(modalActions.hideModal());
+    closeNoteWithViewTransition(
+      () => activeNoteIdRef.current ?? data.id,
+      () => {
+        persistCurrentNote();
+        dispatch(modalActions.hideModal());
+      }
+    );
   };
 
   const extractTaskTitleFromNote = (): string => {
@@ -996,7 +1022,9 @@ const NoteModal: React.FC = () => {
     window.addEventListener("pointercancel", onPointerUp);
   };
 
-  if (!mounted) {
+  const useViewTransition = mounted && supportsNoteViewTransition();
+
+  if (!mounted || (useViewTransition && !open)) {
     return null;
   }
 
@@ -1016,7 +1044,16 @@ const NoteModal: React.FC = () => {
       onClose={saveNoteHandler}
       scroll="paper"
       maxWidth={false}
-      TransitionComponent={DialogTransition}
+      closeAfterTransition={!useViewTransition}
+      TransitionComponent={
+        useViewTransition ? InstantTransition : DialogTransition
+      }
+      transitionDuration={
+        useViewTransition ? 0 : { enter: 220, exit: 150 }
+      }
+      BackdropProps={
+        useViewTransition ? { transitionDuration: 0 } : undefined
+      }
       PaperProps={{
         style: {
           backgroundColor: color,
@@ -1033,7 +1070,7 @@ const NoteModal: React.FC = () => {
             ? "background-color 0.25s ease-in-out"
             : "background-color 0.25s ease-in-out, width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1)",
         },
-        className: `overflow-hidden border border-black/10 dark:border-white/10 relative ${
+        className: `mori-note-modal-paper overflow-hidden border border-black/10 dark:border-white/10 relative ${
           isExpanded
             ? "!rounded-[24px] shadow-[0_32px_80px_-16px_rgba(0,0,0,0.42)]"
             : "!rounded-[28px] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35)]"
@@ -1133,16 +1170,16 @@ const NoteModal: React.FC = () => {
                 }}
                 aria-label="Text formatting and styles"
                 title="Format (Aa)"
-                className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+                className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full flex items-center justify-center border transition-all select-none cursor-pointer ${
                   openFormatMenu === "aa" ||
                   formatState.heading !== "body" ||
                   formatState.fontSize !== "base"
                     ? isDark
-                      ? "bg-white text-stone-900 border-white shadow-sm"
-                      : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                      ? "mori-liquid-icon-active-dark"
+                      : "mori-liquid-icon-active"
                     : isDark
-                    ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
-                    : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                    ? "mori-liquid-icon-dark"
+                    : "mori-liquid-icon-subtle"
                 }`}
               >
                 <span className="text-[13.5px] font-semibold tracking-tight leading-none">
@@ -1198,14 +1235,14 @@ const NoteModal: React.FC = () => {
               onClick={() => blockEditorRef.current?.toggleBold()}
               aria-label="Bold"
               title="Bold (Ctrl+B)"
-              className={`hidden sm:flex h-[34px] w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`hidden sm:flex h-[34px] w-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer ${
                 formatState.bold
                   ? isDark
-                    ? "bg-white text-stone-900 border-white shadow-sm"
-                    : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                    ? "mori-liquid-icon-active-dark"
+                    : "mori-liquid-icon-active"
                   : isDark
-                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
-                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                  ? "mori-liquid-icon-dark"
+                  : "mori-liquid-icon-subtle"
               }`}
             >
               <span className="text-[14px] font-extrabold leading-none">B</span>
@@ -1216,14 +1253,14 @@ const NoteModal: React.FC = () => {
               onClick={() => blockEditorRef.current?.toggleItalic()}
               aria-label="Italic"
               title="Italic (Ctrl+I)"
-              className={`hidden sm:flex h-[34px] w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`hidden sm:flex h-[34px] w-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer ${
                 formatState.italic
                   ? isDark
-                    ? "bg-white text-stone-900 border-white shadow-sm"
-                    : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                    ? "mori-liquid-icon-active-dark"
+                    : "mori-liquid-icon-active"
                   : isDark
-                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
-                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                  ? "mori-liquid-icon-dark"
+                  : "mori-liquid-icon-subtle"
               }`}
             >
               <span className="text-[15px] italic font-semibold leading-none">
@@ -1245,15 +1282,15 @@ const NoteModal: React.FC = () => {
                 }}
                 aria-label="Highlight color"
                 title="Highlight"
-                className={`h-[34px] w-[34px] shrink-0 rounded-full backdrop-blur-md flex flex-col items-center justify-center border transition-all select-none cursor-pointer ${
+                className={`h-[34px] w-[34px] shrink-0 rounded-full flex flex-col items-center justify-center border transition-all select-none cursor-pointer ${
                   formatState.highlight !== "none" ||
                   openFormatMenu === "highlight"
                     ? isDark
-                      ? "bg-white/25 border-white/40 text-white"
-                      : "bg-black/[0.12] border-black/20 text-stone-900"
+                      ? "mori-liquid-icon-active-dark"
+                      : "mori-liquid-icon-active"
                     : isDark
-                    ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
-                    : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                    ? "mori-liquid-icon-dark"
+                    : "mori-liquid-icon-subtle"
                 }`}
               >
                 <svg
@@ -1354,15 +1391,15 @@ const NoteModal: React.FC = () => {
                 }}
                 aria-label="Font color"
                 title="Font color"
-                className={`h-[34px] w-[34px] shrink-0 rounded-full backdrop-blur-md flex flex-col items-center justify-center border transition-all select-none cursor-pointer ${
+                className={`h-[34px] w-[34px] shrink-0 rounded-full flex flex-col items-center justify-center border transition-all select-none cursor-pointer ${
                   formatState.fontColor !== "default" ||
                   openFormatMenu === "color"
                     ? isDark
-                      ? "bg-white/25 border-white/40 text-white"
-                      : "bg-black/[0.12] border-black/20 text-stone-900"
+                      ? "mori-liquid-icon-active-dark"
+                      : "mori-liquid-icon-active"
                     : isDark
-                    ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
-                    : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                    ? "mori-liquid-icon-dark"
+                    : "mori-liquid-icon-subtle"
                 }`}
               >
                 <span className="text-[13px] font-bold leading-none">A</span>
@@ -1464,14 +1501,14 @@ const NoteModal: React.FC = () => {
                 }
                 aria-label="Insert block"
                 title="Insert todo list, code block, table, or flight"
-                className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+                className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full flex items-center justify-center border transition-all select-none cursor-pointer ${
                   openFormatMenu === "insert"
                     ? isDark
-                      ? "bg-white text-stone-900 border-white shadow-sm"
-                      : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                      ? "mori-liquid-icon-active-dark"
+                      : "mori-liquid-icon-active"
                     : isDark
-                    ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
-                    : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                    ? "mori-liquid-icon-dark"
+                    : "mori-liquid-icon-subtle"
                 }`}
               >
                 <span
@@ -1565,16 +1602,16 @@ const NoteModal: React.FC = () => {
               title={
                 type === "photo" ? "Photo note (click to switch to text)" : "Photo note"
               }
-              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer ${
                 confirmDelete ? "hidden sm:flex" : "flex"
               } ${
                 type === "photo"
                   ? isDark
-                    ? "bg-white text-stone-900 border-white shadow-sm"
-                    : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                    ? "mori-liquid-icon-active-dark"
+                    : "mori-liquid-icon-active"
                   : isDark
-                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
-                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                  ? "mori-liquid-icon-dark"
+                  : "mori-liquid-icon-subtle"
               }`}
             >
               <ImageOutlined className="!text-[16px]" />
@@ -1590,12 +1627,12 @@ const NoteModal: React.FC = () => {
               }}
               aria-label={isExpanded ? "Collapse note view" : "Expand note view"}
               title={isExpanded ? "Compact view" : "Expand view"}
-              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all duration-200 active:scale-90 select-none cursor-pointer ${
+              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full items-center justify-center border transition-all duration-200 active:scale-90 select-none cursor-pointer ${
                 confirmDelete ? "hidden sm:flex" : "flex"
               } ${
                 isDark
-                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
-                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                  ? "mori-liquid-icon-dark"
+                  : "mori-liquid-icon-subtle"
               }`}
             >
               <span
@@ -1644,14 +1681,14 @@ const NoteModal: React.FC = () => {
               disabled={!hasTaskableContent}
               aria-label={taskCreated ? "Task added to Today" : "Create task from note"}
               title={taskCreated ? "Added to Today" : "Create task from note"}
-              className={`h-8 sm:h-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all select-none cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
+              className={`h-8 sm:h-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
                 confirmDelete ? "hidden sm:flex" : "flex"
               } ${
                 taskCreated
                   ? "px-2.5 gap-1 bg-emerald-600 border-emerald-600 text-white shadow-sm"
                   : isDark
-                  ? "w-8 sm:w-[34px] bg-white/15 border-white/20 text-white hover:bg-white/20"
-                  : "w-8 sm:w-[34px] bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                  ? "w-8 sm:w-[34px] mori-liquid-icon-dark"
+                  : "w-8 sm:w-[34px] mori-liquid-icon-subtle"
               }`}
             >
               {taskCreated ? (
@@ -1695,16 +1732,16 @@ const NoteModal: React.FC = () => {
               }}
               aria-label={pinned ? "Unpin note" : "Pin note"}
               title={pinned ? "Pinned to Home" : "Pin to Home"}
-              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer ${
                 confirmDelete ? "hidden sm:flex" : "flex"
               } ${
                 pinned
                   ? isDark
-                    ? "bg-white text-stone-900 border-white shadow-sm"
-                    : "bg-stone-900 text-white border-stone-900 shadow-sm"
+                    ? "mori-liquid-icon-active-dark"
+                    : "mori-liquid-icon-active"
                   : isDark
-                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
-                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                  ? "mori-liquid-icon-dark"
+                  : "mori-liquid-icon-subtle"
               }`}
             >
               {pinned ? (
@@ -1725,10 +1762,10 @@ const NoteModal: React.FC = () => {
               type="button"
               onClick={() => setIsColorExpanded(!isColorExpanded)}
               aria-label="Change note color"
-              className={`h-8 sm:h-[34px] px-1.5 sm:px-2.5 shrink-0 rounded-full backdrop-blur-md flex items-center gap-0.5 sm:gap-1.5 border transition-all select-none ${
+              className={`h-8 sm:h-[34px] px-1.5 sm:px-2.5 shrink-0 rounded-full flex items-center gap-0.5 sm:gap-1.5 border transition-all select-none ${
                 isDark
-                  ? "bg-white/15 border-white/20 text-white hover:bg-white/20"
-                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.09]"
+                  ? "mori-liquid-icon-dark"
+                  : "mori-liquid-icon-subtle"
               }`}
             >
               <div
@@ -1804,18 +1841,25 @@ const NoteModal: React.FC = () => {
               onClick={deleteNoteHandler}
               aria-label={confirmDelete ? "Confirm delete note" : "Delete note"}
               title={confirmDelete ? "Click again to confirm delete" : "Delete note"}
-              className={`h-8 sm:h-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`h-8 sm:h-[34px] shrink-0 rounded-full flex items-center justify-center overflow-hidden border transition-[max-width,padding,background-color,border-color,color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] select-none cursor-pointer ${
                 confirmDelete
-                  ? "px-2.5 gap-1 bg-red-500 border-red-500 text-white shadow-sm"
+                  ? "max-w-[110px] px-2.5 bg-red-500 border-red-500 text-white shadow-sm"
                   : isDark
-                  ? "w-8 sm:w-[34px] bg-white/15 border-white/20 text-white/85 hover:bg-red-500/25 hover:border-red-400/40 hover:text-red-200"
-                  : "w-8 sm:w-[34px] bg-black/[0.06] border-black/10 text-stone-700 hover:bg-red-500/10 hover:border-red-500/25 hover:text-red-600"
+                  ? "max-w-8 sm:max-w-[34px] px-[7px] sm:px-[8.5px] mori-liquid-icon-dark hover:text-red-200"
+                  : "max-w-8 sm:max-w-[34px] px-[7px] sm:px-[8.5px] mori-liquid-icon-subtle hover:text-red-600"
               }`}
             >
-              <DeleteOutlineRounded className="!text-[17px]" />
-              {confirmDelete && (
-                <span className="text-[11px] font-semibold whitespace-nowrap">Delete?</span>
-              )}
+              <DeleteOutlineRounded className="!text-[17px] shrink-0" />
+              <span
+                aria-hidden={!confirmDelete}
+                className={`text-[11px] font-semibold whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin-left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  confirmDelete
+                    ? "max-w-[56px] opacity-100 ml-1"
+                    : "max-w-0 opacity-0 ml-0"
+                }`}
+              >
+                Delete?
+              </span>
             </button>
 
             <button
@@ -1823,10 +1867,10 @@ const NoteModal: React.FC = () => {
               onClick={saveNoteHandler}
               aria-label="Save and close"
               title="Done"
-              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full backdrop-blur-md flex items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full flex items-center justify-center border transition-all select-none cursor-pointer ${
                 isDark
-                  ? "bg-white/15 border-white/20 text-white hover:bg-white/25"
-                  : "bg-black/[0.06] border-black/10 text-stone-800 hover:bg-black/[0.12]"
+                  ? "mori-liquid-icon-dark"
+                  : "mori-liquid-icon-subtle"
               }`}
             >
               <CloseRounded className="!text-[18px]" />
@@ -1844,7 +1888,9 @@ const NoteModal: React.FC = () => {
           <div
             className={`shrink-0 transition-all duration-300 ease-in-out overflow-hidden ${
               type === "photo"
-                ? "max-h-[460px] opacity-100 translate-y-0"
+                ? isExpanded
+                  ? "max-h-[600px] opacity-100 translate-y-0"
+                  : "max-h-[500px] opacity-100 translate-y-0"
                 : "max-h-0 opacity-0 -translate-y-2 pointer-events-none"
             }`}
           >
@@ -1865,71 +1911,17 @@ const NoteModal: React.FC = () => {
 
               {images.length > 0 ? (
                 <div className="space-y-2">
-                  {/* Refined Gallery Header */}
-                  <div className="flex items-center justify-between px-1 py-0.5">
-                    <div
-                      className={`inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums tracking-wide select-none ${
-                        isDark ? "text-white/50" : "text-stone-500"
-                      }`}
-                    >
-                      <ImageOutlined className="!text-[13.5px] opacity-75" />
-                      <span>
-                        {images.length === 1
-                          ? "1 photo"
-                          : `${images.length} / ${MAX_IMAGES_PER_NOTE}`}
-                      </span>
-                    </div>
-
-                    <div
-                      className={`inline-flex items-center gap-0.5 p-0.5 rounded-full backdrop-blur-sm border ${
-                        isDark
-                          ? "bg-white/[0.06] border-white/[0.09]"
-                          : "bg-black/[0.04] border-black/[0.07]"
-                      }`}
-                    >
-                      {images.length < MAX_IMAGES_PER_NOTE && (
-                        <>
-                          <Tooltip title="Add photo" arrow placement="bottom">
-                            <button
-                              type="button"
-                              onClick={() => fileInputRef.current?.click()}
-                              aria-label="Add photo"
-                              className={`w-7 h-7 p-0 m-0 rounded-full flex items-center justify-center leading-none transition-all cursor-pointer ${
-                                isDark
-                                  ? "text-white/70 hover:text-white hover:bg-white/[0.12]"
-                                  : "text-stone-600 hover:text-stone-900 hover:bg-black/[0.08]"
-                              }`}
-                            >
-                              <AddPhotoAlternateOutlined className="!block !text-[16px]" />
-                            </button>
-                          </Tooltip>
-                          <Tooltip title="Add from URL" arrow placement="bottom">
-                            <button
-                              type="button"
-                              onClick={() => setShowUrlInput(!showUrlInput)}
-                              aria-label="Add photo from URL"
-                              aria-pressed={showUrlInput}
-                              className={`w-7 h-7 p-0 m-0 rounded-full flex items-center justify-center leading-none transition-all cursor-pointer ${
-                                showUrlInput
-                                  ? isDark
-                                    ? "bg-white text-stone-900 shadow-xs"
-                                    : "bg-stone-900 text-white shadow-xs"
-                                  : isDark
-                                  ? "text-white/70 hover:text-white hover:bg-white/[0.12]"
-                                  : "text-stone-600 hover:text-stone-900 hover:bg-black/[0.08]"
-                              }`}
-                            >
-                              <LinkOutlined className="!block !text-[16px]" />
-                            </button>
-                          </Tooltip>
-                        </>
-                      )}
+                  {/* Only show minimal count & clear-all header for multi-photo notes */}
+                  {images.length > 1 && (
+                    <div className="flex items-center justify-between py-0.5">
                       <span
-                        aria-hidden="true"
-                        className={`mx-0.5 w-px h-3 ${
-                          isDark ? "bg-white/15" : "bg-black/10"
+                        className={`text-[12px] font-medium tabular-nums select-none ${
+                          isDark ? "text-white/50" : "text-stone-500"
                         }`}
-                      />
+                      >
+                        {images.length} / {MAX_IMAGES_PER_NOTE}
+                      </span>
+
                       <Tooltip title="Clear all photos" arrow placement="bottom">
                         <button
                           type="button"
@@ -1940,72 +1932,55 @@ const NoteModal: React.FC = () => {
                             setImages([]);
                           }}
                           aria-label="Clear all photos"
-                          className={`w-7 h-7 p-0 m-0 rounded-full flex items-center justify-center leading-none transition-all cursor-pointer ${
+                          className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                             isDark
-                              ? "text-white/45 hover:text-red-300 hover:bg-red-500/20"
-                              : "text-stone-400 hover:text-red-600 hover:bg-red-500/12"
+                              ? "text-white/45 hover:text-red-300 hover:bg-red-500/15"
+                              : "text-stone-400 hover:text-red-600 hover:bg-red-500/10"
                           }`}
                         >
-                          <DeleteOutlineRounded className="!block !text-[16px]" />
+                          <DeleteOutlineRounded className="!text-[16px]" />
                         </button>
                       </Tooltip>
                     </div>
-                  </div>
-
-                  {/* Optional URL Input */}
-                  {showUrlInput && images.length < MAX_IMAGES_PER_NOTE && (
-                    <div className="flex items-center gap-2 pt-0.5 pb-1">
-                      <InputBase
-                        value={urlInputValue}
-                        onChange={(e) => setUrlInputValue(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            handleAddUrl();
-                          }
-                        }}
-                        placeholder="Paste image link and press Enter..."
-                        className={`!w-full !text-base sm:!text-xs !rounded-xl !px-3 !py-1.5 border transition-all ${
-                          isDark
-                            ? "!bg-black/20 !text-white border-white/20 placeholder:!text-white/50"
-                            : "!bg-black/[0.04] !text-stone-900 border-black/10 placeholder:!text-stone-500"
-                        }`}
-                      />
-                      <button
-                        type="button"
-                        onClick={handleAddUrl}
-                        className={`h-7 px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                          isDark
-                            ? "bg-white text-stone-900 hover:bg-white/90"
-                            : "bg-stone-900 text-white hover:bg-stone-800"
-                        }`}
-                      >
-                        Add
-                      </button>
-                    </div>
                   )}
 
-                  {/* Multi-Photo Grid (medium rounded rectangle for single photo, compact grid for 2+) */}
+                  {/* Rounded rectangle hugging single photo (no header chrome), or balanced grid for 2+ */}
                   {images.length === 1 ? (
                     <div
                       onClick={() => openFullscreenAt(0)}
-                      className={`relative inline-block w-fit max-w-full sm:max-w-[400px] rounded-2xl overflow-hidden group cursor-pointer transition-all duration-200 ${
+                      className={`relative inline-block w-fit max-w-full sm:max-w-[420px] rounded-2xl overflow-hidden group cursor-pointer border transition-all duration-200 ${
                         isDark
-                          ? "ring-1 ring-white/[0.12] shadow-md shadow-black/30 hover:ring-white/25 hover:shadow-lg hover:shadow-black/40 bg-black/20"
-                          : "ring-1 ring-black/[0.08] shadow-sm hover:ring-black/15 hover:shadow-md bg-black/[0.04]"
+                          ? "border-white/[0.12] hover:border-white/25"
+                          : "border-black/[0.08] hover:border-black/15"
                       }`}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={images[0]}
                         alt="Photo 1"
-                        className="block max-w-full max-h-[240px] w-auto h-auto object-contain group-hover:scale-[1.02] transition-transform duration-300"
+                        className="block max-w-full max-h-[260px] w-auto h-auto object-contain group-hover:scale-[1.015] transition-transform duration-300 ease-out"
                       />
 
-                      {/* Hover View Fullscreen Overlay */}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/15 to-transparent opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-200">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/55 backdrop-blur-md ring-1 ring-white/20 text-white text-[11px] font-medium shadow-sm">
-                          <ZoomIn className="!text-[15px]" />
+                      {/* Subtle Add-another-photo button (hover on desktop, always accessible on touch) */}
+                      {images.length < MAX_IMAGES_PER_NOTE && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            fileInputRef.current?.click();
+                          }}
+                          title="Add photo"
+                          aria-label="Add another photo"
+                          className="absolute bottom-2.5 left-2.5 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/15 text-white flex items-center justify-center opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 transition-all duration-150 cursor-pointer"
+                        >
+                          <AddPhotoAlternateOutlined className="!text-[14px]" />
+                        </button>
+                      )}
+
+                      {/* Subtle corner Expand pill on hover */}
+                      <div className="absolute bottom-2.5 right-2.5 z-20 opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 transition-all duration-200 pointer-events-none">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-md text-white text-[11px] font-medium border border-white/15">
+                          <ZoomIn className="!text-[14px]" />
                           <span>Expand</span>
                         </span>
                       </div>
@@ -2017,7 +1992,7 @@ const NoteModal: React.FC = () => {
                           e.stopPropagation();
                           handleRemoveImage(0);
                         }}
-                        className="absolute top-2 right-2 z-20 w-7 h-7 rounded-full bg-black/55 hover:bg-red-600/90 backdrop-blur-md ring-1 ring-white/20 text-white flex items-center justify-center shadow-sm opacity-0 group-hover:opacity-100 transition-all duration-150 cursor-pointer"
+                        className="absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full bg-black/60 hover:bg-red-600/90 backdrop-blur-md border border-white/15 text-white flex items-center justify-center opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 transition-all duration-150 cursor-pointer"
                         title="Remove photo"
                         aria-label="Remove photo 1"
                       >
@@ -2025,41 +2000,49 @@ const NoteModal: React.FC = () => {
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-[270px] overflow-y-auto p-0.5 pr-1 no-scrollbar">
+                    <div
+                      className={`grid gap-2.5 max-h-[340px] overflow-y-auto p-0.5 no-scrollbar ${
+                        images.length === 2
+                          ? "grid-cols-2"
+                          : images.length === 3
+                          ? "grid-cols-2 sm:grid-cols-3"
+                          : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4"
+                      }`}
+                    >
                       {images.map((img, idx) => (
                         <div
                           key={idx}
                           onClick={() => openFullscreenAt(idx)}
-                          className="relative h-24 sm:h-28 rounded-xl overflow-hidden group cursor-pointer border border-black/10 dark:border-white/10 shadow-xs hover:shadow-md transition-all bg-black/10"
+                          className={`relative rounded-[16px] overflow-hidden group cursor-pointer border transition-all duration-200 ${
+                            images.length === 2
+                              ? "h-44 sm:h-52"
+                              : images.length === 3
+                              ? "h-36 sm:h-44"
+                              : "h-28 sm:h-32"
+                          } ${
+                            isDark
+                              ? "border-white/[0.1] bg-white/[0.04] hover:border-white/25"
+                              : "border-black/[0.08] bg-black/[0.03] hover:border-black/15"
+                          }`}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={img}
                             alt={`Photo ${idx + 1}`}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
                           />
 
-                          {/* Cover Badge for First Image */}
+                          {/* Subtle Cover Badge for First Image */}
                           {idx === 0 && (
-                            <span className="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded-md bg-stone-900/80 text-white text-[10px] font-semibold backdrop-blur-xs select-none">
+                            <span className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-full bg-black/60 text-white text-[10px] font-medium backdrop-blur-sm border border-white/15 select-none">
                               Cover
                             </span>
                           )}
 
-                          {/* Image Index Indicator */}
-                          <span className="absolute bottom-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[10px] font-medium backdrop-blur-xs select-none">
-                            {idx + 1}
+                          {/* Bottom-right index indicator on hover */}
+                          <span className="absolute bottom-2 left-2 z-10 px-1.5 py-0.5 rounded-full bg-black/55 text-white text-[10px] font-medium backdrop-blur-sm select-none opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+                            {idx + 1} / {images.length}
                           </span>
-
-                          {/* Hover View Fullscreen Overlay */}
-                          <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity duration-200 backdrop-blur-[1px]">
-                            <div className="flex flex-col items-center">
-                              <ZoomIn className="!text-[22px]" />
-                              <span className="text-[10px] font-medium tracking-tight">
-                                Full screen
-                              </span>
-                            </div>
-                          </div>
 
                           {/* Remove Single Photo Button */}
                           <button
@@ -2068,7 +2051,7 @@ const NoteModal: React.FC = () => {
                               e.stopPropagation();
                               handleRemoveImage(idx);
                             }}
-                            className="absolute top-1.5 right-1.5 z-20 w-6 h-6 rounded-full bg-black/70 hover:bg-red-600 text-white flex items-center justify-center shadow-sm opacity-0 group-hover:opacity-100 transition-all duration-150 cursor-pointer"
+                            className="absolute top-2 right-2 z-20 w-6 h-6 rounded-full bg-black/60 hover:bg-red-600/90 backdrop-blur-sm border border-white/15 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-150 cursor-pointer"
                             title="Remove photo"
                             aria-label={`Remove photo ${idx + 1}`}
                           >
@@ -2082,17 +2065,23 @@ const NoteModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
-                          className={`h-24 sm:h-28 rounded-xl border-2 border-dashed flex flex-col items-center justify-center p-2 text-center transition-all cursor-pointer ${
+                          className={`rounded-[16px] border border-dashed flex flex-col items-center justify-center p-2 text-center transition-all cursor-pointer ${
+                            images.length === 2
+                              ? "h-44 sm:h-52"
+                              : images.length === 3
+                              ? "h-36 sm:h-44"
+                              : "h-28 sm:h-32"
+                          } ${
                             isDark
-                              ? "border-white/20 bg-white/5 hover:bg-white/10 text-white/80 hover:text-white"
-                              : "border-black/15 bg-black/[0.03] hover:bg-black/[0.06] text-stone-700 hover:text-stone-900"
+                              ? "border-white/20 bg-white/[0.03] hover:bg-white/[0.07] text-white/75 hover:text-white"
+                              : "border-black/15 bg-black/[0.02] hover:bg-black/[0.05] text-stone-600 hover:text-stone-900"
                           }`}
                         >
                           <AddPhotoAlternateOutlined className="!text-xl mb-1 opacity-70" />
-                          <span className="text-[11px] font-semibold leading-tight">
+                          <span className="text-[11px] font-medium leading-tight">
                             Add photo
                           </span>
-                          <span className="text-[10px] opacity-60 mt-0.5">
+                          <span className="text-[10px] opacity-55 mt-0.5">
                             {MAX_IMAGES_PER_NOTE - images.length} left
                           </span>
                         </button>
