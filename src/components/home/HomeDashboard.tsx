@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowForward,
   Add,
@@ -488,7 +488,6 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const [askNeedsApiKey, setAskNeedsApiKey] = useState(false);
   const [askDisabled, setAskDisabled] = useState(false);
   const [copiedValue, setCopiedValue] = useState<string | null>(null);
-  const copiedTimerRef = useRef<number | null>(null);
   const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
   const askAbortRef = useRef<AbortController | null>(null);
   const captureTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -628,32 +627,33 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   }, [mounted, session?.user?.id]);
 
   useEffect(() => {
+    if (!copiedValue) return;
+    const timer = window.setTimeout(() => {
+      setCopiedValue(null);
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [copiedValue]);
+
+  useEffect(() => {
     return () => {
       askAbortRef.current?.abort();
-      if (copiedTimerRef.current) {
-        window.clearTimeout(copiedTimerRef.current);
-      }
       if (focusSettleTimerRef.current) {
         window.clearTimeout(focusSettleTimerRef.current);
       }
     };
   }, []);
 
-  const handleCopyText = async (value: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      triggerHaptic("light");
-      setCopiedValue(key);
-      if (copiedTimerRef.current) {
-        window.clearTimeout(copiedTimerRef.current);
-      }
-      copiedTimerRef.current = window.setTimeout(() => {
-        setCopiedValue(null);
-      }, 1800);
-    } catch {
-      // Clipboard API may be unavailable
-    }
-  };
+  const handleCopyText = useCallback((value: string, key: string) => {
+    void navigator.clipboard
+      .writeText(value)
+      .then(() => {
+        triggerHaptic("light");
+        setCopiedValue(key);
+      })
+      .catch(() => {
+        // Clipboard API may be unavailable
+      });
+  }, []);
 
   const focusTask = useMemo(() => {
     if (settlingFocusId) {
@@ -717,13 +717,10 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   );
 
   const notesCapturedTodayCount = useMemo(() => {
-    const startOfDay = new Date(
-      currentDate.getFullYear(),
-      currentDate.getMonth(),
-      currentDate.getDate()
-    ).getTime();
+    const [year, month, day] = todayKey.split("-").map(Number);
+    const startOfDay = new Date(year, month, day).getTime();
     return notes.filter((n) => (n.createdAt ?? 0) >= startOfDay).length;
-  }, [notes, currentDate]);
+  }, [notes, todayKey]);
 
   const handleOpenRitual = (mode: RitualMode) => {
     triggerHaptic("light");
@@ -1423,7 +1420,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                     {renderFormattedAnswer(
                       askResult.answer,
                       copiedValue,
-                      (val, key) => void handleCopyText(val, key)
+                      handleCopyText
                     )}
                   </p>
                   {askResult.sourceNoteId && (

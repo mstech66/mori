@@ -13,6 +13,8 @@ interface UserAvatarProps {
 /**
  * Renders a user's profile image with `no-referrer` (for OAuth avatars like
  * Google) and falls back to their initial letter if the image fails to load.
+ * Keeps the initial visible underneath while the image decodes so the avatar
+ * never blinks blank on cold app launch.
  */
 const UserAvatar: React.FC<UserAvatarProps> = ({
   src,
@@ -22,17 +24,40 @@ const UserAvatar: React.FC<UserAvatarProps> = ({
   fallbackClassName,
 }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const initial = (name || email || "M")[0].toUpperCase();
+  const showImage = Boolean(src && failedSrc !== src);
+  const isLoaded = Boolean(src && loadedSrc === src);
 
-  if (src && failedSrc !== src) {
+  if (showImage && src) {
     return (
-      <img
-        src={src}
-        alt={name || "User"}
-        referrerPolicy="no-referrer"
-        onError={() => setFailedSrc(src)}
-        className={imgClassName}
-      />
+      <span className="relative flex w-full h-full items-center justify-center">
+        <span
+          aria-hidden="true"
+          className={
+            fallbackClassName ||
+            "flex w-full h-full items-center justify-center"
+          }
+        >
+          {initial}
+        </span>
+        <img
+          src={src}
+          alt={name || "User"}
+          referrerPolicy="no-referrer"
+          decoding="async"
+          ref={(el) => {
+            if (el && el.complete && el.naturalWidth > 0 && loadedSrc !== src) {
+              setLoadedSrc(src);
+            }
+          }}
+          onLoad={() => setLoadedSrc(src)}
+          onError={() => setFailedSrc(src)}
+          className={`${imgClassName} absolute inset-0 transition-opacity duration-150 ${
+            isLoaded ? "opacity-100" : "opacity-0"
+          }`}
+        />
+      </span>
     );
   }
 

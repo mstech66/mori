@@ -39,7 +39,9 @@ const DialogTransition = React.forwardRef<unknown, DialogTransitionProps>(
           typeof resolvedTimeout === "number"
             ? resolvedTimeout
             : resolvedTimeout.enter ?? ENTER_MS;
-        node.style.transition = `opacity ${ms}ms ${ENTER_EASE}, transform ${ms}ms ${ENTER_EASE}`;
+        const transitionValue = `opacity ${ms}ms ${ENTER_EASE}, transform ${ms}ms ${ENTER_EASE}`;
+        node.style.transition = transitionValue;
+        node.style.webkitTransition = transitionValue;
         // Force style flush so the browser animates from the initial state
         void node.offsetHeight;
         node.style.transform = "translate3d(0, 0, 0) scale(1)";
@@ -50,6 +52,7 @@ const DialogTransition = React.forwardRef<unknown, DialogTransitionProps>(
     const handleEntered = (node: HTMLElement, isAppearing: boolean) => {
       node.style.transform = "";
       node.style.transition = "";
+      node.style.webkitTransition = "";
       node.style.willChange = "";
       onEntered?.(node, isAppearing);
     };
@@ -60,9 +63,14 @@ const DialogTransition = React.forwardRef<unknown, DialogTransitionProps>(
           typeof resolvedTimeout === "number"
             ? resolvedTimeout
             : resolvedTimeout.exit ?? EXIT_MS;
+        const transitionValue = `opacity ${ms}ms ${EXIT_EASE}, transform ${ms}ms ${EXIT_EASE}`;
         node.style.willChange = "transform, opacity";
-        node.style.transition = `opacity ${ms}ms ${EXIT_EASE}, transform ${ms}ms ${EXIT_EASE}`;
-        node.style.transform = "translate3d(0, 6px, 0) scale(0.975)";
+        node.style.transform = "translate3d(0, 0, 0) scale(1)";
+        node.style.transition = transitionValue;
+        node.style.webkitTransition = transitionValue;
+        // Flush so Safari/WebKit starts the exit transform cleanly without snapping
+        void node.offsetHeight;
+        node.style.transform = "translate3d(0, 8px, 0) scale(0.97)";
       }
       onExit?.(node);
     };

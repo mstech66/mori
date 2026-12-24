@@ -20,9 +20,24 @@ const prefersReducedMotion = (): boolean =>
   typeof window !== "undefined" &&
   window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+const isIosOrCoarseMobile = (): boolean => {
+  if (typeof window === "undefined" || typeof navigator === "undefined") {
+    return false;
+  }
+  const isIos =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (isIos) return true;
+  return Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+};
+
 export function supportsNoteViewTransition(): boolean {
   if (typeof document === "undefined") return false;
   if (prefersReducedMotion()) return false;
+  // iOS WebKit and coarse-pointer mobile browsers jitter when compositing
+  // full-screen View Transition snapshots over backdrop-blur layers and
+  // dynamic viewport (keyboard) resizes; use GPU transform/opacity instead.
+  if (isIosOrCoarseMobile()) return false;
   return typeof (document as DocumentWithVT).startViewTransition === "function";
 }
 

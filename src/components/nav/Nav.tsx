@@ -11,7 +11,13 @@ import { MORI_VOICE_CAPTURE_EVENT } from "@/lib/shortcuts";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { themeActions } from "@/store/Theme";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
-import { useSession } from "@/lib/auth-client";
+import {
+  getCachedUserSnapshot,
+  getServerCachedUserSnapshot,
+  setCachedUserDisplay,
+  subscribeCachedUser,
+  useSession,
+} from "@/lib/auth-client";
 import { MORI_SYNC_STATUS_EVENT, SyncStatus } from "@/lib/syncEngine";
 import AuthModal from "@/components/auth/AuthModal";
 import ProfileModal from "@/components/auth/ProfileModal";
@@ -37,6 +43,27 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
   const dispatch = useAppDispatch();
   const isDarkMode = useAppSelector((state) => state.theme.isDarkMode);
   const { data: session, isPending: sessionPending } = useSession();
+  const cachedUser = useSyncExternalStore(
+    subscribeCachedUser,
+    getCachedUserSnapshot,
+    getServerCachedUserSnapshot
+  );
+
+  // Persist non-sensitive display info so cold launches show the real avatar
+  // immediately instead of blinking a pulsing skeleton while session resolves.
+  useEffect(() => {
+    if (session?.user) {
+      setCachedUserDisplay({
+        name: session.user.name,
+        email: session.user.email,
+        image: session.user.image,
+      });
+    } else if (!sessionPending) {
+      setCachedUserDisplay(null);
+    }
+  }, [session?.user, sessionPending]);
+
+  const displayedUser = session?.user ?? (sessionPending ? cachedUser : null);
 
   const [syncPill, setSyncPill] = useState<{
     phase: "hidden" | "entering" | "open" | "closing";
@@ -257,23 +284,25 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
         )}
 
         {mounted &&
-          (session?.user ? (
+          (displayedUser ? (
             <button
               type="button"
-              onClick={() => setProfileOpen(true)}
+              onClick={() => {
+                if (session?.user) setProfileOpen(true);
+              }}
               aria-label="Open user profile"
               className="w-9 h-9 rounded-full overflow-hidden mori-glass-pill flex items-center justify-center text-xs font-bold text-stone-700 dark:text-stone-200 hover:ring-2 hover:ring-white/80 dark:hover:ring-white/25 transition-all cursor-pointer"
             >
               <UserAvatar
-                src={session.user.image}
-                name={session.user.name}
-                email={session.user.email}
+                src={displayedUser.image}
+                name={displayedUser.name}
+                email={displayedUser.email}
               />
             </button>
           ) : sessionPending ? (
             <div
               aria-hidden="true"
-              className="w-9 h-9 rounded-full border border-stone-200 dark:border-stone-700 bg-stone-200/70 dark:bg-stone-800/70 animate-pulse"
+              className="w-9 h-9 rounded-full mori-glass-pill"
             />
           ) : (
             <button

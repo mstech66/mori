@@ -23,7 +23,7 @@ import {
 } from "@mui/icons-material";
 import DialogTransition from "@/components/modal/DialogTransition";
 import GeminiSettingsDialog from "@/components/ai/GeminiSettingsDialog";
-import { signOut } from "@/lib/auth-client";
+import { setCachedUserDisplay, signOut } from "@/lib/auth-client";
 import UserAvatar from "@/components/auth/UserAvatar";
 import { countPending } from "@/lib/syncQueue";
 import { guestNotes, syncMeta, userNotes } from "@/lib/db";
@@ -194,6 +194,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         userNotes.clearForUser(sessionUser.id),
         syncMeta.clearForUser(sessionUser.id),
       ]);
+      setCachedUserDisplay(null);
       await signOut();
       onClose();
       router.push("/");
@@ -230,6 +231,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         userNotes.clearForUser(sessionUser.id),
         syncMeta.clearForUser(sessionUser.id),
       ]);
+      setCachedUserDisplay(null);
       await signOut();
       onClose();
       router.push("/");

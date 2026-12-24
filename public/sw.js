@@ -1,5 +1,5 @@
-const SHELL_CACHE = "mori-shell-v1";
-const ASSET_CACHE = "mori-assets-v1";
+const SHELL_CACHE = "mori-shell-v2";
+const ASSET_CACHE = "mori-assets-v2";
 const ACTIVE_CACHES = new Set([SHELL_CACHE, ASSET_CACHE]);
 
 const PRECACHE_URLS = [

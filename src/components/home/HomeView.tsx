@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Nav from "@/components/nav/Nav";
 import PullToReload from "@/components/nav/PullToReload";
 import HomeDashboard from "@/components/home/HomeDashboard";
@@ -11,6 +11,7 @@ import VoiceCaptureDialog from "@/components/voice/VoiceCaptureDialog";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { modalActions } from "@/store/Modal";
 import { ActiveTab, viewActions } from "@/store/View";
+import { useMounted } from "@/lib/useMounted";
 import { openNoteWithViewTransition } from "@/lib/noteViewTransition";
 import {
   hasOpenModal,
@@ -44,15 +45,14 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
   const modalOpen = useAppSelector((state) => state.modal.open);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const syncedInitialRef = useRef(false);
+  const mounted = useMounted();
 
-  const activeTab: ActiveTab = syncedInitialRef.current
+  const activeTab: ActiveTab = mounted
     ? storeActiveTab
     : initialTab ?? storeActiveTab;
 
   const switchTab = useCallback(
     (tab: ActiveTab) => {
-      syncedInitialRef.current = true;
       if (tab === activeTab) return;
       dispatch(viewActions.setActiveTab(tab));
       if (typeof window !== "undefined") {
@@ -67,7 +67,6 @@ const HomeView: React.FC<HomeViewProps> = ({ initialTab }) => {
 
   // Initialize from prop or current pathname on mount
   useEffect(() => {
-    syncedInitialRef.current = true;
     if (initialTab) {
       dispatch(viewActions.setActiveTab(initialTab));
       return;

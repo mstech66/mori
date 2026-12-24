@@ -1066,9 +1066,10 @@ const NoteModal: React.FC = () => {
             : `min(${activeHeight}px, calc(100dvh - 1.5rem))`,
           maxHeight: "calc(100dvh - 1rem)",
           margin: 0,
-          transition: isResizing
-            ? "background-color 0.25s ease-in-out"
-            : "background-color 0.25s ease-in-out, width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1)",
+          transition:
+            isResizing || !open
+              ? "background-color 0.25s ease-in-out"
+              : "background-color 0.25s ease-in-out, width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.42s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1)",
         },
         className: `mori-note-modal-paper overflow-hidden border border-black/10 dark:border-white/10 relative ${
           isExpanded

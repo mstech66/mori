@@ -7,6 +7,7 @@ import {
 } from "@mui/icons-material";
 import { ActiveTab, viewActions } from "@/store/View";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
+import { useMounted } from "@/lib/useMounted";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
 
 const CuteHomeIcon: React.FC<{ className?: string }> = ({ className = "" }) => (
@@ -50,11 +51,8 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
 }) => {
   const dispatch = useAppDispatch();
   const storeActiveTab = useAppSelector((state) => state.view.activeTab);
-  const syncedInitialRef = useRef(false);
-  useEffect(() => {
-    syncedInitialRef.current = true;
-  }, []);
-  const activeTab = syncedInitialRef.current
+  const mounted = useMounted();
+  const activeTab = mounted
     ? storeActiveTab
     : initialTab ?? storeActiveTab;
   const activeIndex = Math.max(
