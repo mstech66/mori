@@ -33,7 +33,7 @@ import { modalActions } from "@/store/Modal";
 import { noteActions, MAX_IMAGES_PER_NOTE, getNoteImages } from "@/store/Note";
 import { taskActions, SubtaskItem } from "@/store/Task";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
-import DialogTransition from "./DialogTransition";
+import DialogTransition, { SheetTransition } from "./DialogTransition";
 import {
   closeNoteWithViewTransition,
   supportsNoteViewTransition,
@@ -59,11 +59,25 @@ import { showUndoToast } from "@/lib/undoToast";
 import { compressImageToWebP } from "@/lib/imageCompression";
 import { deleteFromImageKit, uploadToImageKit } from "@/lib/imageUpload";
 import {
+  createBlockId,
+  createEmptyFlightData,
   extractUrlsFromNoteContent,
   NoteBlock,
   parseContentToBlocks,
   serializeBlocksToContent,
 } from "@/lib/noteContent";
+import {
+  buildScrapbookElements,
+  extractScrapbookLayout,
+  hasScrapbookContent,
+  mergeScrapbookLayout,
+  ScrapbookElement,
+  ScrapbookLayout,
+} from "@/lib/scrapbookLayout";
+import ScrapbookCanvas, {
+  ScrapbookAddAction,
+} from "@/components/note/ScrapbookCanvas";
+import ScrapbookIcon from "@/components/note/ScrapbookIcon";
 import { useDismissedLinkPreviews } from "@/lib/linkPreview";
 import LinkPreviewList from "@/components/note/LinkPreviewList";
 import NoteBlockEditor, {
@@ -81,9 +95,15 @@ import {
   HIGHLIGHT_COLORS,
   HighlightColorKey,
 } from "@/lib/richText";
+import {
+  getNotePaperLabel,
+  getNoteSurfaceStyle,
+  PAPER_DARK_COLOR,
+  PAPER_LIGHT_COLOR,
+} from "@/lib/notePaper";
 import { useMounted } from "@/lib/useMounted";
 
-// Unified pastel sticker palette inspired by Minded
+// Unified pastel sticker palette inspired by Minded + tactile paper textures
 export const NOTE_COLORS = [
   "#fbe89d", // butter yellow
   "#cbe5fa", // sky blue
@@ -95,8 +115,8 @@ export const NOTE_COLORS = [
   "#f8c8dc", // rose blush
   "#e2e8f0", // cloud gray
   "#d4a373", // warm kraft
-  "#ffffff", // crisp paper white
-  "#1c1917", // obsidian black
+  PAPER_LIGHT_COLOR, // textured light paper
+  PAPER_DARK_COLOR, // textured dark paper
 ];
 
 // Helper to determine if a hex color is dark, for adaptive high-contrast styling
@@ -220,6 +240,7 @@ const NoteModal: React.FC = () => {
     height: number;
   } | null>(null);
   const modalContainerRef = useRef<HTMLDivElement | null>(null);
+  const dialogContentRef = useRef<HTMLDivElement | null>(null);
   const latestDragSizeRef = useRef<{ width: number; height: number } | null>(
     null
   );
@@ -241,34 +262,161 @@ const NoteModal: React.FC = () => {
       Boolean(window.matchMedia?.("(max-width: 639px)").matches),
     () => false
   );
-  const [visualViewportHeight, setVisualViewportHeight] = useState<number | null>(null);
+  const [mobileViewport, setMobileViewport] = useState<{
+    height: number | null;
+    offsetTop: number;
+    isKeyboardOpen: boolean;
+  }>({
+    height: null,
+    offsetTop: 0,
+    isKeyboardOpen: false,
+  });
   const [sheetDragY, setSheetDragY] = useState(0);
   const [isSheetDragging, setIsSheetDragging] = useState(false);
   const sheetStartYRef = useRef(0);
   const sheetDragYRef = useRef(0);
 
-  // Track visualViewport height on mobile so the note modal's bottom bar stays
-  // pinned right above the iOS on-screen keyboard.
+  // Track visualViewport height and offsetTop on mobile so the note sheet stays
+  // pinned to the visible viewport when iOS Safari opens the keyboard and pans
+  // the visual viewport, without shrinking behind Safari's floating bottom
+  // toolbar when the keyboard is closed.
   useEffect(() => {
     if (!open || !isMobileSheet || typeof window === "undefined" || !window.visualViewport) {
       return;
     }
     const vv = window.visualViewport;
+    let rafId: number | null = null;
+
     const syncViewport = () => {
-      setVisualViewportHeight(Math.round(vv.height));
+      rafId = null;
+      const nextHeight = Math.round(vv.height);
+      const nextOffsetTop = Math.max(0, Math.round(vv.offsetTop));
+      const nextIsKeyboardOpen = window.innerHeight - vv.height > 120;
+
+      setMobileViewport((prev) =>
+        prev.height === nextHeight &&
+        prev.offsetTop === nextOffsetTop &&
+        prev.isKeyboardOpen === nextIsKeyboardOpen
+          ? prev
+          : {
+              height: nextHeight,
+              offsetTop: nextOffsetTop,
+              isKeyboardOpen: nextIsKeyboardOpen,
+            }
+      );
     };
+
+    const scheduleSync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(syncViewport);
+    };
+
     syncViewport();
-    vv.addEventListener("resize", syncViewport);
+    vv.addEventListener("resize", scheduleSync);
+    vv.addEventListener("scroll", scheduleSync);
+    window.addEventListener("scroll", scheduleSync, { passive: true });
     return () => {
-      vv.removeEventListener("resize", syncViewport);
-      setVisualViewportHeight(null);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      vv.removeEventListener("resize", scheduleSync);
+      vv.removeEventListener("scroll", scheduleSync);
+      window.removeEventListener("scroll", scheduleSync);
+      setMobileViewport({ height: null, offsetTop: 0, isKeyboardOpen: false });
     };
   }, [open, isMobileSheet]);
+
+  // Keep the focused input or caret visible inside DialogContent when the
+  // mobile sheet shrinks above the iOS keyboard, without scrolling window.
+  useEffect(() => {
+    if (
+      !open ||
+      !isMobileSheet ||
+      !mobileViewport.isKeyboardOpen ||
+      mobileViewport.height === null
+    ) {
+      return;
+    }
+
+    const scrollActiveIntoView = () => {
+      const container = dialogContentRef.current;
+      const active = document.activeElement;
+      if (
+        !container ||
+        !(active instanceof HTMLElement) ||
+        !container.contains(active)
+      ) {
+        return;
+      }
+
+      let targetRect = active.getBoundingClientRect();
+      const sel = window.getSelection();
+      if (
+        active.isContentEditable &&
+        sel &&
+        sel.rangeCount > 0 &&
+        active.contains(sel.anchorNode)
+      ) {
+        const rangeRect = sel.getRangeAt(0).getBoundingClientRect();
+        if (rangeRect.height > 0 || rangeRect.top > 0) {
+          targetRect = rangeRect;
+        }
+      }
+
+      const containerRect = container.getBoundingClientRect();
+      const padding = 20;
+      if (targetRect.bottom > containerRect.bottom - padding) {
+        container.scrollTop += targetRect.bottom - (containerRect.bottom - padding);
+      } else if (targetRect.top < containerRect.top + padding) {
+        container.scrollTop -= containerRect.top + padding - targetRect.top;
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(scrollActiveIntoView);
+    const settleTimer = window.setTimeout(scrollActiveIntoView, 220);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(settleTimer);
+    };
+  }, [open, isMobileSheet, mobileViewport.isKeyboardOpen, mobileViewport.height]);
+
+  // Match iOS Safari's sampled bottom toolbar / backdrop surface to the open mobile note color
+  // so MUI's default 50% black Backdrop never paints a gray band behind Safari's floating URL pill.
+  useEffect(() => {
+    if (!open || !isMobileSheet || sheetDragY > 0 || typeof document === "undefined") {
+      return;
+    }
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    const metas = Array.from(
+      document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
+    );
+    const prevMetaContents = metas.map((m) => m.getAttribute("content"));
+
+    document.documentElement.style.backgroundColor = color;
+    document.body.style.backgroundColor = color;
+    metas.forEach((m) => m.setAttribute("content", color));
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      metas.forEach((m, i) => {
+        const prev = prevMetaContents[i];
+        if (prev === null) m.removeAttribute("content");
+        else m.setAttribute("content", prev);
+      });
+    };
+  }, [open, isMobileSheet, color, sheetDragY]);
   const savedRangeRef = useRef<Range | null>(null);
   const formatBarRef = useRef<HTMLDivElement | null>(null);
   const insertMenuRef = useRef<HTMLDivElement | null>(null);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [fullscreenIndex, setFullscreenIndex] = useState(0);
+  const [scrapbookOpen, setScrapbookOpen] = useState(false);
+  const [openedAsScrapbook, setOpenedAsScrapbook] = useState(false);
+  const [scrapbookLayout, setScrapbookLayout] = useState<ScrapbookLayout | null>(
+    null
+  );
   const [imageWarning, setImageWarning] = useState<string>("");
   const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -287,6 +435,11 @@ const NoteModal: React.FC = () => {
   const visibleLinkUrls = useMemo(
     () => extractedUrls.filter((u) => !dismissedUrls.includes(u)),
     [extractedUrls, dismissedUrls]
+  );
+
+  const scrapbookElements = useMemo(
+    () => buildScrapbookElements(blocks, images, visibleLinkUrls),
+    [blocks, images, visibleLinkUrls]
   );
 
   const gemini = useGeminiSuggestions({
@@ -343,9 +496,15 @@ const NoteModal: React.FC = () => {
     setPrevData(data);
     setOpenSessionId((id) => id + 1);
     setTitle(data.title || "");
-    const initialContent = data.content || "";
-    setContent(initialContent);
-    setBlocks(parseContentToBlocks(initialContent));
+    const { body: initialBody, layout: initialScrapbook } =
+      extractScrapbookLayout(data.content || "");
+    setContent(initialBody);
+    setBlocks(parseContentToBlocks(initialBody));
+    setScrapbookLayout(initialScrapbook);
+    // Already-converted scrapbook notes always open directly in full-screen Scrapbook
+    const hasScrapbook = hasScrapbookContent(initialScrapbook);
+    setScrapbookOpen(hasScrapbook);
+    setOpenedAsScrapbook(hasScrapbook);
     const loadedImages = getNoteImages(data);
     const isPhoto = data.type === "photo" || loadedImages.length > 0;
     setType(isPhoto ? "photo" : "text");
@@ -400,9 +559,13 @@ const NoteModal: React.FC = () => {
       const existingImages = getNoteImages(data);
       const isPhoto = data.type === "photo" || existingImages.length > 0;
       const parsedInitialTag = parseTagList(formatTagInput(data.tag || ""));
+      const { body: initBody, layout: initLayout } = extractScrapbookLayout(
+        data.content || ""
+      );
+      const mergedInitial = mergeScrapbookLayout(initBody, initLayout).trim() || null;
       lastSavedSnapshotRef.current = JSON.stringify({
         title: (data.title || "").trim() || null,
-        content: (data.content || "").trim() || null,
+        content: mergedInitial,
         color: data.color || NOTE_COLORS[0],
         type: isPhoto ? "photo" : "text",
         images: existingImages.filter(Boolean).slice(0, MAX_IMAGES_PER_NOTE),
@@ -638,6 +801,7 @@ const NoteModal: React.FC = () => {
     open,
     title,
     content,
+    scrapbookLayout,
     color,
     type,
     images,
@@ -653,6 +817,7 @@ const NoteModal: React.FC = () => {
       open,
       title,
       content,
+      scrapbookLayout,
       color,
       type,
       images,
@@ -662,14 +827,18 @@ const NoteModal: React.FC = () => {
       noteTime,
       data,
     };
-  }, [open, title, content, color, type, images, tag, pinned, noteDate, noteTime, data]);
+  }, [open, title, content, scrapbookLayout, color, type, images, tag, pinned, noteDate, noteTime, data]);
 
   const persistCurrentNote = () => {
     const cur = latestNoteStateRef.current;
     if (!cur.open) return;
 
     const finalTitle = cur.title.trim() || null;
-    const finalContent = cur.content.trim() || null;
+    const mergedContent = mergeScrapbookLayout(
+      cur.content.trim(),
+      cur.scrapbookLayout
+    ).trim();
+    const finalContent = mergedContent || null;
     const finalTag = normalizeModalTag(cur.tag);
     const finalDate = cur.noteDate || formatUserDate();
     const finalTime = cur.noteTime || formatUserTime();
@@ -758,7 +927,7 @@ const NoteModal: React.FC = () => {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, title, content, color, type, images, tag, pinned, noteDate, noteTime]);
+  }, [open, title, content, scrapbookLayout, color, type, images, tag, pinned, noteDate, noteTime]);
 
   // Flush unsaved edits if the tab is closed, refreshed, or backgrounded
   useEffect(() => {
@@ -911,12 +1080,7 @@ const NoteModal: React.FC = () => {
     }, 2000);
   };
 
-  const deleteNoteHandler = () => {
-    if (!confirmDelete) {
-      triggerHaptic("warning");
-      setConfirmDelete(true);
-      return;
-    }
+  const performDeleteNote = () => {
     triggerHaptic("heavy");
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
@@ -941,8 +1105,184 @@ const NoteModal: React.FC = () => {
     dispatch(modalActions.hideModal());
   };
 
+  const deleteNoteHandler = () => {
+    if (!confirmDelete) {
+      triggerHaptic("warning");
+      setConfirmDelete(true);
+      return;
+    }
+    performDeleteNote();
+  };
+
   const handleNextInput = () => {
     blockEditorRef.current?.focusFirst();
+  };
+
+  const handleScrapbookAddElement = (action: ScrapbookAddAction) => {
+    if (action.kind === "imageUrl") {
+      if (images.length >= MAX_IMAGES_PER_NOTE) {
+        setImageWarning(
+          `Maximum limit of ${MAX_IMAGES_PER_NOTE} photos reached for this note.`
+        );
+        return;
+      }
+      setImages((prev) =>
+        [...prev, action.url].slice(0, MAX_IMAGES_PER_NOTE)
+      );
+      setType("photo");
+      return;
+    }
+
+    let newBlock: NoteBlock;
+    switch (action.kind) {
+      case "text":
+        newBlock = { id: createBlockId(), type: "text", text: action.text };
+        break;
+      case "checklist":
+        newBlock = {
+          id: createBlockId(),
+          type: "checklist",
+          items:
+            action.items && action.items.length > 0
+              ? action.items.map((it) => ({
+                  id: createBlockId(),
+                  checked: it.checked,
+                  text: it.text,
+                }))
+              : [{ id: createBlockId(), checked: false, text: "" }],
+        };
+        break;
+      case "code":
+        newBlock = {
+          id: createBlockId(),
+          type: "code",
+          language: action.language ?? "",
+          ...(action.title ? { title: action.title } : {}),
+          code: action.code ?? "",
+        };
+        break;
+      case "table":
+        newBlock = {
+          id: createBlockId(),
+          type: "table",
+          headers: action.table?.headers
+            ? [...action.table.headers]
+            : ["Column 1", "Column 2"],
+          rows: action.table?.rows
+            ? action.table.rows.map((r) => [...r])
+            : [["", ""]],
+        };
+        break;
+      case "flight":
+        newBlock = {
+          id: createBlockId(),
+          type: "flight",
+          data: action.data ? { ...action.data } : createEmptyFlightData(),
+        };
+        break;
+      case "map":
+        newBlock = { id: createBlockId(), type: "map", url: action.url };
+        break;
+      case "link":
+      default:
+        newBlock = { id: createBlockId(), type: "text", text: action.url };
+        break;
+    }
+
+    const cleanedExisting = blocks.filter(
+      (b) => !(b.type === "text" && b.text.trim().length === 0)
+    );
+    handleBlocksChange([...cleanedExisting, newBlock]);
+  };
+
+  const handleScrapbookUpdateBlock = (
+    blockIndex: number,
+    updater: (block: NoteBlock) => NoteBlock
+  ) => {
+    if (blockIndex < 0 || blockIndex >= blocks.length) return;
+    handleBlocksChange(
+      blocks.map((b, idx) => (idx === blockIndex ? updater(b) : b))
+    );
+  };
+
+  const handleScrapbookDeleteElements = (
+    els: ScrapbookElement[]
+  ): { undo: () => void; redo: () => void } | void => {
+    const nonSticky = els.filter((el) => el.kind !== "sticky");
+    if (nonSticky.length === 0) return;
+
+    const prevBlocks = blocks.map((b) =>
+      b.type === "checklist"
+        ? { ...b, items: b.items.map((it) => ({ ...it })) }
+        : b.type === "table"
+        ? { ...b, headers: [...b.headers], rows: b.rows.map((r) => [...r]) }
+        : b.type === "flight"
+        ? { ...b, data: { ...b.data } }
+        : { ...b }
+    );
+    const prevImages = [...images];
+
+    const imageIndicesToRemove = new Set<number>();
+    const blockIndicesToRemove = new Set<number>();
+    const urlsToDismiss: string[] = [];
+
+    for (const el of nonSticky) {
+      if (el.kind === "image") {
+        imageIndicesToRemove.add(el.imageIndex);
+      } else if (el.kind === "link") {
+        if (typeof el.blockIndex === "number") {
+          blockIndicesToRemove.add(el.blockIndex);
+        } else {
+          urlsToDismiss.push(el.url);
+        }
+      } else {
+        blockIndicesToRemove.add(el.blockIndex);
+      }
+    }
+
+    const applyDelete = () => {
+      if (imageIndicesToRemove.size > 0) {
+        const nextImages = prevImages.filter(
+          (_, idx) => !imageIndicesToRemove.has(idx)
+        );
+        setImages(nextImages);
+        if (nextImages.length === 0 && type === "photo") {
+          setType("text");
+        }
+      }
+      if (blockIndicesToRemove.size > 0) {
+        const filtered = prevBlocks.filter(
+          (_, idx) => !blockIndicesToRemove.has(idx)
+        );
+        handleBlocksChange(
+          filtered.length > 0
+            ? filtered
+            : [{ id: createBlockId(), type: "text", text: "" }]
+        );
+      }
+      for (const u of urlsToDismiss) {
+        dismissUrl(u);
+      }
+    };
+
+    const applyUndo = () => {
+      if (imageIndicesToRemove.size > 0) {
+        setImages(prevImages);
+        if (prevImages.length > 0) {
+          setType("photo");
+        }
+      }
+      if (blockIndicesToRemove.size > 0) {
+        handleBlocksChange(prevBlocks);
+      }
+    };
+
+    applyDelete();
+    return { undo: applyUndo, redo: applyDelete };
+  };
+
+  const handleScrapbookDeleteElement = (el: ScrapbookElement) => {
+    handleScrapbookDeleteElements([el]);
   };
 
   const handleBlocksChange = (nextBlocks: NoteBlock[]) => {
@@ -1057,7 +1397,17 @@ const NoteModal: React.FC = () => {
     window.addEventListener("pointercancel", onPointerUp);
   };
 
-  const useViewTransition = mounted && supportsNoteViewTransition();
+  const useViewTransition = mounted && !isMobileSheet && supportsNoteViewTransition();
+  const activeTransition = useViewTransition
+    ? InstantTransition
+    : isMobileSheet
+    ? SheetTransition
+    : DialogTransition;
+  const activeTransitionDuration = useViewTransition
+    ? 0
+    : isMobileSheet
+    ? { enter: 320, exit: 240 }
+    : { enter: 220, exit: 150 };
 
   if (!mounted || (useViewTransition && !open)) {
     return null;
@@ -1072,32 +1422,73 @@ const NoteModal: React.FC = () => {
     dragSize?.height ?? modalSize?.height ?? DEFAULT_MODAL_HEIGHT
   );
 
+  const useMobileKeyboardViewport =
+    isMobileSheet &&
+    mobileViewport.isKeyboardOpen &&
+    mobileViewport.height !== null;
+
   return (
     <>
       <Dialog
-      open={open}
+      open={open && !scrapbookOpen}
       onClose={saveNoteHandler}
+      fullScreen={isMobileSheet}
       scroll="paper"
       maxWidth={false}
       closeAfterTransition={!useViewTransition}
-      TransitionComponent={
-        useViewTransition ? InstantTransition : DialogTransition
-      }
-      transitionDuration={
-        useViewTransition ? 0 : { enter: 220, exit: 150 }
+      TransitionComponent={activeTransition}
+      transitionDuration={activeTransitionDuration}
+      sx={
+        isMobileSheet
+          ? {
+              "& .MuiDialog-container": {
+                alignItems: "flex-start",
+                overflow: "visible",
+                ...(sheetDragY <= 0 ? getNoteSurfaceStyle(color, 360) : {}),
+              },
+              ...(sheetDragY <= 0
+                ? {
+                    "& .MuiBackdrop-root": {
+                      top: "-200px",
+                      bottom: "-200px",
+                      backgroundColor: color,
+                    },
+                  }
+                : {}),
+            }
+          : undefined
       }
       BackdropProps={
-        useViewTransition ? { transitionDuration: 0 } : undefined
+        useViewTransition
+          ? { transitionDuration: 0 }
+          : isMobileSheet && sheetDragY <= 0
+          ? { style: getNoteSurfaceStyle(color, 360) }
+          : undefined
       }
       PaperProps={{
+        elevation: isMobileSheet ? 0 : 24,
         style: isMobileSheet
           ? {
-              backgroundColor: color,
+              ...getNoteSurfaceStyle(color, 360),
+              position: useMobileKeyboardViewport ? "fixed" : undefined,
+              top: useMobileKeyboardViewport
+                ? `${mobileViewport.offsetTop}px`
+                : undefined,
+              left: useMobileKeyboardViewport ? 0 : undefined,
+              right: useMobileKeyboardViewport ? 0 : undefined,
               width: "100vw",
               maxWidth: "100vw",
-              height: visualViewportHeight ? `${visualViewportHeight}px` : "100dvh",
-              maxHeight: "100dvh",
+              height: useMobileKeyboardViewport
+                ? `${mobileViewport.height}px`
+                : "100%",
+              maxHeight: useMobileKeyboardViewport
+                ? `${mobileViewport.height}px`
+                : "none",
               margin: 0,
+              boxShadow:
+                open && sheetDragY <= 0
+                  ? `0 -200px 0 0 ${color}, 0 200px 0 0 ${color}`
+                  : "none",
               transform:
                 sheetDragY > 0 ? `translate3d(0, ${sheetDragY}px, 0)` : undefined,
               transition: isSheetDragging
@@ -1105,7 +1496,7 @@ const NoteModal: React.FC = () => {
                 : "background-color 0.25s ease-in-out, transform 240ms cubic-bezier(0.22, 1, 0.36, 1)",
             }
           : {
-              backgroundColor: color,
+              ...getNoteSurfaceStyle(color, 360),
               width: isExpanded
                 ? "calc(100vw - clamp(1rem, 4vw, 5rem))"
                 : `min(${activeWidth}px, calc(100vw - 1.25rem))`,
@@ -1217,9 +1608,9 @@ const NoteModal: React.FC = () => {
               setIsSheetDragging(false);
               sheetDragYRef.current = 0;
               if (dy >= 96) {
-                setSheetDragY(0);
                 triggerHaptic("light");
                 saveNoteHandler();
+                window.setTimeout(() => setSheetDragY(0), 260);
               } else {
                 setSheetDragY(0);
               }
@@ -1241,7 +1632,7 @@ const NoteModal: React.FC = () => {
         )}
 
         {/* Top Bar Header with Frosted Glass Floating Pills */}
-        <div className="flex items-center justify-between px-3.5 sm:px-6 pt-1.5 sm:pt-5 pb-2.5 gap-1.5 sm:gap-2">
+        <div className="shrink-0 flex items-center justify-between px-3 sm:px-6 pt-1.5 sm:pt-5 pb-1.5 sm:pb-2.5 gap-1 sm:gap-2">
           {/* Left Pills: Formatting Controls (Apple Notes / Notion style) */}
           <div
             ref={formatBarRef}
@@ -1263,7 +1654,7 @@ const NoteModal: React.FC = () => {
                 }}
                 aria-label="Text formatting and styles"
                 title="Format (Aa)"
-                className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full flex items-center justify-center border transition-all select-none cursor-pointer ${
+                className={`h-9 w-9 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full flex items-center justify-center border transition-all select-none cursor-pointer ${
                   openFormatMenu === "aa" ||
                   formatState.heading !== "body" ||
                   formatState.fontSize !== "base"
@@ -1275,7 +1666,7 @@ const NoteModal: React.FC = () => {
                     : "mori-liquid-icon-subtle"
                 }`}
               >
-                <span className="text-[13.5px] font-semibold tracking-tight leading-none">
+                <span className="text-[15px] sm:text-[13.5px] font-semibold tracking-tight leading-none">
                   Aa
                 </span>
               </button>
@@ -1575,8 +1966,8 @@ const NoteModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Right Pill: Insert block, Photo toggle, Expand, Pin toggle, Color pill, Delete & Close */}
-          <div className="flex items-center gap-1 sm:gap-2">
+          {/* Right Pill: Insert block, Scrapbook, Photo toggle, Expand, Pin toggle, Color pill, Delete & Close */}
+          <div className="flex items-center gap-0.5 sm:gap-2 min-w-0">
             {/* + Insert Block Pill (Todo list, Code block, Table) */}
             <div
               ref={insertMenuRef}
@@ -1594,7 +1985,7 @@ const NoteModal: React.FC = () => {
                 }
                 aria-label="Insert block"
                 title="Insert todo list, code block, table, or flight"
-                className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full flex items-center justify-center border transition-all select-none cursor-pointer ${
+                className={`h-9 w-9 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full flex items-center justify-center border transition-all select-none cursor-pointer ${
                   openFormatMenu === "insert"
                     ? isDark
                       ? "mori-liquid-icon-active-dark"
@@ -1609,7 +2000,7 @@ const NoteModal: React.FC = () => {
                     openFormatMenu === "insert" ? "rotate-45" : "rotate-0"
                   }`}
                 >
-                  <AddRounded className="!text-[19px]" />
+                  <AddRounded className="!text-[22px] sm:!text-[19px]" />
                 </span>
               </button>
 
@@ -1684,6 +2075,32 @@ const NoteModal: React.FC = () => {
               </div>
             </div>
 
+            {/* Scrapbook Full-Screen Canvas Pill (right next to + Add) */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                setOpenFormatMenu(null);
+                setOpenedAsScrapbook(false);
+                setScrapbookOpen(true);
+              }}
+              aria-label="Open full-screen scrapbook canvas"
+              title="Open scrapbook canvas"
+              className={`h-9 w-9 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer ${
+                confirmDelete ? "hidden sm:flex" : "flex"
+              } ${
+                hasScrapbookContent(scrapbookLayout)
+                  ? isDark
+                    ? "mori-liquid-icon-active-dark"
+                    : "mori-liquid-icon-active"
+                  : isDark
+                  ? "mori-liquid-icon-dark"
+                  : "mori-liquid-icon-subtle"
+              }`}
+            >
+              <ScrapbookIcon size={17} strokeWidth={1.55} />
+            </button>
+
             <button
               type="button"
               onClick={() =>
@@ -1695,7 +2112,7 @@ const NoteModal: React.FC = () => {
               title={
                 type === "photo" ? "Photo note (click to switch to text)" : "Photo note"
               }
-              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`h-9 w-9 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer ${
                 confirmDelete ? "hidden sm:flex" : "flex"
               } ${
                 type === "photo"
@@ -1707,7 +2124,7 @@ const NoteModal: React.FC = () => {
                   : "mori-liquid-icon-subtle"
               }`}
             >
-              <ImageOutlined className="!text-[16px]" />
+              <ImageOutlined className="!text-[19px] sm:!text-[16px]" />
             </button>
             <button
               type="button"
@@ -1720,9 +2137,7 @@ const NoteModal: React.FC = () => {
               }}
               aria-label={isExpanded ? "Collapse note view" : "Expand note view"}
               title={isExpanded ? "Compact view" : "Expand view"}
-              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full items-center justify-center border transition-all duration-200 active:scale-90 select-none cursor-pointer ${
-                confirmDelete ? "hidden sm:flex" : "flex"
-              } ${
+              className={`hidden sm:flex h-[34px] w-[34px] shrink-0 rounded-full items-center justify-center border transition-all duration-200 active:scale-90 select-none cursor-pointer ${
                 isDark
                   ? "mori-liquid-icon-dark"
                   : "mori-liquid-icon-subtle"
@@ -1774,19 +2189,19 @@ const NoteModal: React.FC = () => {
               disabled={!hasTaskableContent}
               aria-label={taskCreated ? "Task added to Today" : "Create task from note"}
               title={taskCreated ? "Added to Today" : "Create task from note"}
-              className={`h-8 sm:h-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
+              className={`h-9 sm:h-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
                 confirmDelete ? "hidden sm:flex" : "flex"
               } ${
                 taskCreated
                   ? "px-2.5 gap-1 bg-emerald-600 border-emerald-600 text-white shadow-sm"
                   : isDark
-                  ? "w-8 sm:w-[34px] mori-liquid-icon-dark"
-                  : "w-8 sm:w-[34px] mori-liquid-icon-subtle"
+                  ? "w-9 sm:w-[34px] mori-liquid-icon-dark"
+                  : "w-9 sm:w-[34px] mori-liquid-icon-subtle"
               }`}
             >
               {taskCreated ? (
                 <>
-                  <CheckRounded className="!text-[15px]" />
+                  <CheckRounded className="!text-[18px] sm:!text-[15px]" />
                   <span className="text-[11px] font-semibold whitespace-nowrap hidden sm:inline">
                     Added
                   </span>
@@ -1794,7 +2209,7 @@ const NoteModal: React.FC = () => {
               ) : (
                 <svg
                   viewBox="0 0 16 16"
-                  className="w-4 h-4 block shrink-0"
+                  className="w-[19px] h-[19px] sm:w-4 sm:h-4 block shrink-0"
                   fill="none"
                   aria-hidden="true"
                 >
@@ -1825,7 +2240,7 @@ const NoteModal: React.FC = () => {
               }}
               aria-label={pinned ? "Unpin note" : "Pin note"}
               title={pinned ? "Pinned to Home" : "Pin to Home"}
-              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`h-9 w-9 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer ${
                 confirmDelete ? "hidden sm:flex" : "flex"
               } ${
                 pinned
@@ -1838,9 +2253,9 @@ const NoteModal: React.FC = () => {
               }`}
             >
               {pinned ? (
-                <PushPinRounded className="!text-[16px]" />
+                <PushPinRounded className="!text-[19px] sm:!text-[16px]" />
               ) : (
-                <PushPinOutlined className="!text-[16px]" />
+                <PushPinOutlined className="!text-[19px] sm:!text-[16px]" />
               )}
             </button>
 
@@ -1855,18 +2270,18 @@ const NoteModal: React.FC = () => {
               type="button"
               onClick={() => setIsColorExpanded(!isColorExpanded)}
               aria-label="Change note color"
-              className={`h-8 sm:h-[34px] px-1.5 sm:px-2.5 shrink-0 rounded-full flex items-center gap-0.5 sm:gap-1.5 border transition-all select-none ${
+              className={`h-9 sm:h-[34px] px-2 sm:px-2.5 shrink-0 rounded-full flex items-center gap-0.5 sm:gap-1.5 border transition-all select-none ${
                 isDark
                   ? "mori-liquid-icon-dark"
                   : "mori-liquid-icon-subtle"
               }`}
             >
               <div
-                style={{ backgroundColor: color }}
-                className="w-4 h-4 sm:w-5 sm:h-5 rounded-full border border-black/25 dark:border-white/30 shadow-sm flex-shrink-0"
+                style={getNoteSurfaceStyle(color, 96)}
+                className="w-[18px] h-[18px] sm:w-5 sm:h-5 rounded-full border border-black/25 dark:border-white/30 shadow-sm flex-shrink-0"
               />
               <ExpandMoreRounded
-                className={`!text-[15px] sm:!text-[17px] opacity-60 transition-transform duration-200 ${
+                className={`!text-[16px] sm:!text-[17px] opacity-60 transition-transform duration-200 ${
                   isColorExpanded ? "rotate-180" : ""
                 }`}
               />
@@ -1893,6 +2308,7 @@ const NoteModal: React.FC = () => {
                   {NOTE_COLORS.map((c) => {
                     const isDotDark = isDarkColor(c);
                     const isSelected = color === c;
+                    const paperLabel = getNotePaperLabel(c);
                     return (
                       <button
                         key={c}
@@ -1902,8 +2318,13 @@ const NoteModal: React.FC = () => {
                           triggerHaptic("light");
                           setColor(c);
                         }}
-                        style={{ backgroundColor: c }}
-                        aria-label={`Select color ${c}`}
+                        style={getNoteSurfaceStyle(c, 96)}
+                        title={paperLabel ?? undefined}
+                        aria-label={
+                          paperLabel
+                            ? `Select ${paperLabel.toLowerCase()} background`
+                            : `Select color ${c}`
+                        }
                         className={`w-7 h-7 rounded-full flex items-center justify-center border transition-all duration-150 ease-out hover:scale-115 active:scale-95 ${
                           isSelected
                             ? isDark
@@ -1934,15 +2355,15 @@ const NoteModal: React.FC = () => {
               onClick={deleteNoteHandler}
               aria-label={confirmDelete ? "Confirm delete note" : "Delete note"}
               title={confirmDelete ? "Click again to confirm delete" : "Delete note"}
-              className={`h-8 sm:h-[34px] shrink-0 rounded-full flex items-center justify-center overflow-hidden border transition-[max-width,padding,background-color,border-color,color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] select-none cursor-pointer ${
+              className={`h-9 sm:h-[34px] min-w-9 sm:min-w-[34px] shrink-0 rounded-full flex items-center justify-center overflow-hidden border transition-[max-width,min-width,padding,background-color,border-color,color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] select-none cursor-pointer ${
                 confirmDelete
                   ? "max-w-[110px] px-2.5 bg-red-500 border-red-500 text-white shadow-sm"
                   : isDark
-                  ? "max-w-8 sm:max-w-[34px] px-[7px] sm:px-[8.5px] mori-liquid-icon-dark hover:text-red-200"
-                  : "max-w-8 sm:max-w-[34px] px-[7px] sm:px-[8.5px] mori-liquid-icon-subtle hover:text-red-600"
+                  ? "w-9 sm:w-[34px] max-w-9 sm:max-w-[34px] mori-liquid-icon-dark hover:text-red-200"
+                  : "w-9 sm:w-[34px] max-w-9 sm:max-w-[34px] mori-liquid-icon-subtle hover:text-red-600"
               }`}
             >
-              <DeleteOutlineRounded className="!text-[17px] shrink-0" />
+              <DeleteOutlineRounded className="!text-[20px] sm:!text-[17px] shrink-0" />
               <span
                 aria-hidden={!confirmDelete}
                 className={`text-[11px] font-semibold whitespace-nowrap overflow-hidden transition-[max-width,opacity,margin-left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -1960,21 +2381,22 @@ const NoteModal: React.FC = () => {
               onClick={saveNoteHandler}
               aria-label="Save and close"
               title="Done"
-              className={`h-8 w-8 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full flex items-center justify-center border transition-all select-none cursor-pointer ${
+              className={`h-9 w-9 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full flex items-center justify-center border transition-all select-none cursor-pointer ${
                 isDark
                   ? "mori-liquid-icon-dark"
                   : "mori-liquid-icon-subtle"
               }`}
             >
-              <CloseRounded className="!text-[18px]" />
+              <CloseRounded className="!text-[21px] sm:!text-[18px]" />
             </button>
           </div>
         </div>
 
         {/* Main Content Area */}
         <DialogContent
+          ref={dialogContentRef}
           className={`flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col space-y-3 !bg-transparent w-full transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isExpanded ? "!px-4 sm:!px-8 !pt-4 !pb-6" : "!px-4 sm:!px-6 !pt-3 !pb-5"
+            isExpanded ? "!px-4 sm:!px-8 !pt-1 sm:!pt-4 !pb-6" : "!px-4 sm:!px-6 !pt-1 sm:!pt-3 !pb-5"
           }`}
         >
           {/* Photo Section with smooth height, opacity and slide animation */}
@@ -2280,7 +2702,7 @@ const NoteModal: React.FC = () => {
           </div>
 
           {/* Title Input */}
-          <div className="pt-1">
+          <div className={type === "photo" ? "pt-1" : "!mt-0 pt-0 sm:pt-1"}>
             <InputBase
               id="note-title-input"
               inputRef={titleInputRef}
@@ -2489,9 +2911,11 @@ const NoteModal: React.FC = () => {
 
         {/* Tag Line */}
         <div
-          className={`w-full pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5 transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isExpanded ? "px-4 sm:px-8" : "px-4 sm:px-6"
-          }`}
+          className={`shrink-0 w-full pt-2 sm:pb-5 transition-[padding] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            mobileViewport.isKeyboardOpen
+              ? "pb-2.5"
+              : "pb-[max(1rem,env(safe-area-inset-bottom))]"
+          } ${isExpanded ? "px-4 sm:px-8" : "px-4 sm:px-6"}`}
         >
             <div
               className={`min-h-[34px] w-full flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t transition-colors ${
@@ -2610,6 +3034,38 @@ const NoteModal: React.FC = () => {
           </div>
       </div>
     </Dialog>
+
+      {/* Fullscreen Scrapbook Canvas */}
+      <ScrapbookCanvas
+        open={open && scrapbookOpen}
+        onClose={() => {
+          if (openedAsScrapbook) {
+            saveNoteHandler();
+          } else {
+            setScrapbookOpen(false);
+          }
+        }}
+        onSwitchToNoteView={() => {
+          setScrapbookOpen(false);
+          setOpenedAsScrapbook(false);
+        }}
+        title={title}
+        onTitleChange={(nextTitle) => setTitle(nextTitle)}
+        color={color}
+        colors={NOTE_COLORS}
+        onColorChange={(nextColor) => setColor(nextColor)}
+        isDark={isDark}
+        elements={scrapbookElements}
+        savedLayout={scrapbookLayout}
+        onSaveLayout={(nextLayout) => setScrapbookLayout(nextLayout)}
+        onAddElement={handleScrapbookAddElement}
+        onUploadImages={processImageFiles}
+        onUpdateBlock={handleScrapbookUpdateBlock}
+        onDeleteElement={handleScrapbookDeleteElement}
+        onDeleteElements={handleScrapbookDeleteElements}
+        onDeleteScrapbook={performDeleteNote}
+        onOpenImageFullscreen={openFullscreenAt}
+      />
 
       {/* Fullscreen Lightbox / Viewer Modal */}
       <FullscreenImageViewer

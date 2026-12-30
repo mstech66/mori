@@ -52,6 +52,8 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
   const [profileOpen, setProfileOpen] = useState(false);
   const dispatch = useAppDispatch();
   const isDarkMode = useAppSelector((state) => state.theme.isDarkMode);
+  const storeActiveTab = useAppSelector((state) => state.view.activeTab);
+  const activeTab = mounted ? storeActiveTab : initialTab ?? storeActiveTab;
   const { data: session, isPending: sessionPending } = useSession();
   const isOnline = useSyncExternalStore(
     subscribeOnlineStatus,
@@ -185,10 +187,10 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
         mori.
       </span>
 
-      {/* Notes & Tasks Switch (floating bottom dock on mobile, inline on sm+) */}
+      {/* Home, Tasks & Notes navigation (floating glass tab bar on mobile, inline pill on sm+) */}
       <SegmentedSwitch
         initialTab={initialTab}
-        className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 sm:relative sm:bottom-auto sm:left-auto sm:translate-x-0 sm:ml-6 sm:mr-auto"
+        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-0 mx-auto w-fit z-40 sm:relative sm:bottom-auto sm:inset-x-auto sm:mx-0 sm:ml-6 sm:mr-auto"
       />
 
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
@@ -290,7 +292,7 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
           </span>
         )}
 
-        {mounted && (
+        {mounted && activeTab !== "home" && (
           <button
             ref={attachHapticRef}
             type="button"

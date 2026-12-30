@@ -36,6 +36,7 @@ import { parseTextWithLinks } from "@/lib/links";
 import { isGoogleMapsUrl } from "@/lib/googleMaps";
 import InlineMapCard from "./InlineMapCard";
 import InlineFlightCard from "./InlineFlightCard";
+import FlightTicketDeck from "./FlightTicketDeck";
 import {
   editableDomToNoteText,
   FontColorKey,
@@ -174,6 +175,9 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
     }, []);
 
     const activeBlockIdRef = useRef<string | null>(blocks[0]?.id ?? null);
+    const [focusedTextBlockId, setFocusedTextBlockId] = useState<string | null>(
+      null
+    );
     const [copiedBlockId, setCopiedBlockId] = useState<string | null>(null);
     const [prettifiedBlockId, setPrettifiedBlockId] = useState<string | null>(
       null
@@ -293,6 +297,40 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       };
     }, [tableMenu]);
 
+    const scrollIntoNearestContainer = (el: HTMLElement) => {
+      let parent: HTMLElement | null = el.parentElement;
+      while (parent && parent !== document.body) {
+        const style = window.getComputedStyle(parent);
+        if (
+          (style.overflowY === "auto" || style.overflowY === "scroll") &&
+          parent.scrollHeight > parent.clientHeight
+        ) {
+          const parentRect = parent.getBoundingClientRect();
+          let targetRect = el.getBoundingClientRect();
+          const sel = window.getSelection();
+          if (
+            el.isContentEditable &&
+            sel &&
+            sel.rangeCount > 0 &&
+            el.contains(sel.anchorNode)
+          ) {
+            const rangeRect = sel.getRangeAt(0).getBoundingClientRect();
+            if (rangeRect.height > 0 || rangeRect.top > 0) {
+              targetRect = rangeRect;
+            }
+          }
+          const padding = 20;
+          if (targetRect.bottom > parentRect.bottom - padding) {
+            parent.scrollTop += targetRect.bottom - (parentRect.bottom - padding);
+          } else if (targetRect.top < parentRect.top + padding) {
+            parent.scrollTop -= parentRect.top + padding - targetRect.top;
+          }
+          return;
+        }
+        parent = parent.parentElement;
+      }
+    };
+
     const focusBlock = (blockId: string, cursorPos?: number) => {
       requestAnimationFrame(() => {
         const textarea = textareaRefs.current[blockId];
@@ -300,6 +338,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           textarea.focus();
           const pos = cursorPos !== undefined ? cursorPos : textarea.value.length;
           textarea.setSelectionRange(pos, pos);
+          scrollIntoNearestContainer(textarea);
           return;
         }
         const richEl = richEditorRefs.current[blockId];
@@ -317,6 +356,7 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           } else {
             setCaretAtEndOfEditable(richEl);
           }
+          scrollIntoNearestContainer(richEl);
         }
       });
     };
@@ -1105,7 +1145,30 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         return;
       }
 
-      const plain = e.clipboardData?.getData("text/plain") ?? "";
+      let plain =
+        e.clipboardData?.getData("text/plain") ||
+        e.clipboardData?.getData("text") ||
+        "";
+
+      // iOS Safari can omit text/plain when pasting rich links copied from apps
+      // like Google Maps, placing the URL in text/uri-list or text/html instead.
+      if (!plain.trim()) {
+        const uriList = e.clipboardData?.getData("text/uri-list") || "";
+        const firstUri = uriList
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .find((line) => line && !line.startsWith("#"));
+        if (firstUri) {
+          plain = firstUri;
+        } else {
+          const htmlData = e.clipboardData?.getData("text/html") || "";
+          const hrefMatch = htmlData.match(/href\s*=\s*["']([^"']+)["']/i);
+          if (hrefMatch?.[1]) {
+            plain = hrefMatch[1].replace(/&amp;/gi, "&").trim();
+          }
+        }
+      }
+
       const detectedCode = detectCodeSnippetFromPaste(plain);
       if (detectedCode) {
         e.preventDefault();
@@ -1124,7 +1187,10 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
       if (plain) {
         e.preventDefault();
         e.stopPropagation();
-        const trimmedPlain = plain.trim();
+        const trimmedPlain = plain
+          .replace(/[\u200B-\u200D\uFEFF]/g, "")
+          .replace(/\u00A0/g, " ")
+          .trim();
         const segments = parseTextWithLinks(trimmedPlain);
         // If pasting a standalone Google Maps URL, immediately turn it into a rounded rectangular map card block
         if (
@@ -1918,36 +1984,114 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           }
 
           if (block.type === "flight") {
-            return wrapWithGaps(
-              <InlineFlightCard
-                data={block.data}
-                isDark={isDark}
-                variant="modal"
-                onChange={(nextData) => {
-                  onChange(
-                    blocks.map((b, idx) =>
-                      idx === index && b.type === "flight"
-                        ? { ...b, data: nextData }
-                        : b
-                    )
-                  );
-                }}
-                onImportFlights={(flights) => {
-                  if (flights.length === 0) return;
-                  pushUndoSnapshot(blocks);
-                  const newFlightBlocks: NoteBlock[] = flights.map((data, i) => ({
-                    id: i === 0 ? block.id : createBlockId(),
-                    type: "flight",
-                    data,
-                  }));
-                  onChange([
-                    ...blocks.slice(0, index),
-                    ...newFlightBlocks,
-                    ...blocks.slice(index + 1),
-                  ]);
-                }}
-                onRemove={() => removeNonTextBlock(index)}
-              />
+            // Skip subsequent consecutive flight blocks; rendered in the group started at the first one
+            if (index > 0 && blocks[index - 1]?.type === "flight") {
+              return null;
+            }
+
+            let endIndex = index;
+            while (
+              endIndex + 1 < blocks.length &&
+              blocks[endIndex + 1]?.type === "flight"
+            ) {
+              endIndex++;
+            }
+
+            const flightGroup = blocks.slice(index, endIndex + 1).filter(
+              (b): b is Extract<NoteBlock, { type: "flight" }> =>
+                b.type === "flight"
+            );
+
+            const afterGroupBlock = blocks[endIndex + 1];
+            const showGroupBetweenGap =
+              afterGroupBlock !== undefined && afterGroupBlock.type !== "text";
+
+            return (
+              <React.Fragment key={block.id}>
+                {showTopGap && renderBlockClickZone(0, `gap-top-${block.id}`)}
+                <div data-block-index={index} className="w-full min-w-0">
+                  {flightGroup.length === 1 ? (
+                    <InlineFlightCard
+                      data={flightGroup[0].data}
+                      isDark={isDark}
+                      variant="modal"
+                      onChange={(nextData) => {
+                        onChange(
+                          blocks.map((b, idx) =>
+                            idx === index && b.type === "flight"
+                              ? { ...b, data: nextData }
+                              : b
+                          )
+                        );
+                      }}
+                      onImportFlights={(flights) => {
+                        if (flights.length === 0) return;
+                        pushUndoSnapshot(blocks);
+                        const newFlightBlocks: NoteBlock[] = flights.map(
+                          (data, i) => ({
+                            id: i === 0 ? block.id : createBlockId(),
+                            type: "flight",
+                            data,
+                          })
+                        );
+                        onChange([
+                          ...blocks.slice(0, index),
+                          ...newFlightBlocks,
+                          ...blocks.slice(index + 1),
+                        ]);
+                      }}
+                      onRemove={() => removeNonTextBlock(index)}
+                    />
+                  ) : (
+                    <FlightTicketDeck
+                      items={flightGroup.map((b) => ({
+                        id: b.id,
+                        data: b.data,
+                      }))}
+                      isDark={isDark}
+                      onChangeItem={(localIdx, nextData) => {
+                        const targetIdx = index + localIdx;
+                        onChange(
+                          blocks.map((b, idx) =>
+                            idx === targetIdx && b.type === "flight"
+                              ? { ...b, data: nextData }
+                              : b
+                          )
+                        );
+                      }}
+                      onImportFlights={(localIdx, flights) => {
+                        if (flights.length === 0) return;
+                        const targetIdx = index + localIdx;
+                        const targetBlock = blocks[targetIdx];
+                        pushUndoSnapshot(blocks);
+                        const newFlightBlocks: NoteBlock[] = flights.map(
+                          (data, i) => ({
+                            id:
+                              i === 0 && targetBlock
+                                ? targetBlock.id
+                                : createBlockId(),
+                            type: "flight",
+                            data,
+                          })
+                        );
+                        onChange([
+                          ...blocks.slice(0, targetIdx),
+                          ...newFlightBlocks,
+                          ...blocks.slice(targetIdx + 1),
+                        ]);
+                      }}
+                      onRemoveItem={(localIdx) =>
+                        removeNonTextBlock(index + localIdx)
+                      }
+                    />
+                  )}
+                </div>
+                {showGroupBetweenGap &&
+                  renderBlockClickZone(
+                    endIndex + 1,
+                    `gap-after-${blocks[endIndex].id}`
+                  )}
+              </React.Fragment>
             );
           }
 
@@ -2480,11 +2624,32 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
           }
 
           const showPlaceholder = index === 0 && blocks.length === 1;
+          const isTrailingTextBlock = index === blocks.length - 1;
+          const isFocused = focusedTextBlockId === block.id;
+          const hasFocusedEmptyTextBlock =
+            focusedTextBlockId !== null &&
+            blocks.some(
+              (b) =>
+                b.id === focusedTextBlockId &&
+                b.type === "text" &&
+                b.text.length === 0
+            );
           const prevBlock = index > 0 ? blocks[index - 1] : null;
           const hideDuplicatePlaceholder =
             block.text.length === 0 &&
             prevBlock?.type === "text" &&
-            prevBlock.text.length === 0;
+            prevBlock.text.length === 0 &&
+            !isFocused;
+
+          const resolvedPlaceholder = showPlaceholder
+            ? placeholder
+            : hideDuplicatePlaceholder
+            ? ""
+            : isFocused
+            ? "Continue writing, or type / for commands..."
+            : isTrailingTextBlock && !hasFocusedEmptyTextBlock
+            ? "Continue writing, or type / for commands..."
+            : "";
 
           return (
             <div key={block.id} className="relative">
@@ -2492,19 +2657,19 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
                 id={index === 0 ? "note-content-input" : undefined}
                 text={block.text}
                 isDark={isDark}
-                placeholder={
-                  showPlaceholder
-                    ? placeholder
-                    : hideDuplicatePlaceholder
-                    ? ""
-                    : "Continue writing, or type / for commands..."
-                }
+                placeholder={resolvedPlaceholder}
                 minHeightClass={blocks.length === 1 ? "min-h-[120px]" : "min-h-[24px]"}
                 editorRef={(el) => {
                   richEditorRefs.current[block.id] = el;
                 }}
                 onFocus={() => {
                   activeBlockIdRef.current = block.id;
+                  setFocusedTextBlockId(block.id);
+                }}
+                onBlur={() => {
+                  setFocusedTextBlockId((prev) =>
+                    prev === block.id ? null : prev
+                  );
                 }}
                 onTextChange={(nextText, caret) =>
                   updateTextBlock(index, nextText, caret)
@@ -2524,19 +2689,31 @@ const NoteBlockEditor = forwardRef<NoteBlockEditorHandle, NoteBlockEditorProps>(
         {(lastBlock?.type === "code" ||
           lastBlock?.type === "table" ||
           lastBlock?.type === "map" ||
-          lastBlock?.type === "flight") && (
-          <button
-            type="button"
-            onClick={() => ensureTrailingTextBlockAndFocus(blocks.length - 1)}
-            className={`w-full text-left p-0 m-0 bg-transparent border-0 text-base sm:text-[15px] leading-relaxed transition-colors cursor-text ${
-              isDark
-                ? "text-white/40 hover:text-white/60"
-                : "text-stone-500/60 hover:text-stone-600/80"
-            }`}
-          >
-            Continue writing, or type / for commands...
-          </button>
-        )}
+          lastBlock?.type === "flight") && (() => {
+          const hasFocusedEmptyTextBlock =
+            focusedTextBlockId !== null &&
+            blocks.some(
+              (b) =>
+                b.id === focusedTextBlockId &&
+                b.type === "text" &&
+                b.text.length === 0
+            );
+          return (
+            <button
+              type="button"
+              onClick={() => ensureTrailingTextBlockAndFocus(blocks.length - 1)}
+              className={`w-full text-left p-0 m-0 bg-transparent border-0 text-base sm:text-[15px] leading-relaxed transition-colors cursor-text ${
+                isDark
+                  ? "text-white/40 hover:text-white/60"
+                  : "text-stone-500/60 hover:text-stone-600/80"
+              }`}
+            >
+              {hasFocusedEmptyTextBlock
+                ? "\u00A0"
+                : "Continue writing, or type / for commands..."}
+            </button>
+          );
+        })()}
 
         {tableMenu &&
           (() => {

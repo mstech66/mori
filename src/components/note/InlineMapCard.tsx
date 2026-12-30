@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  ArrowForwardRounded,
   Check,
   ContentCopyOutlined,
   DeleteOutline,
@@ -11,6 +12,7 @@ import {
 } from "@mui/icons-material";
 import { parseGoogleMapsUrl } from "@/lib/googleMaps";
 import { useLinkPreviews } from "@/lib/linkPreview";
+import { useAppSelector } from "@/store/Index";
 
 interface InlineMapCardProps {
   url: string;
@@ -72,12 +74,14 @@ export const InlineMapPill: React.FC<{
  */
 const InlineMapCard: React.FC<InlineMapCardProps> = ({
   url,
-  isDark,
+  isDark: isNoteDark,
   variant,
   bleed = false,
   onRemove,
   className = "",
 }) => {
+  const isAppDarkMode = useAppSelector((state) => state.theme.isDarkMode);
+  const isDark = isNoteDark || isAppDarkMode;
   const urlList = useMemo(() => [url], [url]);
   const previews = useLinkPreviews(urlList);
   const entry = previews[url];
@@ -222,6 +226,210 @@ const InlineMapCard: React.FC<InlineMapCardProps> = ({
     );
   }
 
+  const mapIframeContent = info.embedUrl ? (
+    <>
+      {!isIframeLoaded && (
+        <div
+          className={`absolute inset-0 flex flex-col items-center justify-center gap-1.5 ${
+            isDark
+              ? "bg-stone-900/90 text-white/60"
+              : "bg-stone-100 text-stone-500"
+          }`}
+        >
+          <LocationOnRounded className="!text-[26px] opacity-60 animate-pulse" />
+          <span className="text-[11px] font-medium">Loading map…</span>
+        </div>
+      )}
+      <iframe
+        key={info.embedUrl}
+        src={info.embedUrl}
+        title={`Google Map of ${info.placeName}`}
+        loading="lazy"
+        referrerPolicy="no-referrer-when-downgrade"
+        onLoad={() => setIframeLoadedUrl(info.embedUrl || null)}
+        style={
+          isDark
+            ? {
+                filter:
+                  "invert(90%) hue-rotate(180deg) brightness(95%) contrast(92%)",
+              }
+            : undefined
+        }
+        className={`w-full h-full border-0 transition-opacity duration-300 ${
+          isIframeLoaded ? "opacity-100" : "opacity-0"
+        }`}
+      />
+    </>
+  ) : (
+    <div
+      className={`w-full h-full flex flex-col items-center justify-center gap-2 px-4 text-center ${
+        isDark ? "text-white/70" : "text-stone-600"
+      }`}
+    >
+      <div
+        className={`w-11 h-11 rounded-2xl flex items-center justify-center border ${pinBadgeClass}`}
+      >
+        <LocationOnRounded className="!text-[24px]" />
+      </div>
+      {isLoading && info.isShortUrl ? (
+        <div className="text-[12.5px] font-medium">Resolving location…</div>
+      ) : (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-colors ${
+            isDark
+              ? "bg-white/12 hover:bg-white/20 border-white/15 text-white"
+              : "bg-white hover:bg-stone-50 border-black/10 text-stone-800 shadow-sm"
+          }`}
+        >
+          <OpenInNewRounded className="!text-[13px]" />
+          <span>Open in Google Maps</span>
+        </a>
+      )}
+    </div>
+  );
+
+  // Modal editor variant for directions: clean header above an unobstructed route map
+  if (info.kind === "directions") {
+    const shortOrigin = info.origin?.split(",")[0]?.trim() || "";
+    const shortDest = info.destination?.split(",")[0]?.trim() || "";
+
+    return (
+      <div
+        contentEditable={false}
+        className={`group/map w-full rounded-[20px] overflow-hidden select-none border transition-colors ${
+          isDark
+            ? isNoteDark
+              ? "bg-[#222423] border-white/12 text-white"
+              : "bg-[#222423] border-black/10 text-white"
+            : "bg-white border-black/[0.08] text-stone-900 shadow-[0_2px_10px_rgba(28,25,23,0.06)]"
+        } ${className}`}
+      >
+        <div
+          className={`flex items-center justify-between gap-3 px-3.5 py-2.5 border-b ${
+            isDark ? "border-white/10" : "border-black/[0.06]"
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <span
+              className={`w-8 h-8 aspect-square rounded-full inline-flex items-center justify-center shrink-0 border ${pinBadgeClass}`}
+            >
+              <DirectionsRounded style={{ fontSize: 16, display: "block" }} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0 text-[13px] sm:text-[13.5px] font-semibold leading-tight tracking-[-0.01em]">
+                {shortOrigin && shortDest ? (
+                  <>
+                    <span className="truncate">{shortOrigin}</span>
+                    <ArrowForwardRounded
+                      aria-hidden="true"
+                      style={{ fontSize: 15, display: "block" }}
+                      className={`shrink-0 ${
+                        isDark ? "text-white/40" : "text-stone-400"
+                      }`}
+                    />
+                    <span className="truncate">{shortDest}</span>
+                  </>
+                ) : (
+                  <span className="truncate">{info.placeName}</span>
+                )}
+              </div>
+              <div
+                className={`text-[10.5px] font-medium leading-tight mt-0.5 truncate ${
+                  isDark ? "text-emerald-300/85" : "text-emerald-700"
+                }`}
+              >
+                {info.subtitle || "Route in Google Maps"}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <a
+              href={info.directionsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              title="Directions in Google Maps"
+              aria-label="Directions in Google Maps"
+              className={`w-7 h-7 aspect-square shrink-0 p-0 leading-none rounded-full inline-flex items-center justify-center transition-colors ${
+                isDark
+                  ? "bg-emerald-400/15 hover:bg-emerald-400/25 text-emerald-300"
+                  : "bg-emerald-600/10 hover:bg-emerald-600/18 text-emerald-700"
+              }`}
+            >
+              <DirectionsRounded style={{ fontSize: 16, display: "block" }} />
+            </a>
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              title="Open in Google Maps"
+              aria-label="Open in Google Maps"
+              className={`w-7 h-7 aspect-square shrink-0 p-0 leading-none rounded-full inline-flex items-center justify-center transition-colors ${
+                isDark
+                  ? "hover:bg-white/10 text-white/75 hover:text-white"
+                  : "hover:bg-black/[0.06] text-stone-600 hover:text-stone-900"
+              }`}
+            >
+              <OpenInNewRounded style={{ fontSize: 14, display: "block" }} />
+            </a>
+            <button
+              type="button"
+              onClick={handleCopy}
+              title={copied ? "Copied link" : "Copy link"}
+              aria-label="Copy Google Maps link"
+              className={`w-7 h-7 aspect-square shrink-0 p-0 leading-none rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                isDark
+                  ? "hover:bg-white/10 text-white/75 hover:text-white"
+                  : "hover:bg-black/[0.06] text-stone-600 hover:text-stone-900"
+              }`}
+            >
+              {copied ? (
+                <Check
+                  style={{ fontSize: 14, display: "block" }}
+                  className="text-emerald-500"
+                />
+              ) : (
+                <ContentCopyOutlined style={{ fontSize: 14, display: "block" }} />
+              )}
+            </button>
+            {onRemove && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemove();
+                }}
+                title="Remove route"
+                aria-label="Remove route"
+                className={`w-7 h-7 aspect-square shrink-0 p-0 leading-none rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  isDark
+                    ? "hover:bg-rose-500/20 text-white/65 hover:text-rose-300"
+                    : "hover:bg-rose-500/12 text-stone-500 hover:text-rose-600"
+                }`}
+              >
+                <DeleteOutline style={{ fontSize: 16, display: "block" }} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div
+          className={`relative w-full h-[214px] sm:h-[250px] ${
+            isDark ? "bg-stone-950" : "bg-stone-100"
+          }`}
+        >
+          {mapIframeContent}
+        </div>
+      </div>
+    );
+  }
+
   // Modal editor variant: borderless recessed Google Map well with tactile floating controls
   return (
     <div
@@ -231,76 +439,12 @@ const InlineMapCard: React.FC<InlineMapCardProps> = ({
       } ${className}`}
     >
       {/* Full-bleed Interactive Google Map */}
-        {info.embedUrl ? (
-          <>
-            {!isIframeLoaded && (
-              <div
-                className={`absolute inset-0 flex flex-col items-center justify-center gap-1.5 ${
-                  isDark
-                    ? "bg-stone-900/90 text-white/60"
-                    : "bg-stone-100 text-stone-500"
-                }`}
-              >
-                <LocationOnRounded className="!text-[26px] opacity-60 animate-pulse" />
-                <span className="text-[11px] font-medium">Loading map…</span>
-              </div>
-            )}
-            <iframe
-              key={info.embedUrl}
-              src={info.embedUrl}
-              title={`Google Map of ${info.placeName}`}
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-              onLoad={() => setIframeLoadedUrl(info.embedUrl || null)}
-              style={
-                isDark
-                  ? {
-                      filter:
-                        "invert(90%) hue-rotate(180deg) brightness(95%) contrast(92%)",
-                    }
-                  : undefined
-              }
-              className={`w-full h-full border-0 transition-opacity duration-300 ${
-                isIframeLoaded ? "opacity-100" : "opacity-0"
-              }`}
-            />
-          </>
-        ) : (
-          <div
-            className={`w-full h-full flex flex-col items-center justify-center gap-2 px-4 text-center ${
-              isDark ? "text-white/70" : "text-stone-600"
-            }`}
-          >
-            <div
-              className={`w-11 h-11 rounded-2xl flex items-center justify-center border ${pinBadgeClass}`}
-            >
-              <LocationOnRounded className="!text-[24px]" />
-            </div>
-            {isLoading && info.isShortUrl ? (
-              <div className="text-[12.5px] font-medium">Resolving location…</div>
-            ) : (
-              <a
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-colors ${
-                  isDark
-                    ? "bg-white/12 hover:bg-white/20 border-white/15 text-white"
-                    : "bg-white hover:bg-stone-50 border-black/10 text-stone-800 shadow-sm"
-                }`}
-              >
-                <OpenInNewRounded className="!text-[13px]" />
-                <span>Open in Google Maps</span>
-              </a>
-            )}
-          </div>
-        )}
+        {mapIframeContent}
 
         {/* Top-left Overlay: Flat crisp title badge floating over the map */}
-        <div className="pointer-events-none absolute top-3 left-3 max-w-[58%] sm:max-w-[60%]">
+        <div className="pointer-events-none absolute top-3 left-3 max-w-[56%] sm:max-w-[58%] min-w-0">
           <div
-            className={`inline-flex flex-col px-3.5 py-2 rounded-2xl backdrop-blur-md border shadow-sm ${
+            className={`inline-flex flex-col max-w-full min-w-0 px-3.5 py-2 rounded-2xl backdrop-blur-md border shadow-sm ${
               isDark
                 ? "bg-stone-900/85 border-white/15 text-white"
                 : "bg-white/95 border-black/10 text-stone-900"

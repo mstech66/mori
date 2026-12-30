@@ -514,6 +514,7 @@ interface RichTextBlockProps {
   editorRef: (el: HTMLDivElement | null) => void;
   onTextChange: (nextText: string, caretOffset: number) => void;
   onFocus: () => void;
+  onBlur?: () => void;
   onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   onPaste: (e: React.ClipboardEvent<HTMLDivElement>) => void;
   onSelectionChange: () => void;
@@ -529,6 +530,7 @@ export const RichTextBlock: React.FC<RichTextBlockProps> = ({
   editorRef,
   onTextChange,
   onFocus,
+  onBlur,
   onKeyDown,
   onPaste,
   onSelectionChange,
@@ -660,6 +662,7 @@ export const RichTextBlock: React.FC<RichTextBlockProps> = ({
           onFocus();
           onSelectionChange();
         }}
+        onBlur={onBlur}
         onInput={syncFromDom}
         onKeyDown={handleInternalKeyDown}
         onKeyUp={onSelectionChange}

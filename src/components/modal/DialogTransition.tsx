@@ -96,4 +96,95 @@ const DialogTransition = React.forwardRef<unknown, DialogTransitionProps>(
   }
 );
 
+const SHEET_ENTER_MS = 320;
+const SHEET_EXIT_MS = 240;
+const SHEET_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+
+/**
+ * Native iOS-style bottom sheet slide-up / slide-down transition (pure GPU
+ * transform + opacity) used for NoteModal on mobile viewports.
+ */
+export const SheetTransition = React.forwardRef<unknown, DialogTransitionProps>(
+  function SheetTransition(
+    { onEnter, onEntering, onEntered, onExit, onExiting, timeout, easing, ...props },
+    ref
+  ) {
+    const resolvedTimeout = timeout ?? {
+      enter: SHEET_ENTER_MS,
+      exit: SHEET_EXIT_MS,
+    };
+    const resolvedEasing = easing ?? { enter: SHEET_EASE, exit: SHEET_EASE };
+
+    const handleEnter = (node: HTMLElement, isAppearing: boolean) => {
+      if (!prefersReducedMotion()) {
+        node.style.transform = "translate3d(0, 100%, 0)";
+        node.style.willChange = "transform";
+      }
+      onEnter?.(node, isAppearing);
+    };
+
+    const handleEntering = (node: HTMLElement, isAppearing: boolean) => {
+      if (!prefersReducedMotion()) {
+        const ms =
+          typeof resolvedTimeout === "number"
+            ? resolvedTimeout
+            : resolvedTimeout.enter ?? SHEET_ENTER_MS;
+        const transitionValue = `transform ${ms}ms ${SHEET_EASE}`;
+        node.style.transition = transitionValue;
+        node.style.webkitTransition = transitionValue;
+        void node.offsetHeight;
+        node.style.transform = "translate3d(0, 0, 0)";
+      }
+      onEntering?.(node, isAppearing);
+    };
+
+    const handleEntered = (node: HTMLElement, isAppearing: boolean) => {
+      node.style.transform = "";
+      node.style.transition = "";
+      node.style.webkitTransition = "";
+      node.style.willChange = "";
+      onEntered?.(node, isAppearing);
+    };
+
+    const handleExit = (node: HTMLElement) => {
+      if (!prefersReducedMotion()) {
+        const ms =
+          typeof resolvedTimeout === "number"
+            ? resolvedTimeout
+            : resolvedTimeout.exit ?? SHEET_EXIT_MS;
+        const transitionValue = `transform ${ms}ms ${SHEET_EASE}`;
+        node.style.willChange = "transform";
+        const currentTransform = window.getComputedStyle(node).transform;
+        if (!currentTransform || currentTransform === "none") {
+          node.style.transform = "translate3d(0, 0, 0)";
+        }
+        node.style.transition = transitionValue;
+        node.style.webkitTransition = transitionValue;
+        void node.offsetHeight;
+        node.style.transform = "translate3d(0, 100%, 0)";
+      }
+      onExit?.(node);
+    };
+
+    const handleExiting = (node: HTMLElement) => {
+      onExiting?.(node);
+    };
+
+    return (
+      <Fade
+        in
+        ref={ref}
+        timeout={resolvedTimeout}
+        easing={resolvedEasing}
+        onEnter={handleEnter}
+        onEntering={handleEntering}
+        onEntered={handleEntered}
+        onExit={handleExit}
+        onExiting={handleExiting}
+        {...props}
+      />
+    );
+  }
+);
+
 export default DialogTransition;

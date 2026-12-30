@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { askNotesWithGemini, NoteAskItem, TaskAskItem } from "@/lib/geminiServer";
+import { stripScrapbookBlock } from "@/lib/scrapbookLayout";
 
 /**
  * POST /api/ai/ask
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
     .map((n) => ({
       id: String(n.id),
       title: typeof n.title === "string" ? n.title : "",
-      content: typeof n.content === "string" ? n.content : "",
+      content: typeof n.content === "string" ? stripScrapbookBlock(n.content) : "",
       tag: typeof n.tag === "string" ? n.tag : undefined,
       date: typeof n.date === "string" ? n.date : undefined,
     }));

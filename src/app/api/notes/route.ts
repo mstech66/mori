@@ -11,12 +11,12 @@ import {
   unauthorizedResponse,
 } from "@/lib/syncServer";
 
-const CURSOR_OVERLAP = 50;
 const PAGE_LIMIT = 100;
 
 /**
  * GET /api/notes?cursor=0
- * Delta sync endpoint for notes, with overlap window and tombstone cursor check.
+ * Delta sync endpoint for notes, with tombstone cursor check.
+ * Uses strict `syncCursor > clientCursor` filtering so unchanged polls return 0 rows.
  */
 export async function GET(request: NextRequest) {
   const user = await requireSessionUser(request);
@@ -35,14 +35,11 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const effectiveCursor =
-    clientCursor > 0 ? Math.max(0, clientCursor - CURSOR_OVERLAP) : 0;
-
   const rows = await prisma.note.findMany({
     where: {
       userId: user.id,
       ...(clientCursor > 0
-        ? { syncCursor: { gt: BigInt(effectiveCursor) } }
+        ? { syncCursor: { gt: BigInt(clientCursor) } }
         : {}),
     },
     include: noteInclude,

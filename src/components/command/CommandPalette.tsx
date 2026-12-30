@@ -35,6 +35,7 @@ import {
   MORI_NEW_TASK_EVENT,
   MORI_VOICE_CAPTURE_EVENT,
 } from "@/lib/shortcuts";
+import { stripScrapbookBlock } from "@/lib/scrapbookLayout";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -56,7 +57,7 @@ interface PaletteItem {
 
 function stripNoteHtml(raw?: string | null): string {
   if (!raw) return "";
-  return raw
+  return stripScrapbookBlock(raw)
     .replace(/<(?:br|\/div|\/p|\/li)\s*\/?>/gi, " ")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/gi, " ")

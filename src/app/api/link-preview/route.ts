@@ -272,6 +272,55 @@ function buildFallbackPreview(parsedUrl: URL): LinkPreviewResponse {
   };
 }
 
+function unwrapGoogleRedirectUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    for (const param of ["continue", "link", "q", "url"]) {
+      const candidate = parsed.searchParams.get(param);
+      if (candidate && isGoogleMapsUrl(candidate) && !isShortGoogleMapsUrl(candidate)) {
+        return candidate;
+      }
+    }
+  } catch {
+    // Ignore malformed URLs
+  }
+  return rawUrl;
+}
+
+function extractGoogleMapsUrlFromHtml(html: string): string | null {
+  const candidates: string[] = [];
+
+  const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of metaTags) {
+    const attrs = parseAttributes(tag);
+    const prop = (attrs.property || attrs.name || "").toLowerCase();
+    const httpEquiv = (attrs["http-equiv"] || "").toLowerCase();
+    if (prop === "og:url" && attrs.content) {
+      candidates.push(decodeHtmlEntities(attrs.content));
+    }
+    if (httpEquiv === "refresh" && attrs.content) {
+      const match = decodeHtmlEntities(attrs.content).match(/url\s*=\s*['"]?([^'";\s]+)/i);
+      if (match?.[1]) candidates.push(match[1]);
+    }
+  }
+
+  const linkTags = html.match(/<link\b[^>]*>/gi) || [];
+  for (const tag of linkTags) {
+    const attrs = parseAttributes(tag);
+    if ((attrs.rel || "").toLowerCase() === "canonical" && attrs.href) {
+      candidates.push(decodeHtmlEntities(attrs.href));
+    }
+  }
+
+  for (const raw of candidates) {
+    const unwrapped = unwrapGoogleRedirectUrl(raw);
+    if (isGoogleMapsUrl(unwrapped) && !isShortGoogleMapsUrl(unwrapped)) {
+      return unwrapped;
+    }
+  }
+  return null;
+}
+
 export async function GET(request: NextRequest) {
   const rawUrl = request.nextUrl.searchParams.get("url")?.trim() || "";
   const parsedUrl = validatePublicHttpUrl(rawUrl);
@@ -285,7 +334,13 @@ export async function GET(request: NextRequest) {
 
   const normalizedUrl = parsedUrl.toString();
   const cached = getCachedPreview(normalizedUrl);
-  if (cached) {
+  if (
+    cached &&
+    !(
+      isShortGoogleMapsUrl(normalizedUrl) &&
+      (cached.fallback || !cached.map || cached.map.kind === "generic")
+    )
+  ) {
     return NextResponse.json(cached, {
       headers: {
         "Cache-Control": "public, max-age=3600, s-maxage=86400",
@@ -339,26 +394,60 @@ export async function GET(request: NextRequest) {
 
     const finalUrl = finalParsed.toString();
 
+    const unwrappedFinalUrl = unwrapGoogleRedirectUrl(finalUrl);
+
     // If a shortened Google Maps share link (maps.app.goo.gl / goo.gl/maps) redirected
     // to a full Google Maps URL, parse it directly for exact place name & coordinates.
-    if (isGoogleMapsUrl(normalizedUrl) || isGoogleMapsUrl(finalUrl)) {
-      const mapInfo = parseGoogleMapsUrl(finalUrl, normalizedUrl);
-      if (mapInfo && !mapInfo.isShortUrl) {
+    if (isGoogleMapsUrl(normalizedUrl) || isGoogleMapsUrl(unwrappedFinalUrl)) {
+      let resolvedMapInfo = parseGoogleMapsUrl(unwrappedFinalUrl, normalizedUrl);
+      let htmlForMaps: string | null = null;
+
+      // Some iOS share links (e.g. maps.app.goo.gl/...?g_st=ic) land on a Firebase/consent
+      // HTML page whose og:url / canonical / meta-refresh holds the real directions URL.
+      if (!resolvedMapInfo || resolvedMapInfo.isShortUrl || resolvedMapInfo.kind === "generic") {
+        const ct = (response.headers.get("content-type") || "").toLowerCase();
+        if (ct.includes("text/html") || ct.includes("application/xhtml+xml")) {
+          htmlForMaps = await readHeadLimitedText(response);
+          const extractedMapsUrl = extractGoogleMapsUrlFromHtml(htmlForMaps);
+          if (extractedMapsUrl) {
+            const candidateInfo = parseGoogleMapsUrl(extractedMapsUrl, normalizedUrl);
+            if (candidateInfo && !candidateInfo.isShortUrl) {
+              resolvedMapInfo = candidateInfo;
+            }
+          }
+        }
+      }
+
+      if (resolvedMapInfo && !resolvedMapInfo.isShortUrl) {
+        const isGeneric = resolvedMapInfo.kind === "generic";
         const mapPreview: LinkPreviewResponse = {
           url: normalizedUrl,
           domain: "google.com/maps",
-          title: mapInfo.placeName,
-          description: mapInfo.subtitle,
+          title: resolvedMapInfo.placeName,
+          description: resolvedMapInfo.subtitle,
           favicon: "https://www.google.com/favicon.ico",
           siteName: "Google Maps",
-          map: mapInfo,
+          ...(isGeneric ? { fallback: true } : {}),
+          map: resolvedMapInfo,
         };
-        setCachedPreview(normalizedUrl, mapPreview);
+        if (!isGeneric) {
+          setCachedPreview(normalizedUrl, mapPreview);
+        }
         return NextResponse.json(mapPreview, {
           headers: {
-            "Cache-Control": "public, max-age=3600, s-maxage=86400",
+            "Cache-Control": isGeneric
+              ? "public, max-age=60"
+              : "public, max-age=3600, s-maxage=86400",
           },
         });
+      }
+
+      if (htmlForMaps) {
+        const metadata = extractHtmlMetadata(htmlForMaps, unwrappedFinalUrl);
+        return NextResponse.json(
+          { ...metadata, fallback: true },
+          { headers: { "Cache-Control": "public, max-age=60" } }
+        );
       }
     }
 

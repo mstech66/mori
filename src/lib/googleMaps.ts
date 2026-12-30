@@ -191,18 +191,25 @@ export function parseGoogleMapsUrl(
     };
   }
 
-  // 1. /maps/dir/<origin>/<destination>/...
-  const dirMatch = pathname.match(/\/maps\/dir\/([^/]+)(?:\/([^/]+))?/i);
-  if (dirMatch) {
-    const originRaw = dirMatch[1] ? cleanPlaceLabel(safeDecode(dirMatch[1])) : "";
-    const destRaw = dirMatch[2] ? cleanPlaceLabel(safeDecode(dirMatch[2])) : "";
-    const cleanOrigin = originRaw.startsWith("@") ? "" : originRaw;
-    const cleanDest = destRaw.startsWith("@") ? "" : destRaw;
+  // 1. /maps/dir/<origin>/<destination>/... (including /maps/dir//<destination>/...)
+  //    or query-parameter directions (?origin=...&destination=... / ?saddr=...&daddr=...)
+  const buildDirectionsInfo = (
+    rawOrigin: string,
+    rawDest: string
+  ): GoogleMapsPlaceInfo | null => {
+    const cleanOrigin =
+      rawOrigin && !rawOrigin.startsWith("@") ? cleanPlaceLabel(rawOrigin) : "";
+    const cleanDest =
+      rawDest && !rawDest.startsWith("@") ? cleanPlaceLabel(rawDest) : "";
 
+    if (!cleanOrigin && !cleanDest) return null;
+
+    const shortOrigin = cleanOrigin.split(",")[0]?.trim() || cleanOrigin;
+    const shortDest = cleanDest.split(",")[0]?.trim() || cleanDest;
     const routeLabel =
-      cleanOrigin && cleanDest
-        ? `${cleanOrigin} → ${cleanDest}`
-        : cleanDest || cleanOrigin || "Directions";
+      shortOrigin && shortDest
+        ? `${shortOrigin} → ${shortDest}`
+        : shortDest || shortOrigin || "Directions";
 
     const embedUrl =
       cleanOrigin && cleanDest
@@ -235,6 +242,30 @@ export function parseGoogleMapsUrl(
       embedUrl,
       directionsUrl,
     };
+  };
+
+  const dirMatch = pathname.match(/\/maps\/dir\/([^/]*)(?:\/([^/]*))?/i);
+  if (dirMatch) {
+    const originRaw = dirMatch[1] ? safeDecode(dirMatch[1]) : "";
+    const destRaw = dirMatch[2] ? safeDecode(dirMatch[2]) : "";
+    const dirInfo = buildDirectionsInfo(originRaw, destRaw);
+    if (dirInfo) return dirInfo;
+  }
+
+  const originParam =
+    parsed.searchParams.get("origin") || parsed.searchParams.get("saddr") || "";
+  const destParamForDir =
+    parsed.searchParams.get("destination") || parsed.searchParams.get("daddr") || "";
+  const isDirRoute =
+    /\/maps\/dir\/?$/i.test(pathname) ||
+    Boolean(parsed.searchParams.get("saddr") && parsed.searchParams.get("daddr")) ||
+    Boolean(parsed.searchParams.get("origin") && parsed.searchParams.get("destination"));
+  if (isDirRoute && (originParam || destParamForDir)) {
+    const dirInfo = buildDirectionsInfo(
+      safeDecode(originParam),
+      safeDecode(destParamForDir)
+    );
+    if (dirInfo) return dirInfo;
   }
 
   // 2. /maps/place/<Place Name>/...

@@ -13,6 +13,11 @@ import {
 import { usePinnedReorder } from "@/lib/usePinnedReorder";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { MORI_RELOAD_EVENT } from "@/lib/shortcuts";
+import {
+  extractScrapbookLayout,
+  hasScrapbookContent,
+  stripScrapbookBlock,
+} from "@/lib/scrapbookLayout";
 import { useMounted } from "@/lib/useMounted";
 import { useAppHydrated } from "@/providers/AppProviders";
 import { attachHapticRef, triggerHaptic } from "@/lib/haptics";
@@ -58,13 +63,17 @@ const isQuestionOrLongQuery = (rawQuery: string): boolean => {
 };
 
 const estimateNoteHeight = (note: NoteItem): number => {
+  const { body, layout } = extractScrapbookLayout(note.content);
+  if (hasScrapbookContent(layout)) {
+    return 246;
+  }
   const isPhoto = note.type === "photo" || getNoteImages(note).length > 0;
   if (isPhoto) {
     const base = typeof note.photoHeight === "number" ? note.photoHeight : 190;
-    const hasText = Boolean(note.title || note.content);
+    const hasText = Boolean(note.title || body);
     return base + (hasText ? 80 : 24);
   }
-  const contentLen = note.content?.length ?? 0;
+  const contentLen = body.length;
   const textEstimate = 110 + Math.min(126, Math.floor(contentLen / 3));
   return textEstimate + 24;
 };
@@ -123,7 +132,7 @@ const NotesList: React.FC = () => {
     return notes.filter((note) => {
       if (!noteHasTag(note.tag, selectedTag)) return false;
       if (!q) return true;
-      const haystack = `${note.title || ""} ${note.content || ""} ${note.tag || ""}`.toLowerCase();
+      const haystack = `${note.title || ""} ${stripScrapbookBlock(note.content)} ${note.tag || ""}`.toLowerCase();
       return haystack.includes(q);
     });
   }, [notes, selectedTag, searchQuery, isSearchFilterActive]);
@@ -191,6 +200,47 @@ const NotesList: React.FC = () => {
   const { columns: otherColumns, registerItem: registerOtherItem } =
     useMasonryColumns(otherMasonryItems, columnCount);
 
+  const renderNewNoteButton = () => (
+    <button
+      ref={attachHapticRef}
+      type="button"
+      data-new-note-trigger="true"
+      onClick={(e) => {
+        triggerHaptic("light");
+        addNoteHandler(e.currentTarget);
+      }}
+      aria-label="Create new note"
+      title="New note (N)"
+      className="relative w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 hover:bg-[#e4e5dd] dark:hover:bg-stone-800/60 hover:border-stone-400 dark:hover:border-stone-500 transition-colors duration-200 cursor-pointer flex flex-col items-center justify-center group focus:outline-none focus:ring-2 focus:ring-stone-400"
+    >
+      <span className="w-9 h-9 rounded-full mori-liquid-icon flex items-center justify-center mb-1.5 group-hover:scale-105 transition-transform">
+        <Add className="!text-[20px]" />
+      </span>
+      <span className="text-[12.5px] font-medium text-stone-700 dark:text-stone-300">
+        New note
+      </span>
+      <kbd
+        aria-hidden="true"
+        className="hidden sm:inline-flex items-center justify-center absolute top-2.5 right-2.5 w-[20px] h-[20px] rounded-md border border-stone-300/80 dark:border-stone-700 bg-white/70 dark:bg-stone-900/60 text-stone-400 dark:text-stone-500 select-none"
+      >
+        <svg
+          viewBox="0 0 12 12"
+          fill="none"
+          aria-hidden="true"
+          className="w-2.5 h-2.5"
+        >
+          <path
+            d="M3.25 9.25V2.75L8.75 9.25V2.75"
+            stroke="currentColor"
+            strokeWidth="1.25"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </kbd>
+    </button>
+  );
+
   const renderMasonryColumns = (
     cols: GridItem[][],
     registerFn: (key: string) => (el: HTMLElement | null) => void,
@@ -206,44 +256,7 @@ const NotesList: React.FC = () => {
                 data-masonry-key={item.key}
                 ref={registerFn(item.key)}
               >
-                <button
-                  ref={attachHapticRef}
-                  type="button"
-                  data-new-note-trigger="true"
-                  onClick={(e) => {
-                    triggerHaptic("light");
-                    addNoteHandler(e.currentTarget);
-                  }}
-                  aria-label="Create new note"
-                  title="New note (N)"
-                  className="relative w-full min-h-[110px] h-[110px] rounded-[18px] border-[1.5px] border-dashed border-stone-300 dark:border-stone-700 bg-[#ebece5]/60 dark:bg-stone-800/30 hover:bg-[#e4e5dd] dark:hover:bg-stone-800/60 hover:border-stone-400 dark:hover:border-stone-500 transition-all duration-200 cursor-pointer flex flex-col items-center justify-center group focus:outline-none focus:ring-2 focus:ring-stone-400"
-                >
-                  <span className="w-9 h-9 rounded-full mori-liquid-icon flex items-center justify-center mb-1.5 group-hover:scale-105 transition-transform">
-                    <Add className="!text-[20px]" />
-                  </span>
-                  <span className="text-[12.5px] font-medium text-stone-700 dark:text-stone-300">
-                    New note
-                  </span>
-                  <kbd
-                    aria-hidden="true"
-                    className="hidden sm:inline-flex items-center justify-center absolute top-2.5 right-2.5 w-[20px] h-[20px] rounded-md border border-stone-300/80 dark:border-stone-700 bg-white/70 dark:bg-stone-900/60 text-stone-400 dark:text-stone-500 select-none"
-                  >
-                    <svg
-                      viewBox="0 0 12 12"
-                      fill="none"
-                      aria-hidden="true"
-                      className="w-2.5 h-2.5"
-                    >
-                      <path
-                        d="M3.25 9.25V2.75L8.75 9.25V2.75"
-                        stroke="currentColor"
-                        strokeWidth="1.25"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </kbd>
-                </button>
+                {renderNewNoteButton()}
               </div>
             );
           }
@@ -347,7 +360,11 @@ const NotesList: React.FC = () => {
       {/* Tag Navigation Chips */}
       <TagChips />
 
-      {hasPinnedSection ? (
+      {!mounted ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+          {renderNewNoteButton()}
+        </div>
+      ) : hasPinnedSection ? (
         <>
           <section aria-label="Pinned notes" className="mb-8">
             <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400 mb-3">

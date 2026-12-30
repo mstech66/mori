@@ -11,6 +11,7 @@ import {
   getLocalGeminiConfig,
 } from "@/lib/geminiClient";
 import { MORI_FOCUS_NOTES_SEARCH_EVENT } from "@/lib/shortcuts";
+import { stripScrapbookBlock } from "@/lib/scrapbookLayout";
 
 interface NotesSearchAskProps {
   query: string;
@@ -55,7 +56,7 @@ function selectRelevantNotes(
     const title = (note.title || "").toLowerCase();
     const tag = (note.tag || "").toLowerCase();
     const date = (note.date || "").toLowerCase();
-    const content = (note.content || "").toLowerCase();
+    const content = stripScrapbookBlock(note.content).toLowerCase();
 
     let score = 0;
     for (const term of terms) {
@@ -190,7 +191,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
 
     const relevantNotes = selectRelevantNotes(notes, trimmed);
     const notesSignature = relevantNotes
-      .map((n) => `${n.id}:${(n.title || "").length}:${(n.content || "").length}:${n.tag || ""}`)
+      .map((n) => `${n.id}:${(n.title || "").length}:${stripScrapbookBlock(n.content).length}:${n.tag || ""}`)
       .join("|");
     const cacheKey = `${trimmed.toLowerCase()}|${notesSignature}`;
     const cached = askCacheRef.current.get(cacheKey);
@@ -221,7 +222,7 @@ const NotesSearchAsk: React.FC<NotesSearchAskProps> = ({
           notes: relevantNotes.map((n) => ({
             id: String(n.id),
             title: n.title || "",
-            content: n.content || "",
+            content: stripScrapbookBlock(n.content),
             tag: n.tag || "",
             date: n.date || "",
           })),

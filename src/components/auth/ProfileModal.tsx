@@ -302,7 +302,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                 placeholder="Display name"
                 maxLength={80}
                 autoFocus
-                className="min-w-0 flex-1 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 px-3 py-1.5 text-sm font-medium text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400/60"
+                className="min-w-0 flex-1 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 px-3 py-1.5 text-base sm:text-sm font-medium text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400/60"
               />
               <button
                 type="submit"

@@ -53,8 +53,16 @@ let pullAgain = false;
 let lastKnownNoteCursor = 0;
 let lastKnownTaskCursor = 0;
 let lastSelfPushAt = 0;
+let lastPullSucceededAt = 0;
 let eventSource: EventSource | null = null;
+let sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let sseErrorBackoffMs = 0;
 let broadcastChannel: BroadcastChannel | null = null;
+
+const MIN_FOCUS_PULL_INTERVAL_MS = 10_000;
+const SSE_ROTATE_RECONNECT_MS = 5_000;
+const SSE_INITIAL_ERROR_BACKOFF_MS = 15_000;
+const SSE_MAX_ERROR_BACKOFF_MS = 5 * 60_000;
 const inFlightNoteIds = new Set<string>();
 const inFlightTaskIds = new Set<string>();
 let unsubscribeStore: (() => void) | null = null;
@@ -555,20 +563,31 @@ async function pullAndReconcileOnce(userId: string): Promise<void> {
     schedulePush();
   }
 
+  const cursorChanged =
+    !meta ||
+    Boolean(meta.fullResyncRequired) ||
+    notePull.newCursor !== meta.lastCursor ||
+    taskPull.newCursor !== meta.lastTaskCursor;
+
   lastKnownNoteCursor = notePull.newCursor;
   lastKnownTaskCursor = taskPull.newCursor;
 
+  const shouldPersistNotes = notesChanged || activeRemoteNotes.length > 0;
   await Promise.all([
-    userNotes.putAll(nextNotes.map((n) => ({ ...n, userId }))),
+    shouldPersistNotes
+      ? userNotes.putAll(nextNotes.map((n) => ({ ...n, userId })))
+      : Promise.resolve(),
     deletedNoteIds.size > 0
       ? userNotes.deleteMany(userId, Array.from(deletedNoteIds))
       : Promise.resolve(),
-    syncMeta.set({
-      userId,
-      lastCursor: notePull.newCursor,
-      lastTaskCursor: taskPull.newCursor,
-      fullResyncRequired: false,
-    }),
+    cursorChanged
+      ? syncMeta.set({
+          userId,
+          lastCursor: notePull.newCursor,
+          lastTaskCursor: taskPull.newCursor,
+          fullResyncRequired: false,
+        })
+      : Promise.resolve(),
   ]);
   markNotesPersisted(store.getState().notes.notes);
 }
@@ -874,12 +893,29 @@ async function runCloudPullAndMark(userId: string): Promise<void> {
   await pullAndReconcile(userId);
   if (activeUserId === userId) {
     initialSyncSucceeded = true;
+    lastPullSucceededAt = Date.now();
     if (retryTimer !== null) {
       clearTimeout(retryTimer);
       retryTimer = null;
     }
     emitSyncStatus("synced");
   }
+}
+
+function triggerThrottledPull(userId: string, label: string): void {
+  if (activeUserId !== userId) return;
+  if (inFlightPull) return;
+  if (
+    initialSyncSucceeded &&
+    Date.now() - lastPullSucceededAt < MIN_FOCUS_PULL_INTERVAL_MS
+  ) {
+    return;
+  }
+  emitSyncStatus("syncing");
+  void runCloudPullAndMark(userId).catch((err) => {
+    console.warn(`[Mori Sync] ${label} pull failed:`, err);
+    if (activeUserId === userId) emitSyncStatus("error");
+  });
 }
 
 function scheduleRealtimePull(userId: string): void {
@@ -897,10 +933,31 @@ function scheduleRealtimePull(userId: string): void {
 }
 
 function disconnectRealtimeStream(): void {
+  if (sseReconnectTimer !== null) {
+    clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
   if (eventSource) {
     eventSource.close();
     eventSource = null;
   }
+}
+
+function scheduleStreamReconnect(userId: string, delayMs: number): void {
+  if (
+    activeUserId !== userId ||
+    document.visibilityState !== "visible" ||
+    navigator.onLine === false
+  ) {
+    return;
+  }
+  if (sseReconnectTimer !== null) {
+    clearTimeout(sseReconnectTimer);
+  }
+  sseReconnectTimer = setTimeout(() => {
+    sseReconnectTimer = null;
+    connectRealtimeStream(userId);
+  }, delayMs);
 }
 
 function connectRealtimeStream(userId: string): void {
@@ -913,6 +970,12 @@ function connectRealtimeStream(userId: string): void {
   const url = `/api/sync/stream?noteCursor=${lastKnownNoteCursor}&taskCursor=${lastKnownTaskCursor}`;
   const es = new EventSource(url);
   eventSource = es;
+
+  es.onopen = () => {
+    if (activeUserId === userId && eventSource === es) {
+      sseErrorBackoffMs = 0;
+    }
+  };
 
   es.addEventListener("sync", (evt) => {
     if (activeUserId !== userId) return;
@@ -938,15 +1001,24 @@ function connectRealtimeStream(userId: string): void {
     scheduleRealtimePull(userId);
   });
 
+  es.addEventListener("timeout", () => {
+    if (activeUserId !== userId || eventSource !== es) return;
+    sseErrorBackoffMs = 0;
+    disconnectRealtimeStream();
+    scheduleStreamReconnect(userId, SSE_ROTATE_RECONNECT_MS);
+  });
+
   es.onerror = () => {
-    // Browser EventSource automatically reconnects; if offline or hidden, close cleanly.
-    if (
-      activeUserId !== userId ||
-      document.visibilityState !== "visible" ||
-      navigator.onLine === false
-    ) {
-      disconnectRealtimeStream();
-    }
+    if (activeUserId !== userId || eventSource !== es) return;
+    // Manage reconnects manually with backoff and fresh cursors so errors
+    // (like DB quota exhaustion or offline blips) never trigger a reconnect storm.
+    disconnectRealtimeStream();
+    const delay =
+      sseErrorBackoffMs > 0
+        ? Math.min(sseErrorBackoffMs * 2, SSE_MAX_ERROR_BACKOFF_MS)
+        : SSE_INITIAL_ERROR_BACKOFF_MS;
+    sseErrorBackoffMs = delay;
+    scheduleStreamReconnect(userId, delay);
   };
 }
 
@@ -1050,15 +1122,9 @@ export async function startCloudSync(userId: string): Promise<void> {
     schedulePush();
   });
 
-  // 4. Re-sync when window regains focus
+  // 4. Re-sync when window regains focus (throttled to avoid duplicate pulls with visibilitychange)
   focusHandler = () => {
-    if (activeUserId === userId) {
-      emitSyncStatus("syncing");
-      void runCloudPullAndMark(userId).catch((err) => {
-        console.warn("[Mori Sync] Focus pull failed:", err);
-        if (activeUserId === userId) emitSyncStatus("error");
-      });
-    }
+    triggerThrottledPull(userId, "Focus");
   };
   window.addEventListener("focus", focusHandler);
 
@@ -1093,9 +1159,7 @@ export async function startCloudSync(userId: string): Promise<void> {
       disconnectRealtimeStream();
     } else if (document.visibilityState === "visible") {
       connectRealtimeStream(userId);
-      void runCloudPullAndMark(userId).catch((err) => {
-        console.warn("[Mori Sync] Visibility pull failed:", err);
-      });
+      triggerThrottledPull(userId, "Visibility");
     }
   };
   document.addEventListener("visibilitychange", visibilityHandler);
@@ -1152,6 +1216,8 @@ export function stopCloudSync(): void {
   lastSyncedTasks = null;
   lastKnownNoteCursor = 0;
   lastKnownTaskCursor = 0;
+  lastPullSucceededAt = 0;
+  sseErrorBackoffMs = 0;
   inFlightPush = null;
   inFlightPull = null;
   pullAgain = false;

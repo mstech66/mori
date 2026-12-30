@@ -72,9 +72,16 @@ function buildClientFallback(url: string): LinkPreviewData {
   };
 }
 
+function isStaleShortMapPreview(url: string, data: LinkPreviewData): boolean {
+  return (
+    isShortGoogleMapsUrl(url) &&
+    Boolean(data.fallback || !data.map || data.map.kind === "generic" || data.map.isShortUrl)
+  );
+}
+
 export async function fetchLinkPreview(url: string): Promise<LinkPreviewData> {
   const mem = memoryCache.get(url);
-  if (mem) return mem;
+  if (mem && !isStaleShortMapPreview(url, mem)) return mem;
 
   // Full Google Maps links can be parsed synchronously without any network round-trip
   if (isGoogleMapsUrl(url) && !isShortGoogleMapsUrl(url)) {
@@ -100,7 +107,12 @@ export async function fetchLinkPreview(url: string): Promise<LinkPreviewData> {
   const promise = (async (): Promise<LinkPreviewData> => {
     try {
       const stored = await idbGet<StoredPreviewEntry>(`${IDB_PREFIX}${url}`);
-      if (stored && stored.expiresAt > Date.now() && stored.data) {
+      if (
+        stored &&
+        stored.expiresAt > Date.now() &&
+        stored.data &&
+        !isStaleShortMapPreview(url, stored.data)
+      ) {
         memoryCache.set(url, stored.data);
         return stored.data;
       }
@@ -110,8 +122,11 @@ export async function fetchLinkPreview(url: string): Promise<LinkPreviewData> {
 
     try {
       const res = await fetch(
-        `/api/link-preview?url=${encodeURIComponent(url)}`,
-        { method: "GET" }
+        `/api/link-preview?v=2&url=${encodeURIComponent(url)}`,
+        {
+          method: "GET",
+          ...(isShortGoogleMapsUrl(url) ? { cache: "no-store" } : {}),
+        }
       );
       if (!res.ok) {
         const fb = buildClientFallback(url);

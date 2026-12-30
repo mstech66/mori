@@ -78,6 +78,7 @@ interface LinkPreviewListProps {
   isDark: boolean;
   variant: "card" | "modal";
   onDismiss?: (url: string) => void;
+  rightSlot?: React.ReactNode;
   className?: string;
 }
 
@@ -163,6 +164,7 @@ const LinkPreviewList: React.FC<LinkPreviewListProps> = ({
   isDark,
   variant,
   onDismiss,
+  rightSlot,
   className = "",
 }) => {
   const previews = useLinkPreviews(urls);
@@ -359,6 +361,7 @@ const LinkPreviewList: React.FC<LinkPreviewListProps> = ({
                 <CloseRounded className="!text-[14px]" />
               </button>
             )}
+            {rightSlot}
           </div>
         );
       })}

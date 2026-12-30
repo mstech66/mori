@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { Geist, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import AppProviders from "@/providers/AppProviders";
@@ -93,28 +94,6 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              (function() {
-                try {
-                  var mode = localStorage.getItem('mori-theme-mode') || 'system';
-                  var isDark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-                  if (isDark) {
-                    document.documentElement.classList.add('dark');
-                  } else {
-                    document.documentElement.classList.remove('dark');
-                  }
-                  var color = isDark ? '#141615' : '#f4f3ef';
-                  var metas = document.querySelectorAll('meta[name="theme-color"]');
-                  for (var i = 0; i < metas.length; i++) {
-                    metas[i].setAttribute('content', color);
-                  }
-                } catch (e) {}
-              })();
-            `,
-          }}
-        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"
@@ -129,21 +108,39 @@ export default function RootLayout({
           media="print"
           id="mori-google-sans"
         />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              (function() {
-                var l = document.getElementById('mori-google-sans');
-                if (l) {
-                  if (l.sheet) { l.media = 'all'; }
-                  else { l.addEventListener('load', function() { l.media = 'all'; }, { once: true }); }
-                }
-              })();
-            `,
-          }}
-        />
       </head>
       <body className="min-h-screen antialiased" suppressHydrationWarning>
+        <Script id="mori-theme-init" strategy="afterInteractive">
+          {`
+            (function() {
+              try {
+                var mode = localStorage.getItem('mori-theme-mode') || 'system';
+                var isDark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                if (isDark) {
+                  document.documentElement.classList.add('dark');
+                } else {
+                  document.documentElement.classList.remove('dark');
+                }
+                var color = isDark ? '#141615' : '#f4f3ef';
+                var metas = document.querySelectorAll('meta[name="theme-color"]');
+                for (var i = 0; i < metas.length; i++) {
+                  metas[i].setAttribute('content', color);
+                }
+              } catch (e) {}
+            })();
+          `}
+        </Script>
+        <Script id="mori-google-sans-loader" strategy="afterInteractive">
+          {`
+            (function() {
+              var l = document.getElementById('mori-google-sans');
+              if (l) {
+                if (l.sheet) { l.media = 'all'; }
+                else { l.addEventListener('load', function() { l.media = 'all'; }, { once: true }); }
+              }
+            })();
+          `}
+        </Script>
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

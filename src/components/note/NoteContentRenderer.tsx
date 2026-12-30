@@ -25,6 +25,7 @@ import {
 import { isGoogleMapsUrl } from "@/lib/googleMaps";
 import InlineMapCard, { InlineMapPill } from "./InlineMapCard";
 import InlineFlightCard from "./InlineFlightCard";
+import FlightTicketDeck from "./FlightTicketDeck";
 
 interface NoteContentRendererProps {
   content: string;
@@ -32,6 +33,7 @@ interface NoteContentRendererProps {
   variant?: "card" | "modal";
   bleedBlocks?: boolean;
   bleedNoteColor?: string;
+  fontScale?: number;
   className?: string;
 }
 
@@ -498,7 +500,8 @@ const renderRichNodes = (
   nodes: RichInlineNode[],
   isDark: boolean,
   variant: "card" | "modal",
-  keyPrefix: string
+  keyPrefix: string,
+  fontScale?: number
 ): React.ReactNode =>
   nodes.map((node, i) => {
     const key = `${keyPrefix}-${i}`;
@@ -506,13 +509,13 @@ const renderRichNodes = (
       case "bold":
         return (
           <strong key={key} className="font-bold">
-            {renderRichNodes(node.children, isDark, variant, key)}
+            {renderRichNodes(node.children, isDark, variant, key, fontScale)}
           </strong>
         );
       case "italic":
         return (
           <em key={key} className="italic">
-            {renderRichNodes(node.children, isDark, variant, key)}
+            {renderRichNodes(node.children, isDark, variant, key, fontScale)}
           </em>
         );
       case "highlight": {
@@ -523,7 +526,7 @@ const renderRichNodes = (
             style={{ backgroundColor: bg, color: "inherit" }}
             className="rounded-[3px] px-[2px]"
           >
-            {renderRichNodes(node.children, isDark, variant, key)}
+            {renderRichNodes(node.children, isDark, variant, key, fontScale)}
           </mark>
         );
       }
@@ -531,18 +534,26 @@ const renderRichNodes = (
         const color = getFontColorHex(node.color, isDark);
         return (
           <span key={key} style={color ? { color } : undefined}>
-            {renderRichNodes(node.children, isDark, variant, key)}
+            {renderRichNodes(node.children, isDark, variant, key, fontScale)}
           </span>
         );
       }
       case "font-size": {
         const fontSize = getFontSizePx(node.size, variant === "card");
+        const scaledFontSize =
+          fontSize && fontScale !== undefined && Math.abs(fontScale - 1) > 0.005
+            ? `${Math.round(parseFloat(fontSize) * fontScale * 10) / 10}px`
+            : fontSize;
         return (
           <span
             key={key}
-            style={fontSize ? { fontSize, lineHeight: 1.45 } : undefined}
+            style={
+              scaledFontSize
+                ? { fontSize: scaledFontSize, lineHeight: 1.45 }
+                : undefined
+            }
           >
-            {renderRichNodes(node.children, isDark, variant, key)}
+            {renderRichNodes(node.children, isDark, variant, key, fontScale)}
           </span>
         );
       }
@@ -609,11 +620,18 @@ const HEADING_MODAL_CLASSES = {
   h3: "text-[16px] sm:text-[17px] font-semibold leading-snug mt-0.5",
 } as const;
 
+const HEADING_EM_SCALE = {
+  h1: 1.333,
+  h2: 1.111,
+  h3: 0.944,
+} as const;
+
 const renderInlineSegment = (
   segment: Exclude<NoteContentSegment, { type: "code-block" | "table" }>,
   index: number,
   isDark: boolean,
-  variant: "card" | "modal"
+  variant: "card" | "modal",
+  fontScale?: number
 ) => {
   if (segment.type === "map") {
     return (
@@ -709,7 +727,7 @@ const renderInlineSegment = (
             : "whitespace-pre-wrap break-words"
         }
       >
-        {renderRichNodes(parseRichInline(segment.value), isDark, variant, `seg-${index}`)}
+        {renderRichNodes(parseRichInline(segment.value), isDark, variant, `seg-${index}`, fontScale)}
       </span>
     );
   }
@@ -731,14 +749,24 @@ const renderInlineSegment = (
         const nodes = parseRichInline(content);
         if (heading !== "body") {
           return (
-            <span key={lineIdx} className={`block ${headingClasses[heading]}`}>
-              {renderRichNodes(nodes, isDark, variant, `seg-${index}-${lineIdx}`)}
+            <span
+              key={lineIdx}
+              style={
+                fontScale !== undefined
+                  ? {
+                      fontSize: `${Math.round(18 * HEADING_EM_SCALE[heading] * fontScale * 10) / 10}px`,
+                    }
+                  : undefined
+              }
+              className={`block ${headingClasses[heading]}`}
+            >
+              {renderRichNodes(nodes, isDark, variant, `seg-${index}-${lineIdx}`, fontScale)}
             </span>
           );
         }
         return (
           <React.Fragment key={lineIdx}>
-            {renderRichNodes(nodes, isDark, variant, `seg-${index}-${lineIdx}`)}
+            {renderRichNodes(nodes, isDark, variant, `seg-${index}-${lineIdx}`, fontScale)}
             {lineIdx < lines.length - 1 ? "\n" : null}
           </React.Fragment>
         );
@@ -753,6 +781,7 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
   variant = "modal",
   bleedBlocks = false,
   bleedNoteColor,
+  fontScale,
   className = "",
 }) => {
   const segments = parseNoteContent(content);
@@ -900,7 +929,50 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
             />
           );
         }
-        return renderInlineSegment(segment, index, isDark, variant);
+        if (segment.type === "flight" && variant === "modal") {
+          const isBlankText = (seg: NoteContentSegment | undefined) =>
+            seg?.type === "text" && seg.value.trim().length === 0;
+
+          // Skip subsequent consecutive flights (ignoring blank-only text separators)
+          let prevNonBlank = index - 1;
+          while (prevNonBlank >= 0 && isBlankText(segments[prevNonBlank])) {
+            prevNonBlank--;
+          }
+          if (prevNonBlank >= 0 && segments[prevNonBlank]?.type === "flight") {
+            return null;
+          }
+
+          const flightItems: Array<{
+            id: string;
+            data: Extract<NoteContentSegment, { type: "flight" }>["data"];
+          }> = [{ id: `flight-${index}`, data: segment.data }];
+          let cursor = index + 1;
+          while (cursor < segments.length) {
+            let probe = cursor;
+            while (probe < segments.length && isBlankText(segments[probe])) {
+              probe++;
+            }
+            const candidate = segments[probe];
+            if (candidate && candidate.type === "flight") {
+              flightItems.push({ id: `flight-${probe}`, data: candidate.data });
+              cursor = probe + 1;
+            } else {
+              break;
+            }
+          }
+
+          if (flightItems.length > 1) {
+            return (
+              <FlightTicketDeck
+                key={index}
+                items={flightItems}
+                isDark={isDark}
+                className="my-2"
+              />
+            );
+          }
+        }
+        return renderInlineSegment(segment, index, isDark, variant, fontScale);
       })}
     </div>
   );

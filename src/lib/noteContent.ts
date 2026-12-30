@@ -12,6 +12,7 @@ export type ChecklistItem = {
 };
 
 export interface FlightData {
+  passenger?: string;
   airline?: string;
   flightNumber: string;
   from: string;
@@ -28,6 +29,7 @@ export interface FlightData {
 
 export function createEmptyFlightData(): FlightData {
   return {
+    passenger: "",
     airline: "",
     flightNumber: "",
     from: "",
@@ -53,6 +55,7 @@ export function parseFlightData(raw: string): FlightData | null {
     const str = (key: string) =>
       typeof obj[key] === "string" ? (obj[key] as string) : "";
     return {
+      passenger: str("passenger"),
       airline: str("airline"),
       flightNumber: str("flightNumber"),
       from: str("from"),
@@ -74,6 +77,7 @@ export function parseFlightData(raw: string): FlightData | null {
 export function serializeFlightData(data: FlightData): string {
   const clean: Record<string, string> = {};
   const keys: (keyof FlightData)[] = [
+    "passenger",
     "airline",
     "flightNumber",
     "from",
@@ -321,7 +325,9 @@ export function parseNoteContent(text: string): NoteContentSegment[] {
       segments.push(...parseNonCodeContent(text.slice(lastIndex, blockStart)));
     }
 
-    if (language.toLowerCase() === "flight") {
+    if (language.toLowerCase() === "scrapbook") {
+      // Hidden scrapbook canvas layout metadata — never render or parse as a visible block
+    } else if (language.toLowerCase() === "flight") {
       const flightData = parseFlightData(code);
       if (flightData) {
         segments.push({ type: "flight", data: flightData });

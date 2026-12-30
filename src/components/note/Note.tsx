@@ -19,6 +19,12 @@ import {
 import NoteContentRenderer from "./NoteContentRenderer";
 import LinkPreviewList from "./LinkPreviewList";
 import { extractUrlsFromNoteContent } from "@/lib/noteContent";
+import {
+  extractScrapbookLayout,
+  hasScrapbookContent,
+  stripScrapbookBlock,
+} from "@/lib/scrapbookLayout";
+import ScrapbookCardPreview from "./ScrapbookCardPreview";
 import { useDismissedLinkPreviews } from "@/lib/linkPreview";
 import {
   attachHapticRef,
@@ -27,6 +33,7 @@ import {
   useHapticRef,
 } from "@/lib/haptics";
 import { openNoteWithViewTransition } from "@/lib/noteViewTransition";
+import { getNoteSurfaceStyle } from "@/lib/notePaper";
 
 export interface NoteProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, "id" | "title" | "content"> {
@@ -206,14 +213,19 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
     }, [content, title]);
 
     const noteImages = getNoteImages({ images, imageUrl });
+    const scrapbookParsed = useMemo(
+      () => extractScrapbookLayout(content),
+      [content]
+    );
+    const isScrapbook = hasScrapbookContent(scrapbookParsed.layout);
     const isPhoto = type === "photo" || noteImages.length > 0;
-    const defaultColor = isPhoto ? "#d4a373" : "#fbe89d";
+    const defaultColor = isPhoto && !isScrapbook ? "#d4a373" : "#fbe89d";
     const noteColor = color || defaultColor;
     const isDark = isDarkColor(noteColor);
 
     const extractedUrls = useMemo(
-      () => extractUrlsFromNoteContent(content),
-      [content]
+      () => extractUrlsFromNoteContent(scrapbookParsed.body),
+      [scrapbookParsed.body]
     );
     const { dismissedUrls } = useDismissedLinkPreviews(id);
     const visibleLinkUrls = useMemo(
@@ -374,12 +386,70 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
         }`}
         {...props}
       >
-        {isPhoto ? (
+        {isScrapbook && scrapbookParsed.layout ? (
+          /* Scrapbook Board Preview Style — compact aesthetic mini-canvas */
+          <div>
+            <div
+              data-note-morph-id={String(id)}
+              style={getNoteSurfaceStyle(noteColor, 340)}
+              className="w-full rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] overflow-hidden relative transition-colors duration-200 flex flex-col"
+            >
+              {/* Pin button */}
+              <button
+                ref={attachHapticRef}
+                type="button"
+                onClick={handleTogglePin}
+                aria-label={pinned ? "Unpin note" : "Pin note"}
+                title={pinned ? "Unpin note" : "Pin note"}
+                className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full items-center justify-center transition-all duration-150 cursor-pointer ${
+                  pinned
+                    ? isDark
+                      ? "flex bg-white/20 border border-white/25 text-white opacity-100 hover:bg-white/30"
+                      : "flex bg-black/[0.12] border border-black/[0.1] text-stone-900 opacity-100 hover:bg-black/[0.18]"
+                    : isDark
+                    ? "hidden [@media(hover:hover)]:flex bg-white/12 border border-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/22"
+                    : "hidden [@media(hover:hover)]:flex bg-black/[0.06] border border-black/[0.08] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/[0.12]"
+                }`}
+              >
+                {pinned ? (
+                  <PushPin className="!text-[14px]" />
+                ) : (
+                  <PushPinOutlined className="!text-[14px]" />
+                )}
+              </button>
+
+              <ScrapbookCardPreview
+                body={scrapbookParsed.body}
+                images={noteImages}
+                linkUrls={visibleLinkUrls}
+                layout={scrapbookParsed.layout}
+                noteColor={noteColor}
+                isDark={isDark}
+              />
+
+              <div
+                className={`px-3.5 pt-2.5 pb-1 border-t ${
+                  isDark ? "border-white/[0.08]" : "border-black/[0.06]"
+                }`}
+              >
+                <h3
+                  className={`text-[14px] font-display font-medium leading-snug tracking-[-0.015em] truncate ${
+                    isDark ? "text-white" : "text-stone-900"
+                  }`}
+                >
+                  {title?.trim() || "Scrapbook"}
+                </h3>
+              </div>
+
+              {renderCardFooter(true)}
+            </div>
+          </div>
+        ) : isPhoto ? (
           /* Photo Note Style - Unified card matching regular notes */
           <div>
             <div
               data-note-morph-id={String(id)}
-              style={{ backgroundColor: noteColor }}
+              style={getNoteSurfaceStyle(noteColor, 340)}
               className="w-full rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] overflow-hidden relative transition-colors duration-200 flex flex-col"
             >
               {/* Pin button on photo card — high contrast against both bright & dark photos */}
@@ -499,16 +569,17 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
         ) : (
           /* Text Note Style */
           (() => {
+            const visibleContent = stripScrapbookBlock(content);
             const endsWithFullBleedBlock = Boolean(
-              content &&
-                (/```[\s\S]*```\s*$/.test(content) ||
-                  /\|.*\|\s*$/.test(content))
+              visibleContent &&
+                (/```[\s\S]*```\s*$/.test(visibleContent) ||
+                  /\|.*\|\s*$/.test(visibleContent))
             );
             return (
               <div>
                 <div
                   data-note-morph-id={String(id)}
-                  style={{ backgroundColor: noteColor }}
+                  style={getNoteSurfaceStyle(noteColor, 340)}
                   className={`w-full min-h-[110px] max-h-[236px] rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] ${
                     endsWithFullBleedBlock
                       ? ""

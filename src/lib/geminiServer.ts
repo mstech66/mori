@@ -1492,6 +1492,7 @@ export async function generateGeminiWeeklyRecap(
 }
 
 export interface ParsedFlightPayload {
+  passenger: string;
   airline: string;
   flightNumber: string;
   from: string;
@@ -1554,8 +1555,10 @@ export async function parseFlightDocumentWithGemini(
 
   const systemInstruction = [
     "You extract structured flight details from boarding passes, e-tickets, airline confirmation PDFs, or flight screenshots.",
-    "Return JSON matching the schema with a `flights` array containing one entry per flight leg in chronological order (handle round-trip or connecting flights cleanly).",
+    "Return JSON matching the schema with a `flights` array containing one entry per passenger per flight leg in chronological order (handle multi-passenger bookings, round-trip, or connecting flights cleanly).",
     "Rules:",
+    "- ALWAYS extract every passenger/ticket holder name listed on the document! If a booking or PDF contains 2 or more passengers (e.g. multiple boarding passes or a shared e-ticket listing multiple travelers), output a separate `flights` entry for EACH passenger with their exact name and their own seat (if shown), duplicating the shared flight details (flightNumber, from, to, date, times, pnr, etc.).",
+    "- Format `passenger` cleanly as the person's full name (e.g. 'Manthan Patel'), omitting booking codes or passenger-type tags like ADT/CHD.",
     "- Use 3-letter uppercase IATA airport codes for `from` and `to` (e.g. DEL, HYD, BOM, BLR). If only a city/airport name is visible, infer its standard IATA code.",
     "- Format `date` as YYYY-MM-DD when a full date is present (otherwise empty string).",
     "- Format `departureTime` and `arrivalTime` in 24-hour HH:mm format when possible (e.g. 09:15, 21:40).",
@@ -1584,7 +1587,7 @@ export async function parseFlightDocumentWithGemini(
             role: "user",
             parts: [
               {
-                text: "Extract all flight legs from this travel document into the requested JSON schema.",
+                text: "Extract all flight legs and every passenger/ticket holder from this travel document into the requested JSON schema.",
               },
               {
                 inlineData: {
@@ -1595,7 +1598,7 @@ export async function parseFlightDocumentWithGemini(
             ],
           },
         ],
-        generationConfig: buildGenerationConfig(model, 0.1, 1024, {
+        generationConfig: buildGenerationConfig(model, 0.1, 2048, {
           type: "OBJECT",
           properties: {
             flights: {
@@ -1603,6 +1606,7 @@ export async function parseFlightDocumentWithGemini(
               items: {
                 type: "OBJECT",
                 properties: {
+                  passenger: { type: "STRING" },
                   airline: { type: "STRING" },
                   flightNumber: { type: "STRING" },
                   from: { type: "STRING" },
@@ -1617,6 +1621,7 @@ export async function parseFlightDocumentWithGemini(
                   pnr: { type: "STRING" },
                 },
                 required: [
+                  "passenger",
                   "airline",
                   "flightNumber",
                   "from",
@@ -1676,6 +1681,7 @@ export async function parseFlightDocumentWithGemini(
         Boolean(item && typeof item === "object" && !Array.isArray(item))
       )
       .map((item) => ({
+        passenger: cleanStr(item.passenger, false, 60),
         airline: cleanStr(item.airline, false, 32),
         flightNumber: cleanStr(item.flightNumber, true, 16),
         from: cleanStr(item.from, true, 5),
@@ -1690,7 +1696,7 @@ export async function parseFlightDocumentWithGemini(
         pnr: cleanStr(item.pnr, true, 12),
       }))
       .filter((f) => f.flightNumber || f.from || f.to)
-      .slice(0, 6);
+      .slice(0, 12);
 
     return {
       ok: true,

@@ -28,10 +28,23 @@ const AuthModal: React.FC<AuthModalProps> = ({ open, onClose }) => {
         callbackURL: "/",
       });
       if (res?.error) {
-        setError(
-          res.error.message ||
-            "Google sign-in is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env.local."
-        );
+        const status = res.error.status;
+        if (res.error.message) {
+          setError(res.error.message);
+        } else if (typeof status === "number" && status >= 500) {
+          setError(
+            "Unable to sign in right now due to a server or database error. Please try again later."
+          );
+        } else if (
+          status === 404 ||
+          res.error.code === "PROVIDER_NOT_FOUND"
+        ) {
+          setError(
+            "Google sign-in is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your environment variables."
+          );
+        } else {
+          setError("Unable to sign in with Google. Please try again.");
+        }
       }
     } catch (err) {
       setError(

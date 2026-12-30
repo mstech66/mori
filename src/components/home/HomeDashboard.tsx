@@ -5,13 +5,11 @@ import {
   ArrowForward,
   Add,
   Check,
-  CheckCircleOutlineRounded,
   Close,
   ContentCopyOutlined,
+  ExpandMoreRounded,
   KeyboardVoiceRounded,
   NightsStayOutlined,
-  ScheduleOutlined,
-  StickyNote2Outlined,
   WbSunnyOutlined,
 } from "@mui/icons-material";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
@@ -62,6 +60,7 @@ import DailyRitualDialog, {
 } from "@/components/home/DailyRitualDialog";
 import JournalDrawer from "@/components/home/JournalDrawer";
 import {
+  getMoodLabel,
   loadTodayRitualState,
   saveRitualEntry,
   pushDailyEntryToServer,
@@ -606,6 +605,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   );
 
   const [settlingFocusId, setSettlingFocusId] = useState<string | null>(null);
+  const [showCompletedToday, setShowCompletedToday] = useState(false);
   const focusSettleTimerRef = useRef<number | null>(null);
   const [ritualOpen, setRitualOpen] = useState(false);
   const [ritualInitialMode, setRitualInitialMode] = useState<RitualMode>("morning");
@@ -680,6 +680,16 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         ? todayCardTasks.filter((t) => t.id !== focusTask.id)
         : todayCardTasks,
     [todayCardTasks, focusTask]
+  );
+
+  const pendingRemainingTasks = useMemo(
+    () => remainingTodayCardTasks.filter((t) => !t.completed),
+    [remainingTodayCardTasks]
+  );
+
+  const completedRemainingTasks = useMemo(
+    () => remainingTodayCardTasks.filter((t) => t.completed),
+    [remainingTodayCardTasks]
   );
 
   const handleToggleFocusTask = () => {
@@ -974,10 +984,11 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       );
     } else {
       const now = Date.now();
+      const noteId = generateUuid();
       const content = parsed.cleanTitle || trimmed;
       dispatch(
         noteActions.addNote({
-          id: generateUuid(),
+          id: noteId,
           title: null,
           content,
           color: "#fbe89d",
@@ -989,6 +1000,12 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
           updatedAt: now,
         })
       );
+      showUndoToast({
+        label: "Saved to Notes",
+        onUndo: () => {
+          dispatch(noteActions.deleteNote({ id: noteId }));
+        },
+      });
     }
 
     setCaptureInput("");
@@ -1048,157 +1065,217 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const firstName = session?.user?.name?.trim().split(/\s+/)[0] || "";
   const greeting =
     mounted && session?.user ? pickGreeting(firstName, greetingSeed) : null;
+  const activeMoodLabel = mounted
+    ? getMoodLabel(
+        isEveningHours
+          ? ritualState?.eveningMood ?? ritualState?.morningMood
+          : ritualState?.morningMood
+      )
+    : null;
+  const todayIntentionLine = mounted
+    ? ritualState?.morningIntention?.trim() || null
+    : null;
+
+  const renderTaskRow = (task: (typeof todayCardTasks)[number]) => {
+    const isPastDue = isTaskOverdue(task, currentDate) && !task.completed;
+    const completedDate = task.completedAt ? new Date(task.completedAt) : null;
+    const completedLabel =
+      completedDate && !Number.isNaN(completedDate.getTime())
+        ? `Done ${formatUserTime(completedDate)}`
+        : "Done";
+
+    const isNew =
+      typeof task.createdAt === "number" && task.createdAt > mountTime;
+
+    return (
+      <SwipeableTaskRow
+        key={task.id}
+        completed={task.completed}
+        onSwipeComplete={() => handleToggleTaskFromRitual(task.id)}
+        onSwipeDelete={() => handleDeleteTaskFromRitual(task)}
+      >
+        <div
+          className={`py-3 sm:py-2.5 flex items-start gap-3 select-none rounded-xl ${
+            isNew ? "animate-mori-task-enter" : ""
+          }`}
+        >
+          <TaskCheckbox
+            checked={task.completed}
+            onToggle={() => {
+              const willComplete = !task.completed;
+              triggerHaptic(willComplete ? "success" : "light");
+              if (willComplete) {
+                playPencilScribbleSound();
+                const incompleteTodayAndOverdue = todayCardTasks.filter(
+                  (t) => !t.completed
+                );
+                if (
+                  incompleteTodayAndOverdue.length === 1 &&
+                  incompleteTodayAndOverdue[0].id === task.id
+                ) {
+                  triggerAllDoneCelebration(todayCardTasks.length);
+                }
+              }
+              dispatch(taskActions.toggleTask(task.id));
+            }}
+            isPastDue={isPastDue}
+            ariaLabel={`Mark "${task.title}" as ${
+              task.completed ? "incomplete" : "complete"
+            }`}
+            className="mt-0.5"
+          />
+
+          <div className="min-w-0 flex-1">
+            <p className="text-[13.5px] leading-snug font-content break-words">
+              <ScribbleText
+                struck={task.completed}
+                onClick={() => {
+                  triggerHaptic(task.completed ? "light" : "success");
+                  if (!task.completed) {
+                    playPencilScribbleSound();
+                  }
+                  dispatch(taskActions.toggleTask(task.id));
+                }}
+                className={`cursor-pointer ${
+                  task.completed
+                    ? "text-stone-400 dark:text-stone-500 font-normal"
+                    : "text-stone-900 dark:text-stone-100 font-medium"
+                }`}
+              >
+                {task.title}
+              </ScribbleText>
+            </p>
+
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-tight">
+              <span
+                className={
+                  task.completed
+                    ? "text-stone-400 dark:text-stone-500"
+                    : isPastDue
+                    ? "text-[#c85a32] dark:text-[#f87171] font-medium"
+                    : "text-stone-500 dark:text-stone-400"
+                }
+              >
+                {task.completed ? completedLabel : task.dueDisplay}
+              </span>
+
+              {Array.isArray(task.subtasks) && task.subtasks.length > 0 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-stone-900/[0.05] dark:bg-white/[0.08] text-[10.5px] font-medium text-stone-600 dark:text-stone-300">
+                  {task.subtasks.filter((s) => s.completed).length}/
+                  {task.subtasks.length}
+                </span>
+              )}
+
+              {task.tags && task.tags.length > 0 && (
+                <span className="text-stone-500/80 dark:text-stone-400/80">
+                  {task.tags
+                    .map((t) => (t.startsWith("#") ? t : `#${t}`))
+                    .join(" ")}
+                </span>
+              )}
+
+              {task.sourceNote && (
+                <button
+                  type="button"
+                  onClick={() => handleSourceNoteClick(task.sourceNote!)}
+                  className="text-stone-500 dark:text-stone-400 underline underline-offset-2 decoration-stone-300 dark:decoration-stone-600 hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer"
+                >
+                  {task.sourceNote}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </SwipeableTaskRow>
+    );
+  };
 
   return (
     <div
       id="view-home"
       role="tabpanel"
       aria-labelledby="tab-home"
-      className="w-full max-w-[1360px] mx-auto px-5 sm:px-6 lg:px-8 pt-4 sm:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))]"
+      className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))]"
     >
-      {/* Top Liquid Glass Hero: Greeting, Date & Quick Capture */}
+      {/* Unboxed Editorial Hero: Greeting, Date, Ritual Pill & Quick Capture */}
       <section
         aria-label="Daily overview and quick capture"
-        className="w-full mori-liquid-glass rounded-[28px] p-5 sm:p-6 mb-6"
+        className="w-full mb-7 sm:mb-9"
       >
-        {/* Header Row: Date & Summary Counts */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:justify-between gap-3.5 sm:gap-6 mb-4 sm:mb-5">
-        <div className="min-w-0 flex flex-col justify-center">
-          {greeting && (
-            <p
-              key={greeting}
-              className="text-[13.5px] sm:text-[14px] font-normal tracking-[-0.005em] text-stone-500/90 dark:text-stone-400/90 mb-1 select-none animate-mori-calm-greet truncate"
-            >
-              {greeting}
-            </p>
-          )}
-          <h1 className="text-[26px] sm:text-[36px] font-bold tracking-tight text-stone-900 dark:text-stone-100 leading-tight select-none">
-            {headerDateLabel}
-          </h1>
-        </div>
-        {mounted && (
-          <div className="grid grid-cols-3 sm:flex sm:items-stretch gap-2 sm:gap-3 shrink-0 select-none">
-            <button
-              type="button"
-              onClick={() => handleOpenRitual(recommendedRitualMode)}
-              title={
-                recommendedRitualMode === "morning"
-                  ? "Morning kickoff — triage & set today's focus"
-                  : "Evening wind-down — review wins & roll remaining"
-              }
-              aria-label={
-                recommendedRitualMode === "morning"
-                  ? "Open morning kickoff"
-                  : "Open evening wind-down"
-              }
-              className={`touch-manipulation inline-flex flex-col items-center justify-center gap-1.5 self-stretch sm:min-w-[108px] px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl sm:rounded-[18px] font-medium border backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] hover:brightness-[0.98] dark:hover:brightness-110 ${
-                recommendedRitualMode === "morning"
-                  ? overdueTasks.length > 0 && !ritualState?.morningDone
-                    ? "bg-amber-200/55 border-amber-500/25 text-amber-950 dark:bg-amber-400/15 dark:border-amber-300/25 dark:text-amber-200"
-                    : "bg-white/40 border-black/[0.06] text-stone-700 dark:bg-white/10 dark:border-white/[0.09] dark:text-stone-200"
-                  : "bg-indigo-200/45 border-indigo-500/20 text-indigo-950 dark:bg-indigo-400/15 dark:border-indigo-300/20 dark:text-indigo-200"
-              }`}
-            >
-              <span className="inline-flex items-center justify-center gap-1.5 h-[20px] leading-none">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-5 sm:mb-6">
+          <div className="min-w-0">
+            {greeting && (
+              <p
+                key={greeting}
+                className="text-[13.5px] sm:text-[14px] font-normal tracking-[-0.005em] text-stone-500 dark:text-stone-400 mb-1 select-none animate-mori-calm-greet truncate"
+              >
+                {greeting}
+              </p>
+            )}
+            <h1 className="text-[28px] sm:text-[38px] font-semibold tracking-[-0.03em] text-stone-900 dark:text-stone-100 leading-[1.12] select-none">
+              {headerDateLabel}
+            </h1>
+            {todayIntentionLine && (
+              <button
+                type="button"
+                onClick={() => handleOpenRitual(recommendedRitualMode)}
+                className="mt-2 inline-flex items-center gap-2 text-left text-[13px] text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 transition-colors cursor-pointer max-w-full"
+              >
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-stone-400/70 dark:bg-stone-500 shrink-0"
+                />
+                <span className="truncate italic">&ldquo;{todayIntentionLine}&rdquo;</span>
+              </button>
+            )}
+          </div>
+
+          {mounted && (
+            <div className="flex items-center gap-2 shrink-0 select-none">
+              <button
+                type="button"
+                onClick={() => handleOpenRitual(recommendedRitualMode)}
+                title={
+                  recommendedRitualMode === "morning"
+                    ? "Morning kickoff — triage & set today's focus"
+                    : "Evening wind-down — review wins & roll remaining"
+                }
+                aria-label={
+                  recommendedRitualMode === "morning"
+                    ? "Open morning kickoff"
+                    : "Open evening wind-down"
+                }
+                className="touch-manipulation flex items-center justify-center gap-2 px-4 py-2.5 rounded-full mori-glass-pill text-[12.5px] font-medium leading-none whitespace-nowrap text-stone-700 dark:text-stone-200 hover:bg-white/75 dark:hover:bg-white/[0.12] transition-all duration-200 active:scale-[0.97] cursor-pointer"
+              >
                 {recommendedRitualMode === "morning" ? (
-                  <WbSunnyOutlined className="!block !text-[17px] sm:!text-[18px] opacity-85" />
+                  <WbSunnyOutlined className="!block !w-[15px] !h-[15px] !text-[15px] shrink-0 text-amber-600/85 dark:text-amber-300/85" />
                 ) : (
-                  <NightsStayOutlined className="!block !text-[17px] sm:!text-[18px] opacity-85" />
+                  <NightsStayOutlined className="!block !w-[15px] !h-[15px] !text-[15px] shrink-0 text-indigo-500/85 dark:text-indigo-300/85" />
                 )}
+                <span className="block leading-none">
+                  {activeMoodLabel
+                    ? activeMoodLabel
+                    : recommendedRitualMode === "morning"
+                    ? "Morning kickoff"
+                    : "Wind down"}
+                </span>
                 {recommendedRitualMode === "morning" &&
                   overdueTasks.length > 0 &&
                   !ritualState?.morningDone && (
-                    <span className="text-[14px] sm:text-[15px] font-bold tabular-nums leading-none">
+                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#c85a32]/15 text-[#b34923] dark:bg-[#f87171]/20 dark:text-[#fca5a5] text-[10.5px] font-semibold tabular-nums leading-none">
                       {overdueTasks.length}
                     </span>
                   )}
-              </span>
-              <span className="text-[11.5px] sm:text-[12px] leading-none tracking-[-0.01em] whitespace-nowrap opacity-85">
-                {recommendedRitualMode === "morning" ? "Kickoff" : "Wind down"}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic("light");
-                onNavigateTab("tasks");
-              }}
-              aria-label={
-                pendingTodayCount === 0 && totalTodayCount > 0
-                  ? "All done — click to view tasks"
-                  : pendingTodayCount > 0
-                  ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left — click to view tasks`
-                  : "Clear day — click to view tasks"
-              }
-              title={
-                pendingTodayCount === 0 && totalTodayCount > 0
-                  ? "All done"
-                  : pendingTodayCount > 0
-                  ? `${pendingTodayCount} ${pendingTodayCount === 1 ? "task" : "tasks"} left`
-                  : "Clear day"
-              }
-              className={`touch-manipulation inline-flex flex-col items-center justify-center gap-1.5 self-stretch sm:min-w-[108px] px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl sm:rounded-[18px] font-medium border border-black/[0.06] dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] hover:brightness-[0.98] dark:hover:brightness-110 ${
-                pendingTodayCount === 0 && totalTodayCount > 0
-                  ? "bg-emerald-200/38 text-emerald-950 dark:bg-emerald-400/15 dark:text-emerald-200"
-                  : pendingTodayCount > 0
-                  ? "bg-[#cbe5fa]/42 text-stone-800 dark:bg-sky-400/15 dark:text-sky-200"
-                  : "bg-white/40 text-stone-700 dark:bg-white/10 dark:text-stone-200"
-              }`}
-            >
-              <span className="inline-flex items-center justify-center gap-1.5 h-[20px] leading-none">
-                {pendingTodayCount === 0 && totalTodayCount > 0 ? (
-                  <CheckCircleOutlineRounded className="!block !text-[17px] sm:!text-[18px] opacity-85" />
-                ) : pendingTodayCount > 0 ? (
-                  <ScheduleOutlined className="!block !text-[17px] sm:!text-[18px] opacity-85" />
-                ) : (
-                  <CheckCircleOutlineRounded className="!block !text-[17px] sm:!text-[18px] opacity-85" />
-                )}
-                <span className="text-[14px] sm:text-[15px] font-bold tabular-nums leading-none">
-                  {isHydrated ? pendingTodayCount : "–"}
-                </span>
-              </span>
-              <span className="text-[11.5px] sm:text-[12px] leading-none tracking-[-0.01em] whitespace-nowrap opacity-85">
-                {!isHydrated
-                  ? "Tasks"
-                  : pendingTodayCount === 0 && totalTodayCount > 0
-                  ? "All done"
-                  : pendingTodayCount > 0
-                  ? pendingTodayCount === 1
-                    ? "Task left"
-                    : "Tasks left"
-                  : "Clear day"}
-              </span>
-            </button>
+              </button>
+            </div>
+          )}
+        </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic("light");
-                onNavigateTab("notes");
-              }}
-              aria-label={`${notes.length} ${notes.length === 1 ? "note" : "notes"} — click to view notes`}
-              title={`${notes.length} ${notes.length === 1 ? "note" : "notes"}`}
-              className="touch-manipulation inline-flex flex-col items-center justify-center gap-1.5 self-stretch sm:min-w-[108px] px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl sm:rounded-[18px] font-medium bg-[#fbe89d]/42 text-stone-800 border border-black/[0.06] dark:bg-amber-400/15 dark:text-amber-200 dark:border-white/[0.09] backdrop-blur-2xl backdrop-saturate-150 cursor-pointer transition-all duration-200 active:scale-[0.96] hover:brightness-[0.98] dark:hover:brightness-110"
-            >
-              <span className="inline-flex items-center justify-center gap-1.5 h-[20px] leading-none">
-                <StickyNote2Outlined className="!block !text-[17px] sm:!text-[18px] opacity-85" />
-                <span className="text-[14px] sm:text-[15px] font-bold tabular-nums leading-none">
-                  {isHydrated ? notes.length : "–"}
-                </span>
-              </span>
-              <span className="text-[11.5px] sm:text-[12px] leading-none tracking-[-0.01em] whitespace-nowrap opacity-85">
-                {notes.length === 1 ? "Note" : "Notes"}
-              </span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Quick Capture Bar */}
-      <form
-        onSubmit={handleCaptureSubmit}
-        className="w-full rounded-full bg-white/60 dark:bg-white/[0.06] shadow-[inset_0_1px_2px_rgba(24,24,27,0.04)] dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.2)] flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 transition-colors focus-within:bg-white/80 dark:focus-within:bg-white/[0.09]"
-      >
+        {/* Standalone Liquid Glass Quick Capture Bar */}
+        <form
+          onSubmit={handleCaptureSubmit}
+          className="w-full mori-liquid-glass rounded-full flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 transition-all focus-within:ring-2 focus-within:ring-stone-900/[0.08] dark:focus-within:ring-white/[0.14]"
+        >
         <div className="relative flex-1 min-w-0 flex items-center">
           {!captureInput && (
             <span
@@ -1281,9 +1358,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 }}
                 aria-label="Speak to create a note or tasks"
                 title="Voice capture (V)"
-                className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 mr-1.5 rounded-full mori-liquid-icon active:scale-[0.95] cursor-pointer shrink-0"
+                className="flex items-center justify-center p-0 leading-none w-9 h-9 sm:w-10 sm:h-10 mr-1.5 rounded-full mori-liquid-icon active:scale-[0.95] cursor-pointer shrink-0"
               >
-                <KeyboardVoiceRounded className="!text-[19px]" />
+                <KeyboardVoiceRounded className="!block !w-[19px] !h-[19px] !text-[19px] shrink-0 -translate-y-px" />
               </button>
             </>
           )}
@@ -1394,7 +1471,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         }`}
       >
         <div className="overflow-hidden">
-          <div className="rounded-2xl bg-white/65 dark:bg-white/[0.07] border border-black/[0.06] dark:border-white/[0.1] px-4 py-3 text-[13.5px] text-stone-800 dark:text-stone-200">
+          <div className="mori-liquid-glass rounded-[22px] px-4 py-3.5 text-[13.5px] text-stone-800 dark:text-stone-200">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-purple-800 dark:text-purple-300 mb-1 select-none">
@@ -1519,399 +1596,326 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       </section>
 
       {/* Main Two-Column Content */}
-      <div className="flex flex-col lg:flex-row items-start gap-6 lg:gap-8">
+      <div className="flex flex-col lg:flex-row lg:items-stretch gap-5 lg:gap-6">
         {/* Left Column: Unified Focus + Today Panel (Liquid Glass) */}
         <section
           aria-label="Focus and today's tasks"
-          className="w-full lg:w-[320px] shrink-0 mori-liquid-glass rounded-[28px] p-5 sm:p-6 flex flex-col text-stone-900 dark:text-stone-50"
+          className="w-full lg:w-[336px] shrink-0 mori-liquid-glass rounded-[26px] p-5 flex flex-col text-stone-900 dark:text-stone-50"
         >
-          {mounted && (
+          {mounted && focusTask && (
             <div className="pb-4 mb-4 border-b border-stone-900/[0.06] dark:border-white/[0.08]">
-              <div className="flex items-center gap-1.5 text-[12px] font-semibold text-purple-950/75 dark:text-purple-200/90 mb-1.5 select-none">
-                <span aria-hidden="true" className="text-purple-700 dark:text-purple-300">✦</span>
-                <span>
-                  {focusTask
-                    ? "Your focus right now"
-                    : totalTodayCount > 0 && doneTodayCount === totalTodayCount
-                    ? "All caught up"
-                    : "Calm slate"}
+              <div className="flex items-center justify-between gap-2 mb-2.5 select-none">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400">
+                  {focusTask.section === "overdue"
+                    ? "Focus · Overdue"
+                    : focusTask.section === "today"
+                    ? "Focus · Next up"
+                    : "Focus · Coming up"}
                 </span>
+                {focusTask.dueDisplay && (
+                  <span
+                    className={`text-[11px] font-medium tabular-nums ${
+                      focusTask.completed
+                        ? "text-stone-400 dark:text-stone-500"
+                        : isTaskOverdue(focusTask, currentDate)
+                        ? "text-[#c85a32] dark:text-[#f87171]"
+                        : "text-stone-500 dark:text-stone-400"
+                    }`}
+                  >
+                    {focusTask.dueDisplay}
+                  </span>
+                )}
               </div>
 
-              {focusTask ? (
-                <>
-                  <h2 className="text-[17px] font-display font-medium leading-snug tracking-[-0.02em] mb-1 text-stone-950 dark:text-stone-50">
-                    {focusTask.section === "overdue"
-                      ? "Clear this overdue task first"
-                      : focusTask.section === "today"
-                      ? "Start with one thing today"
-                      : "Next up on your radar"}
-                  </h2>
-                  <p className="text-[12.5px] leading-relaxed text-stone-700/90 dark:text-stone-300/85 mb-3">
-                    {pendingTaskCount === 1
-                      ? "One task left — finishing this clears your plate."
-                      : `${pendingTaskCount} tasks pending. Finishing this one first builds calm momentum.`}
-                  </p>
-
-                  <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-3xl bg-white/70 dark:bg-white/[0.06] border border-stone-900/[0.06] dark:border-white/[0.06]">
-                    <TaskCheckbox
-                      checked={focusTask.completed}
-                      onToggle={handleToggleFocusTask}
-                      isPastDue={isTaskOverdue(focusTask, currentDate) && !focusTask.completed}
-                      ariaLabel={`Mark "${focusTask.title}" as ${
-                        focusTask.completed ? "incomplete" : "complete"
-                      }`}
-                    />
-                    <p
-                      className="min-w-0 flex-1 break-words text-[13.5px] font-semibold leading-snug"
-                    >
-                      <ScribbleText
-                        struck={focusTask.completed}
-                        onClick={handleToggleFocusTask}
-                        className={`cursor-pointer ${
-                          focusTask.completed
-                            ? "text-stone-400 dark:text-stone-500"
-                            : "text-stone-900 dark:text-stone-100"
-                        }`}
-                      >
-                        {focusTask.title}
-                      </ScribbleText>
-                    </p>
-                    {focusTask.dueDisplay && (
-                      <span
-                        className={`shrink-0 whitespace-nowrap text-[11.5px] leading-snug mt-0.5 ${
-                          focusTask.completed
-                            ? "text-stone-400 dark:text-stone-500"
-                            : isTaskOverdue(focusTask, currentDate)
-                            ? "text-[#c85a32] dark:text-[#f87171] font-medium"
-                            : "text-stone-500 dark:text-stone-400"
-                        }`}
-                      >
-                        {focusTask.dueDisplay}
-                      </span>
-                    )}
-                  </div>
-                </>
-              ) : totalTodayCount > 0 && doneTodayCount === totalTodayCount ? (
-                <>
-                  <h2 className="text-[17px] font-display font-medium leading-snug tracking-[-0.02em] mb-1 text-stone-950 dark:text-stone-50">
-                    Breathe easy — today is clear
-                  </h2>
-                  <p className="text-[12.5px] leading-relaxed text-stone-700/90 dark:text-stone-300/85">
-                    You finished all {totalTodayCount}{" "}
-                    {totalTodayCount === 1 ? "task" : "tasks"} scheduled for today.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <h2 className="text-[17px] font-display font-medium leading-snug tracking-[-0.02em] mb-1 text-stone-950 dark:text-stone-50">
-                    Nothing urgent right now
-                  </h2>
-                  <p className="text-[12.5px] leading-relaxed text-stone-700/90 dark:text-stone-300/85">
-                    Capture a thought or task above whenever you&apos;re ready.
-                  </p>
-                </>
-              )}
+              <div className="flex items-center gap-3">
+                <TaskCheckbox
+                  checked={focusTask.completed}
+                  onToggle={handleToggleFocusTask}
+                  isPastDue={
+                    isTaskOverdue(focusTask, currentDate) && !focusTask.completed
+                  }
+                  ariaLabel={`Mark "${focusTask.title}" as ${
+                    focusTask.completed ? "incomplete" : "complete"
+                  }`}
+                />
+                <p className="min-w-0 flex-1 break-words text-[15px] font-medium leading-[1.35] tracking-[-0.01em]">
+                  <ScribbleText
+                    struck={focusTask.completed}
+                    onClick={handleToggleFocusTask}
+                    className={`cursor-pointer ${
+                      focusTask.completed
+                        ? "text-stone-400 dark:text-stone-500"
+                        : "text-stone-900 dark:text-stone-50"
+                    }`}
+                  >
+                    {focusTask.title}
+                  </ScribbleText>
+                </p>
+              </div>
             </div>
           )}
 
           {/* Today Tasks */}
-          <div className="flex flex-col">
-          {/* Section Header */}
-          <div className="flex items-center justify-between">
-            <h2 className="text-[18px] font-display font-medium tracking-[-0.02em] text-stone-900 dark:text-stone-100">
-              Today
-            </h2>
-            {mounted ? (
-              totalTodayCount > 0 && doneTodayCount === totalTodayCount ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#5c9e47]/10 dark:bg-emerald-500/18 border border-[#5c9e47]/20 dark:border-emerald-400/25 text-[11.5px] font-semibold text-[#4a8538] dark:text-emerald-300">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#5c9e47] dark:bg-emerald-400" />
-                  All {totalTodayCount} done
-                </span>
+          <div className="flex flex-col flex-1">
+            {/* Section Header */}
+            <div className="flex items-center justify-between">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400">
+                Today
+              </h2>
+              {mounted ? (
+                totalTodayCount > 0 && doneTodayCount === totalTodayCount ? (
+                  <span className="text-[11.5px] font-medium text-[#4a8538] dark:text-emerald-300 tabular-nums">
+                    All {totalTodayCount} done
+                  </span>
+                ) : (
+                  <span className="text-[11.5px] font-medium text-stone-500 dark:text-stone-400 tabular-nums">
+                    {`${doneTodayCount} / ${totalTodayCount}`}
+                  </span>
+                )
               ) : (
-                <span className="text-[12.5px] font-medium text-stone-500 dark:text-stone-400">
-                  {`${doneTodayCount} of ${totalTodayCount} done`}
+                <span className="text-[11.5px] font-medium text-stone-500 dark:text-stone-400">
+                  {"\u00A0"}
                 </span>
-              )
-            ) : (
-              <span className="text-[12.5px] font-medium text-stone-500 dark:text-stone-400">
-                {"\u00A0"}
-              </span>
-            )}
-          </div>
-
-          {/* Progress Bar */}
-          <div className="h-1.5 w-full rounded-full bg-stone-900/[0.06] dark:bg-white/[0.08] overflow-hidden mt-3 mb-2">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ease-out ${
-                mounted && totalTodayCount > 0 && doneTodayCount === totalTodayCount
-                  ? "bg-gradient-to-r from-[#5c9e47] to-emerald-400 dark:from-emerald-500 dark:to-teal-400 shadow-[0_0_12px_rgba(92,158,71,0.45)]"
-                  : "bg-[#5c9e47] dark:bg-emerald-500"
-              }`}
-              style={{ width: `${mounted ? progressPct : 0}%` }}
-            />
-          </div>
-
-          {mounted &&
-            totalTodayCount > 0 &&
-            doneTodayCount === totalTodayCount &&
-            overdueTasks.length === 0 && (
-              <div className="pt-1 pb-2 flex items-center gap-2 text-[12px] font-medium text-[#4a8538] dark:text-emerald-300/90 animate-mori-fade-up select-none">
-                <svg
-                  viewBox="0 0 16 16"
-                  fill="currentColor"
-                  aria-hidden="true"
-                  className="w-3.5 h-3.5 shrink-0 opacity-90"
-                >
-                  <path d="M8 0.8C8.35 4.4 11.6 7.65 15.2 8C11.6 8.35 8.35 11.6 8 15.2C7.65 11.6 4.4 8.35 0.8 8C4.4 7.65 7.65 4.4 8 0.8Z" />
-                </svg>
-                <span>Desk cleared — go enjoy the rest of your day.</span>
-              </div>
-            )}
-
-          {/* Task List */}
-          {!mounted || !isHydrated ? (
-            <div className="py-2 space-y-3" aria-busy="true" aria-label="Loading tasks">
-              {[0, 1, 2].map((idx) => (
-                <div key={idx} className="flex items-center gap-3 py-2 animate-pulse">
-                  <span className="w-5 h-5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] shrink-0" />
-                  <span
-                    className={`h-3.5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] ${
-                      idx === 0 ? "w-3/4" : idx === 1 ? "w-1/2" : "w-2/3"
-                    }`}
-                  />
-                </div>
-              ))}
+              )}
             </div>
-          ) : todayCardTasks.length === 0 ? (
-            <div className="py-8 text-center">
-              <p className="text-[13px] text-stone-500 dark:text-stone-400">
-                No tasks scheduled for today.
-              </p>
+
+            {/* Hairline Progress Bar */}
+            <div className="h-[3px] w-full rounded-full bg-stone-900/[0.06] dark:bg-white/[0.08] overflow-hidden mt-2.5 mb-2">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ease-out ${
+                  mounted &&
+                  totalTodayCount > 0 &&
+                  doneTodayCount === totalTodayCount
+                    ? "bg-[#5c9e47] dark:bg-emerald-400"
+                    : "bg-stone-900/75 dark:bg-stone-100/80"
+                }`}
+                style={{ width: `${mounted ? progressPct : 0}%` }}
+              />
             </div>
-          ) : remainingTodayCardTasks.length === 0 ? null : (
-            <div className="divide-y divide-stone-900/[0.06] dark:divide-white/[0.08]">
-              {remainingTodayCardTasks.map((task) => {
-                const isPastDue =
-                  isTaskOverdue(task, currentDate) && !task.completed;
-                const completedDate = task.completedAt
-                  ? new Date(task.completedAt)
-                  : null;
-                const completedLabel =
-                  completedDate && !Number.isNaN(completedDate.getTime())
-                    ? `Done ${formatUserTime(completedDate)}`
-                    : "Done";
 
-                const isNew =
-                  typeof task.createdAt === "number" && task.createdAt > mountTime;
+            {mounted &&
+              totalTodayCount > 0 &&
+              doneTodayCount === totalTodayCount &&
+              overdueTasks.length === 0 && (
+                <p className="pt-1 pb-2 text-[12.5px] text-stone-600 dark:text-stone-300 animate-mori-fade-up select-none">
+                  Desk cleared — enjoy the rest of your day.
+                </p>
+              )}
 
-                return (
-                  <SwipeableTaskRow
-                    key={task.id}
-                    completed={task.completed}
-                    onSwipeComplete={() => handleToggleTaskFromRitual(task.id)}
-                    onSwipeDelete={() => handleDeleteTaskFromRitual(task)}
-                  >
+            {/* Task List */}
+            {!mounted || !isHydrated ? (
+              <div
+                className="py-2 space-y-3"
+                aria-busy="true"
+                aria-label="Loading tasks"
+              >
+                {[0, 1, 2].map((idx) => (
                   <div
-                    className={`py-3.5 sm:py-3 flex items-start gap-3.5 sm:gap-3 select-none rounded-xl ${
-                      isNew ? "animate-mori-task-enter" : ""
-                    }`}
+                    key={idx}
+                    className="flex items-center gap-3 py-2 animate-pulse"
                   >
-                    <TaskCheckbox
-                      checked={task.completed}
-                      onToggle={() => {
-                        const willComplete = !task.completed;
-                        triggerHaptic(willComplete ? "success" : "light");
-                        if (willComplete) {
-                          playPencilScribbleSound();
-                          const incompleteTodayAndOverdue = todayCardTasks.filter(
-                            (t) => !t.completed
-                          );
-                          if (
-                            incompleteTodayAndOverdue.length === 1 &&
-                            incompleteTodayAndOverdue[0].id === task.id
-                          ) {
-                            triggerAllDoneCelebration(todayCardTasks.length);
-                          }
-                        }
-                        dispatch(taskActions.toggleTask(task.id));
-                      }}
-                      isPastDue={isPastDue}
-                      ariaLabel={`Mark "${task.title}" as ${
-                        task.completed ? "incomplete" : "complete"
+                    <span className="w-5 h-5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] shrink-0" />
+                    <span
+                      className={`h-3.5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] ${
+                        idx === 0 ? "w-3/4" : idx === 1 ? "w-1/2" : "w-2/3"
                       }`}
-                      className="mt-0.5"
                     />
+                  </div>
+                ))}
+              </div>
+            ) : todayCardTasks.length === 0 ? (
+              <div className="py-6 text-center">
+                <p className="text-[13px] text-stone-500 dark:text-stone-400">
+                  Nothing scheduled for today.
+                </p>
+              </div>
+            ) : (
+              <>
+                {pendingRemainingTasks.length > 0 && (
+                  <div className="divide-y divide-stone-900/[0.05] dark:divide-white/[0.07]">
+                    {pendingRemainingTasks.map(renderTaskRow)}
+                  </div>
+                )}
 
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13.5px] leading-snug font-content break-words">
-                        <ScribbleText
-                          struck={task.completed}
-                          onClick={() => {
-                            triggerHaptic(task.completed ? "light" : "success");
-                            if (!task.completed) {
-                              playPencilScribbleSound();
-                            }
-                            dispatch(taskActions.toggleTask(task.id));
-                          }}
-                          className={`cursor-pointer ${
-                            task.completed
-                              ? "text-stone-400 dark:text-stone-500 font-medium"
-                              : "text-stone-900 dark:text-stone-100 font-medium"
+                {completedRemainingTasks.length > 0 && (
+                  <div
+                    className={
+                      pendingRemainingTasks.length > 0
+                        ? "mt-1 pt-1 border-t border-stone-900/[0.05] dark:border-white/[0.07]"
+                        : ""
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowCompletedToday((v) => !v)}
+                      className="w-full py-2 flex items-center justify-between text-[12px] font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 transition-colors cursor-pointer select-none"
+                    >
+                      <span>{completedRemainingTasks.length} completed</span>
+                      <ExpandMoreRounded
+                        className={`!text-[16px] transition-transform duration-200 ${
+                          showCompletedToday ||
+                          pendingRemainingTasks.length === 0
+                            ? "rotate-180"
+                            : ""
+                        }`}
+                      />
+                    </button>
+                    {(showCompletedToday ||
+                      pendingRemainingTasks.length === 0) && (
+                      <div className="divide-y divide-stone-900/[0.05] dark:divide-white/[0.07]">
+                        {completedRemainingTasks.map(renderTaskRow)}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Footer: All tasks -> */}
+            <button
+              ref={attachHapticRef}
+              type="button"
+              onClick={() => {
+                triggerHaptic("light");
+                onNavigateTab("tasks");
+              }}
+              className="w-full flex items-center justify-between pt-3.5 mt-auto border-t border-stone-900/[0.06] dark:border-white/[0.08] text-[12.5px] font-medium text-stone-600 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white transition-colors cursor-pointer group"
+            >
+              <span>All tasks</span>
+              <ArrowForward className="!text-[15px] text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-200 group-hover:translate-x-0.5 transition-all" />
+            </button>
+          </div>
+        </section>
+
+        {/* Right Column: On Your Desk (Matching Liquid Glass Panel) */}
+        <section
+          aria-label="On your desk"
+          className="flex-1 min-w-0 w-full mori-liquid-glass rounded-[26px] p-5 flex flex-col text-stone-900 dark:text-stone-50"
+        >
+          {/* Notes Section Header */}
+          <div className="flex items-center justify-between gap-3 mb-3.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400">
+                {mounted && hasPinnedNotes ? "Pinned notes" : "Recent notes"}
+              </h2>
+              {mounted && isHydrated && notes.length > 0 && (
+                <span className="text-[11px] font-medium text-stone-400 dark:text-stone-500 tabular-nums">
+                  {notes.length}
+                </span>
+              )}
+            </div>
+
+            {mounted && isHydrated && deskNotes.length > 0 && (
+              <button
+                type="button"
+                data-new-note-trigger="true"
+                onClick={handleNewNote}
+                className="flex items-center justify-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-medium leading-none text-stone-600 dark:text-stone-300 hover:bg-stone-900/[0.06] dark:hover:bg-white/[0.08] active:scale-[0.97] transition-all cursor-pointer"
+              >
+                <Add className="!block !w-[14px] !h-[14px] !text-[14px] shrink-0 opacity-80" />
+                <span className="block leading-none">New</span>
+              </button>
+            )}
+          </div>
+
+          {/* Notes Masonry Grid */}
+          <div className="flex-1 flex flex-col">
+            {!mounted || !isHydrated ? (
+              <div
+                className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4"
+                aria-busy="true"
+                aria-label="Loading notes"
+              >
+                {[136, 176, 152].map((height, idx) => (
+                  <div
+                    key={idx}
+                    style={{ height }}
+                    className="rounded-[22px] bg-stone-900/[0.05] dark:bg-white/[0.05] animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : deskNotes.length === 0 ? (
+              <div className="flex-1 min-h-[140px] flex flex-col items-center justify-center text-center py-6">
+                <p className="text-[13px] text-stone-500 dark:text-stone-400 mb-3">
+                  No notes yet.
+                </p>
+                <button
+                  type="button"
+                  data-new-note-trigger="true"
+                  onClick={handleNewNote}
+                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-[12.5px] font-medium leading-none cursor-pointer hover:opacity-90 active:scale-[0.97] transition-all"
+                >
+                  <Add className="!block !w-[15px] !h-[15px] !text-[15px] shrink-0" />
+                  <span className="block leading-none">New note</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-start gap-3 sm:gap-4 pb-3">
+                {columns.map((columnItems, colIndex) => (
+                  <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
+                    {columnItems.map((item, rowIndex) => {
+                      const { note } = item;
+                      const dropDelayMs = Math.min(rowIndex * 80 + colIndex * 45, 700);
+                      const idStr = String(note.id);
+                      const isDragging = draggingId === idStr;
+                      const isDragOver = dragOverId === idStr;
+                      return (
+                        <div
+                          key={item.key}
+                          data-masonry-key={item.key}
+                          ref={registerItem(item.key)}
+                          {...(note.pinned ? getDragProps(note.id) : {})}
+                          className={`transition-all duration-150 ${
+                            isDragging ? "opacity-45 scale-[0.97]" : ""
+                          } ${
+                            isDragOver
+                              ? "ring-2 ring-stone-900/35 dark:ring-white/45 rounded-[24px]"
+                              : ""
                           }`}
                         >
-                          {task.title}
-                        </ScribbleText>
-                      </p>
-
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-tight">
-                        <span
-                          className={
-                            task.completed
-                              ? "text-stone-400 dark:text-stone-500"
-                              : isPastDue
-                              ? "text-[#c85a32] dark:text-[#f87171] font-medium"
-                              : "text-stone-500 dark:text-stone-400"
-                          }
-                        >
-                          {task.completed ? completedLabel : task.dueDisplay}
-                        </span>
-
-                        {Array.isArray(task.subtasks) && task.subtasks.length > 0 && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-stone-900/[0.05] dark:bg-white/[0.08] text-[10.5px] font-medium text-stone-600 dark:text-stone-300">
-                            {task.subtasks.filter((s) => s.completed).length}/{task.subtasks.length}
-                          </span>
-                        )}
-
-                        {task.tags && task.tags.length > 0 && (
-                          <span className="text-stone-500 dark:text-stone-400">
-                            {task.tags
-                              .map((t) => (t.startsWith("#") ? t : `#${t}`))
-                              .join(" ")}
-                          </span>
-                        )}
-
-                        {task.sourceNote && (
-                          <button
-                            type="button"
-                            onClick={() => handleSourceNoteClick(task.sourceNote!)}
-                            className="text-[#8a7c45] dark:text-amber-400/80 hover:underline cursor-pointer"
+                          <div
+                            className="animate-mori-card-drop"
+                            style={{ animationDelay: `${dropDelayMs}ms` }}
                           >
-                            from {task.sourceNote}
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                            <Note
+                              id={note.id}
+                              title={note.title}
+                              content={note.content}
+                              color={note.color}
+                              type={note.type}
+                              photoHeight={note.photoHeight}
+                              imageUrl={note.imageUrl}
+                              images={note.images}
+                              date={note.date}
+                              time={note.time}
+                              tag={note.tag}
+                              pinned={note.pinned}
+                              createdAt={note.createdAt}
+                              updatedAt={note.updatedAt}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  </SwipeableTaskRow>
-                );
-              })}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </div>
 
-          {/* Footer: All tasks -> */}
+          {/* Footer: All notes -> */}
           <button
             ref={attachHapticRef}
             type="button"
             onClick={() => {
               triggerHaptic("light");
-              onNavigateTab("tasks");
+              onNavigateTab("notes");
             }}
-            className="w-full flex items-center justify-between pt-3.5 mt-2 border-t border-stone-900/[0.06] dark:border-white/[0.08] text-[13px] font-semibold text-stone-800 dark:text-stone-200 hover:text-stone-950 dark:hover:text-white transition-colors cursor-pointer group"
+            className="w-full flex items-center justify-between pt-3.5 mt-auto border-t border-stone-900/[0.06] dark:border-white/[0.08] text-[12.5px] font-medium text-stone-600 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white transition-colors cursor-pointer group"
           >
-            <span>All tasks</span>
-            <ArrowForward className="!text-[16px] text-stone-500 group-hover:translate-x-0.5 transition-transform" />
+            <span>All notes</span>
+            <ArrowForward className="!text-[15px] text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-200 group-hover:translate-x-0.5 transition-all" />
           </button>
-          </div>
-        </section>
-
-        {/* Section 2: On Your Desk (Open Masonry Notes) */}
-        <section
-          aria-label="On your desk"
-          className="flex-1 min-w-0 w-full"
-        >
-          {/* Notes Masonry Grid */}
-          {!mounted || !isHydrated ? (
-            <div
-              className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4"
-              aria-busy="true"
-              aria-label="Loading notes"
-            >
-              {[136, 176, 152, 128].map((height, idx) => (
-                <div
-                  key={idx}
-                  style={{ height }}
-                  className="rounded-[24px] mori-glass-card animate-pulse"
-                />
-              ))}
-            </div>
-          ) : deskNotes.length === 0 ? (
-            <div className="w-full min-h-[180px] rounded-[24px] border-[1.5px] border-dashed border-stone-300/80 dark:border-stone-700/80 bg-white/45 dark:bg-stone-900/40 backdrop-blur-md p-6 flex flex-col items-center justify-center text-center">
-              <p className="text-[13.5px] font-medium text-stone-600 dark:text-stone-400 mb-2">
-                No notes yet.
-              </p>
-              <button
-                type="button"
-                data-new-note-trigger="true"
-                onClick={handleNewNote}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-[12.5px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
-              >
-                <Add className="!text-[16px]" />
-                <span>New note</span>
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-start gap-3 sm:gap-4">
-              {columns.map((columnItems, colIndex) => (
-                <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
-                  {columnItems.map((item, rowIndex) => {
-                    const { note } = item;
-                    const dropDelayMs = Math.min(rowIndex * 80 + colIndex * 45, 700);
-                    const idStr = String(note.id);
-                    const isDragging = draggingId === idStr;
-                    const isDragOver = dragOverId === idStr;
-                    return (
-                      <div
-                        key={item.key}
-                        data-masonry-key={item.key}
-                        ref={registerItem(item.key)}
-                        {...(note.pinned ? getDragProps(note.id) : {})}
-                        className={`transition-all duration-150 ${
-                          isDragging ? "opacity-45 scale-[0.97]" : ""
-                        } ${
-                          isDragOver
-                            ? "ring-2 ring-stone-900/35 dark:ring-white/45 rounded-[24px]"
-                            : ""
-                        }`}
-                      >
-                        <div
-                          className="animate-mori-card-drop"
-                          style={{ animationDelay: `${dropDelayMs}ms` }}
-                        >
-                          <Note
-                            id={note.id}
-                            title={note.title}
-                            content={note.content}
-                            color={note.color}
-                            type={note.type}
-                            photoHeight={note.photoHeight}
-                            imageUrl={note.imageUrl}
-                            images={note.images}
-                            date={note.date}
-                            time={note.time}
-                            tag={note.tag}
-                            pinned={note.pinned}
-                            createdAt={note.createdAt}
-                            updatedAt={note.updatedAt}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          )}
         </section>
       </div>
 

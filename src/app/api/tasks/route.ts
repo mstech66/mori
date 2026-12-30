@@ -9,12 +9,12 @@ import {
   unauthorizedResponse,
 } from "@/lib/syncServer";
 
-const CURSOR_OVERLAP = 50;
 const PAGE_LIMIT = 100;
 
 /**
  * GET /api/tasks?cursor=0
  * Delta sync endpoint for tasks.
+ * Uses strict `syncCursor > clientCursor` filtering so unchanged polls return 0 rows.
  */
 export async function GET(request: NextRequest) {
   const user = await requireSessionUser(request);
@@ -34,14 +34,11 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const effectiveCursor =
-      clientCursor > 0 ? Math.max(0, clientCursor - CURSOR_OVERLAP) : 0;
-
     const rows = await prisma.task.findMany({
       where: {
         userId: user.id,
         ...(clientCursor > 0
-          ? { syncCursor: { gt: BigInt(effectiveCursor) } }
+          ? { syncCursor: { gt: BigInt(clientCursor) } }
           : {}),
       },
       orderBy: { syncCursor: "asc" },

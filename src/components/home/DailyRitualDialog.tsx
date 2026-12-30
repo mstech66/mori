@@ -382,7 +382,7 @@ const DailyRitualDialog: React.FC<DailyRitualDialogProps> = ({
                         ? " · Evening"
                         : ""
                     }`}
-                    className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-semibold transition-colors ${
+                    className={`flex items-center justify-center w-5 h-5 p-0 leading-none rounded-full text-[10px] font-semibold transition-colors ${
                       bothDone
                         ? mode === "morning"
                           ? "bg-amber-500/80 text-white dark:bg-amber-400/75 dark:text-[#201d19]"
@@ -396,7 +396,9 @@ const DailyRitualDialog: React.FC<DailyRitualDialogProps> = ({
                         : "text-stone-400/75 dark:text-stone-500/75"
                     }`}
                   >
-                    {getDayInitialFromKey(day.dateKey)}
+                    <span className="block leading-none">
+                      {getDayInitialFromKey(day.dateKey)}
+                    </span>
                   </span>
                 );
               })}
