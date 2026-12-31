@@ -5,11 +5,15 @@ const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
 
 function getEncryptionKey(): Buffer {
-  const secret =
-    process.env.BETTER_AUTH_SECRET ||
-    "dev-only-placeholder-secret-change-in-production";
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret && process.env.NODE_ENV === "production") {
+    throw new Error("BETTER_AUTH_SECRET must be set in production");
+  }
   // Derive a deterministic 32-byte key from the server secret
-  return crypto.createHash("sha256").update(`mori-gemini:${secret}`).digest();
+  return crypto
+    .createHash("sha256")
+    .update(`mori-gemini:${secret || "dev-only-placeholder-secret-change-in-production"}`)
+    .digest();
 }
 
 /**

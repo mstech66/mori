@@ -321,6 +321,55 @@ function extractGoogleMapsUrlFromHtml(html: string): string | null {
   return null;
 }
 
+const MAX_REDIRECTS = 5;
+
+async function fetchWithSafeRedirects(
+  initialUrl: URL
+): Promise<{ response: Response; finalUrl: URL } | null> {
+  let currentUrl = initialUrl;
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const response = await fetch(currentUrl.toString(), {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        Accept:
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/*;q=0.8,*/*;q=0.5",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+    });
+
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) {
+        return { response, finalUrl: currentUrl };
+      }
+      if (hop === MAX_REDIRECTS) {
+        return null;
+      }
+      let nextRaw: string;
+      try {
+        nextRaw = new URL(location, currentUrl).toString();
+      } catch {
+        return null;
+      }
+      const nextUrl = validatePublicHttpUrl(nextRaw);
+      if (!nextUrl) {
+        return null;
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    return { response, finalUrl: currentUrl };
+  }
+
+  return null;
+}
+
 export async function GET(request: NextRequest) {
   const rawUrl = request.nextUrl.searchParams.get("url")?.trim() || "";
   const parsedUrl = validatePublicHttpUrl(rawUrl);
@@ -371,27 +420,15 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const response = await fetch(normalizedUrl, {
-      method: "GET",
-      redirect: "follow",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-        Accept:
-          "text/html,application/xhtml+xml,application/xml;q=0.9,image/*;q=0.8,*/*;q=0.5",
-        "Accept-Language": "en-US,en;q=0.9",
-      },
-    });
-
-    const finalParsed = validatePublicHttpUrl(response.url || normalizedUrl);
-    if (!finalParsed) {
+    const result = await fetchWithSafeRedirects(parsedUrl);
+    if (!result) {
       return NextResponse.json(
         { error: "Blocked redirect destination" },
         { status: 400 }
       );
     }
 
+    const { response, finalUrl: finalParsed } = result;
     const finalUrl = finalParsed.toString();
 
     const unwrappedFinalUrl = unwrapGoogleRedirectUrl(finalUrl);

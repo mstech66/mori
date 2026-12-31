@@ -1,0 +1,58 @@
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .mori-scrollbar,
+  .mori-scrollbar-dark {
+    scrollbar-width: thin;
+  }
+
+  .mori-scrollbar::-webkit-scrollbar,
+  .mori-scrollbar-dark::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .mori-scrollbar::-webkit-scrollbar-track,
+  .mori-scrollbar::-webkit-scrollbar-corner,
+  .mori-scrollbar-dark::-webkit-scrollbar-track,
+  .mori-scrollbar-dark::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  .mori-scrollbar::-webkit-scrollbar-button,
+  .mori-scrollbar-dark::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  .mori-scrollbar::-webkit-scrollbar-thumb,
+  .mori-scrollbar-dark::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+  }
+
+  .mori-scrollbar {
+    scrollbar-color: rgba(28, 25, 23, 0.22) transparent;
+  }
+  .mori-scrollbar::-webkit-scrollbar-thumb {
+    background-color: rgba(28, 25, 23, 0.22);
+  }
+  .mori-scrollbar::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(28, 25, 23, 0.38);
+  }
+
+  html.dark .mori-scrollbar,
+  .mori-scrollbar-dark {
+    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  }
+  html.dark .mori-scrollbar::-webkit-scrollbar-thumb,
+  .mori-scrollbar-dark::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.2);
+  }
+  html.dark .mori-scrollbar::-webkit-scrollbar-thumb:hover,
+  .mori-scrollbar-dark::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.36);
+  }

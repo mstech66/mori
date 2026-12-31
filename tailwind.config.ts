@@ -1,5 +1,16 @@
 import type { Config } from "tailwindcss";
 
+const GEIST_FONT_STACK = [
+  "var(--font-geist)",
+  "'Geist'",
+  "system-ui",
+  "-apple-system",
+  "BlinkMacSystemFont",
+  "Segoe UI",
+  "Roboto",
+  "sans-serif",
+];
+
 const config: Config = {
   darkMode: "class",
   future: {
@@ -10,51 +21,16 @@ const config: Config = {
     extend: {
       colors: {
         canvas: {
-          light: "#f3f4ee",
-          dark: "#181a18",
+          light: "#f4f3ef",
+          dark: "#141615",
         },
       },
       fontFamily: {
-        sans: [
-          "var(--font-geist)",
-          "'Geist'",
-          "system-ui",
-          "-apple-system",
-          "BlinkMacSystemFont",
-          "Segoe UI",
-          "Roboto",
-          "sans-serif",
-        ],
-        display: [
-          "var(--font-geist)",
-          "'Geist'",
-          "system-ui",
-          "-apple-system",
-          "BlinkMacSystemFont",
-          "Segoe UI",
-          "Roboto",
-          "sans-serif",
-        ],
-        content: [
-          "var(--font-geist)",
-          "'Geist'",
-          "system-ui",
-          "-apple-system",
-          "BlinkMacSystemFont",
-          "Segoe UI",
-          "Roboto",
-          "sans-serif",
-        ],
-        "google-sans": [
-          "'Google Sans'",
-          "var(--font-geist)",
-          "system-ui",
-          "-apple-system",
-          "BlinkMacSystemFont",
-          "Segoe UI",
-          "Roboto",
-          "sans-serif",
-        ],
+        sans: GEIST_FONT_STACK,
+        display: GEIST_FONT_STACK,
+        content: GEIST_FONT_STACK,
+        "google-sans": ["'Google Sans'", ...GEIST_FONT_STACK],
+        newsreader: ["var(--font-newsreader)", "'Newsreader'", "Georgia", "serif"],
         mono: [
           "var(--font-jetbrains-mono)",
           "'JetBrains Mono'",

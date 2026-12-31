@@ -5,13 +5,20 @@ import { prisma } from "./prisma";
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
+function resolveAuthSecret(): string {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("BETTER_AUTH_SECRET must be set in production");
+  }
+  return "dev-only-placeholder-secret-change-in-production";
+}
+
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
-  secret:
-    process.env.BETTER_AUTH_SECRET ||
-    "dev-only-placeholder-secret-change-in-production",
+  secret: resolveAuthSecret(),
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
   ...(googleClientId && googleClientSecret
     ? {

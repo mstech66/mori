@@ -1,0 +1,262 @@
+/* Global flat calm surfaces: no backdrop blur, no drop shadows, 1px borders */
+  .mori-glass,
+  .mori-glass-card {
+    background-color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  html.dark .mori-glass,
+  html.dark .mori-glass-card {
+    background-color: #1c1c1a;
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  /* Subtle flat surface for small pills, chips, and icon buttons */
+  .mori-glass-pill {
+    background-color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  html.dark .mori-glass-pill {
+    background-color: #1c1c1a;
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  /* Primary flat container surface */
+  .mori-liquid-glass {
+    background: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  html.dark .mori-liquid-glass {
+    background: #1c1c1a;
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  /* Uniform flat circular button */
+  .mori-liquid-icon,
+  .mori-liquid-icon-subtle,
+  .mori-liquid-icon-dark,
+  .mori-liquid-icon-active,
+  .mori-liquid-icon-active-dark {
+    position: relative;
+    transition:
+      border-color 180ms ease,
+      background-color 180ms ease,
+      opacity 160ms ease;
+  }
+
+  .mori-liquid-icon-subtle > svg,
+  .mori-liquid-icon-dark > svg,
+  .mori-liquid-icon-active > svg,
+  .mori-liquid-icon-active-dark > svg {
+    display: block;
+    flex-shrink: 0;
+  }
+
+  /* Primary light-surface icon button */
+  .mori-liquid-icon {
+    background-color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08) !important;
+    color: #292524;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .mori-liquid-icon:hover {
+    background-color: #f5f4f0;
+    border-color: rgba(0, 0, 0, 0.14) !important;
+    box-shadow: none;
+  }
+
+  .mori-liquid-icon:active,
+  .mori-liquid-icon-subtle:active,
+  .mori-liquid-icon-dark:active,
+  .mori-liquid-icon-active:active,
+  .mori-liquid-icon-active-dark:active {
+    transform: none;
+  }
+
+  /* Quieter light-surface icon button (surface-controlled: NEVER overridden by html.dark) */
+  .mori-liquid-icon-subtle {
+    background-color: rgba(28, 25, 23, 0.055);
+    border: 1px solid rgba(28, 25, 23, 0.08) !important;
+    color: #292524;
+    box-shadow: none;
+  }
+
+  .mori-liquid-icon-subtle:hover {
+    background-color: rgba(28, 25, 23, 0.10);
+    border-color: rgba(28, 25, 23, 0.14) !important;
+  }
+
+  /* Active/enabled button on light surfaces (surface-controlled: NEVER overridden by html.dark) */
+  .mori-liquid-icon-active {
+    background-color: rgba(28, 25, 23, 0.86);
+    border: 1px solid rgba(28, 25, 23, 0.12) !important;
+    color: #fafaf9;
+    box-shadow: none;
+  }
+
+  .mori-liquid-icon-active:hover {
+    background-color: rgba(28, 25, 23, 0.92);
+  }
+
+  /* Theme-following subtle icon button (for global app chrome outside colored note cards) */
+  .mori-liquid-icon-subtle-themed {
+    position: relative;
+    background-color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08) !important;
+    color: #292524;
+    box-shadow: none;
+    transition:
+      border-color 180ms ease,
+      background-color 180ms ease,
+      opacity 160ms ease;
+  }
+
+  .mori-liquid-icon-subtle-themed:hover {
+    background-color: #f5f4f0;
+    border-color: rgba(0, 0, 0, 0.14) !important;
+  }
+
+  .mori-liquid-icon-subtle-themed:active {
+    transform: none;
+  }
+
+  /* Dark-surface icon button (global dark mode & dark NoteModal cards) */
+  html.dark .mori-liquid-icon,
+  html.dark .mori-liquid-icon-subtle-themed,
+  .mori-liquid-icon-dark {
+    background-color: #1c1c1a;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    color: #f5f5f4;
+    box-shadow: none;
+  }
+
+  html.dark .mori-liquid-icon:hover,
+  html.dark .mori-liquid-icon-subtle-themed:hover,
+  .mori-liquid-icon-dark:hover {
+    background-color: #242421;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+    color: #ffffff;
+  }
+
+  /* Active/enabled button on dark surfaces (surface-controlled: dark NoteModal cards) */
+  .mori-liquid-icon-active-dark {
+    background-color: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.94) !important;
+    color: #1c1917;
+    box-shadow: none;
+  }
+
+  .mori-liquid-icon-active-dark:hover {
+    background-color: rgba(255, 255, 255, 0.96);
+  }
+
+  .mori-scrapbook-world *,
+  .mori-scrapbook-world *::before,
+  .mori-scrapbook-world *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* Crisp inline glyphs (no drop-shadow haze) */
+  .mori-liquid-glyph,
+  html.dark .mori-liquid-glyph {
+    color: inherit;
+    filter: none;
+  }
+
+  /* Home page flat calm surfaces: no blur, no drop shadows, no hover lift */
+  .mori-home-ask-bar {
+    background-color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    transition: border-color 180ms ease;
+  }
+
+  .mori-home-ask-bar:hover {
+    border-color: rgba(0, 0, 0, 0.14);
+  }
+
+  .mori-home-ask-bar:focus-within {
+    border-color: #f59e0b;
+  }
+
+  html.dark .mori-home-ask-bar {
+    background-color: #1c1c1a;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  html.dark .mori-home-ask-bar:hover {
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  html.dark .mori-home-ask-bar:focus-within {
+    border-color: #fcd34d;
+  }
+
+  .mori-home-card {
+    background-color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    transition: border-color 180ms ease;
+  }
+
+  .mori-home-card:hover {
+    border-color: rgba(0, 0, 0, 0.14);
+  }
+
+  html.dark .mori-home-card {
+    background-color: #1c1c1a;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  html.dark .mori-home-card:hover {
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .mori-home-chip {
+    background-color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease,
+      color 160ms ease;
+  }
+
+  .mori-home-chip:hover {
+    background-color: #f5f4f0;
+    border-color: rgba(0, 0, 0, 0.15);
+  }
+
+  html.dark .mori-home-chip {
+    background-color: #1c1c1a;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  html.dark .mori-home-chip:hover {
+    background-color: #242421;
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+
+  .mori-home-focus-ring:focus-visible {
+    outline: 2px solid #f59e0b;
+    outline-offset: 2px;
+  }
+
+  html.dark .mori-home-focus-ring:focus-visible {
+    outline-color: #fcd34d;
+  }

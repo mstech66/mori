@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog, IconButton } from "@mui/material";
 import {
   Close,
   LogoutOutlined,
   DownloadOutlined,
+  UploadOutlined,
   DeleteOutline,
   Check,
   WarningAmberOutlined,
@@ -30,6 +31,8 @@ import { guestNotes, syncMeta, userNotes } from "@/lib/db";
 import { stopCloudSync, syncLocalToCloud } from "@/lib/syncEngine";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { modalActions } from "@/store/Modal";
+import { noteActions, NoteItem } from "@/store/Note";
+import { taskActions, TaskItem } from "@/store/Task";
 import { themeActions, ThemeMode } from "@/store/Theme";
 import {
   attachHapticRef,
@@ -98,6 +101,8 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   const [hapticsEnabled, setHapticsEnabled] = useHapticsPreference();
   const localNotes = useAppSelector((s) => s.notes.notes);
   const localTasks = useAppSelector((s) => s.tasks.tasks);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [nameInput, setNameInput] = useState(sessionUser.name || "");
@@ -184,6 +189,82 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
     a.download = `mori-export-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setError(null);
+    setImportMessage(null);
+
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as {
+        notes?: unknown;
+        tasks?: unknown;
+      };
+
+      const incomingNotes = Array.isArray(parsed.notes)
+        ? (parsed.notes.filter(
+            (n): n is NoteItem =>
+              Boolean(
+                n &&
+                  typeof n === "object" &&
+                  (typeof (n as NoteItem).id === "string" ||
+                    typeof (n as NoteItem).id === "number")
+              )
+          ))
+        : [];
+      const incomingTasks = Array.isArray(parsed.tasks)
+        ? (parsed.tasks.filter(
+            (t): t is TaskItem =>
+              Boolean(
+                t &&
+                  typeof t === "object" &&
+                  typeof (t as TaskItem).id === "string" &&
+                  typeof (t as TaskItem).title === "string"
+              )
+          ))
+        : [];
+
+      if (incomingNotes.length === 0 && incomingTasks.length === 0) {
+        throw new Error("No valid notes or tasks found in this JSON file.");
+      }
+
+      const existingNoteIds = new Set(localNotes.map((n) => String(n.id)));
+      const existingTaskIds = new Set(localTasks.map((t) => String(t.id)));
+
+      const newNotes = incomingNotes.filter(
+        (n) => !existingNoteIds.has(String(n.id))
+      );
+      const newTasks = incomingTasks.filter(
+        (t) => !existingTaskIds.has(String(t.id))
+      );
+
+      if (newNotes.length > 0) {
+        dispatch(noteActions.hydrate({ notes: [...newNotes, ...localNotes] }));
+      }
+      if (newTasks.length > 0) {
+        dispatch(taskActions.hydrateTasks({ tasks: [...newTasks, ...localTasks] }));
+      }
+
+      if (newNotes.length > 0 || newTasks.length > 0) {
+        void syncLocalToCloud(newNotes, newTasks);
+      }
+
+      setImportMessage(
+        newNotes.length === 0 && newTasks.length === 0
+          ? "Everything in this backup is already in your workspace."
+          : `Imported ${newNotes.length} note${newNotes.length === 1 ? "" : "s"} and ${newTasks.length} task${newTasks.length === 1 ? "" : "s"}.`
+      );
+      setTimeout(() => setImportMessage(null), 4000);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to import JSON backup."
+      );
+    }
   };
 
   const executeLogout = async () => {
@@ -645,6 +726,21 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
 
       {/* Actions */}
       <div className="space-y-2.5 pt-1">
+        <input
+          ref={importInputRef}
+          type="file"
+          accept="application/json,.json"
+          onChange={handleImportFile}
+          className="hidden"
+          aria-label="Import JSON backup"
+        />
+
+        {importMessage && (
+          <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/80 dark:bg-emerald-950/30 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+            {importMessage}
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
@@ -657,14 +753,23 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
 
           <button
             type="button"
-            onClick={handleLogoutClick}
-            disabled={busy}
-            className="flex items-center justify-center gap-2 rounded-2xl bg-stone-200/75 dark:bg-stone-800 py-2.5 text-xs font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors cursor-pointer"
+            onClick={() => importInputRef.current?.click()}
+            className="flex items-center justify-center gap-2 rounded-2xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800/60 py-2.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
           >
-            <LogoutOutlined className="!text-[16px]" />
-            <span>Log Out</span>
+            <UploadOutlined className="!text-[16px]" />
+            <span>Import JSON</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={handleLogoutClick}
+          disabled={busy}
+          className="w-full flex items-center justify-center gap-2 rounded-2xl bg-stone-200/75 dark:bg-stone-800 py-2.5 text-xs font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors cursor-pointer"
+        >
+          <LogoutOutlined className="!text-[16px]" />
+          <span>Log Out</span>
+        </button>
 
         <button
           type="button"

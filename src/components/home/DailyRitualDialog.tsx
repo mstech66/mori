@@ -299,7 +299,7 @@ const DailyRitualDialog: React.FC<DailyRitualDialogProps> = ({
             >
               <WbSunnyOutlined className="!text-[14px] sm:!text-[15px] text-amber-500 dark:text-amber-300 shrink-0 block" />
               <span className="sm:hidden leading-none">Morning</span>
-              <span className="hidden sm:inline leading-none">Morning kickoff</span>
+              <span className="hidden sm:inline leading-none">Morning check-in</span>
               {morningDone && (
                 <Check className="!text-[12px] sm:!text-[13px] text-emerald-600 dark:text-emerald-400 shrink-0 block" />
               )}

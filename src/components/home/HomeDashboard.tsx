@@ -9,8 +9,7 @@ import {
   ContentCopyOutlined,
   ExpandMoreRounded,
   KeyboardVoiceRounded,
-  NightsStayOutlined,
-  WbSunnyOutlined,
+  StickyNote2Outlined,
 } from "@mui/icons-material";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import {
@@ -77,405 +76,35 @@ interface HomeDashboardProps {
   onNavigateTab: (tab: ActiveTab) => void;
 }
 
-function pickGreeting(firstName: string, rand: number): string {
-  const hour = new Date().getHours();
-  const namePart = firstName ? `, ${firstName}` : "";
+import {
+  BoardGridItem,
+  CaptureMode,
+  estimateNoteHeight,
+  getTimeGreeting,
+  HOME_SUGGESTION_CHIPS,
+  looksLikeQuestion,
+  parseQuickCapture,
+  subscribeResize,
+} from "@/components/home/homeHelpers";
+import { renderFormattedAnswer } from "@/components/home/FormattedAskAnswer";
 
-  const timeGreetings =
-    hour >= 5 && hour < 12
-      ? [
-          `Good morning${namePart}`,
-          `Fresh start today${namePart}`,
-          `Morning${namePart} — ready to roll?`,
-        ]
-      : hour >= 12 && hour < 17
-      ? [
-          `Good afternoon${namePart}`,
-          `Hope your day's flowing${namePart}`,
-          `Midday check-in${namePart}`,
-        ]
-      : hour >= 17 && hour < 22
-      ? [
-          `Good evening${namePart}`,
-          `Nice to see you${namePart}`,
-          `Winding down nicely${namePart}`,
-        ]
-      : [
-          `Late night thoughts${namePart}?`,
-          `Quiet hours${namePart}`,
-          `Burning the midnight oil${namePart}?`,
-        ];
-
-  const generalGreetings = [
-    `Welcome back${namePart}`,
-    `Good to see you${namePart}`,
-    `What's on your mind${namePart}?`,
-    `Ready when you are${namePart}`,
-    `Here's your space${namePart}`,
-  ];
-
-  const pool = [...timeGreetings, ...generalGreetings];
-  const index = Math.floor(rand * pool.length) % pool.length;
-  return pool[index];
-}
-
-type CaptureMode = "task" | "note" | "ask";
-
-const IDLE_CAPTURE_PROMPTS = [
-  "Add a task...",
-  "Add a note...",
-  "Ask a question...",
-] as const;
-
-const QUESTION_STARTERS = new Set([
-  "what", "whats", "when", "whens", "where", "wheres", "who", "whos",
-  "whom", "whose", "why", "whys", "how", "hows", "which",
-  "did", "do", "does", "is", "are", "was", "were", "can", "could",
-  "will", "would", "should", "tell", "summarize", "explain", "list",
-  "show", "find", "give", "any", "have",
-]);
-
-function looksLikeQuestion(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (!trimmed) return false;
-  if (trimmed.endsWith("?")) return true;
-  const words = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length >= 2) {
-    const firstWord = words[0]
-      .replace(/n['’]t$/, "")
-      .replace(/['’](s|re|ve|ll|d|m)$/, "");
-    if (QUESTION_STARTERS.has(firstWord)) return true;
-  }
-  return false;
-}
-
-function InlineCopyButton({
-  value,
-  copyKey,
-  copiedValue,
-  onCopy,
-}: {
-  value: string;
-  copyKey: string;
-  copiedValue: string | null;
-  onCopy: (value: string, key: string) => void;
-}) {
-  const isCopied = copiedValue === copyKey;
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onCopy(value, copyKey);
-      }}
-      aria-label={isCopied ? "Copied" : `Copy ${value}`}
-      title={isCopied ? "Copied!" : `Copy "${value}"`}
-      className={`inline-flex items-center justify-center w-5 h-5 ml-1 rounded-md align-middle transition-colors cursor-pointer ${
-        isCopied
-          ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-          : "bg-black/[0.06] hover:bg-black/[0.12] dark:bg-white/10 dark:hover:bg-white/20 text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white"
-      }`}
-    >
-      {isCopied ? (
-        <Check className="!text-[11px]" />
-      ) : (
-        <ContentCopyOutlined className="!text-[11px]" />
-      )}
-    </button>
-  );
-}
-
-function renderInlineWithLinks(
-  text: string,
-  keyPrefix: string,
-  copiedValue: string | null,
-  onCopy: (value: string, key: string) => void
-): React.ReactNode {
-  const segments = parseTextWithLinks(text);
-  return segments.map((seg, idx) =>
-    seg.type === "link" ? (
-      <span key={`${keyPrefix}-${idx}`} className="inline">
-        <a
-          href={seg.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline underline-offset-2 text-purple-700 dark:text-purple-300 hover:opacity-80 break-all"
-        >
-          {seg.value}
-        </a>
-        <InlineCopyButton
-          value={seg.href}
-          copyKey={`link-${keyPrefix}-${idx}`}
-          copiedValue={copiedValue}
-          onCopy={onCopy}
-        />
-      </span>
-    ) : (
-      <React.Fragment key={`${keyPrefix}-${idx}`}>{seg.value}</React.Fragment>
-    )
-  );
-}
-
-function renderFormattedAnswer(
-  text: string,
-  copiedValue: string | null,
-  onCopy: (value: string, key: string) => void
-): React.ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      const inner = part.slice(2, -2);
-      const hasLink = parseTextWithLinks(inner).some((s) => s.type === "link");
-      if (hasLink) {
-        return (
-          <strong
-            key={idx}
-            className="font-semibold text-stone-950 dark:text-white"
-          >
-            {renderInlineWithLinks(inner, `b-${idx}`, copiedValue, onCopy)}
-          </strong>
-        );
-      }
-      const cleanCopy = inner.trim().replace(/[.,;:!?]+$/, "").trim();
-      return (
-        <span key={idx} className="inline">
-          <strong className="font-semibold text-stone-950 dark:text-white">
-            {inner}
-          </strong>
-          {cleanCopy && (
-            <InlineCopyButton
-              value={cleanCopy}
-              copyKey={`bold-${idx}`}
-              copiedValue={copiedValue}
-              onCopy={onCopy}
-            />
-          )}
-        </span>
-      );
-    }
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      const code = part.slice(1, -1);
-      return (
-        <span key={idx} className="inline">
-          <code className="font-mono text-[0.9em] px-1.5 py-0.5 rounded-md bg-black/[0.07] dark:bg-white/12 text-stone-900 dark:text-stone-100">
-            {code}
-          </code>
-          <InlineCopyButton
-            value={code}
-            copyKey={`code-${idx}`}
-            copiedValue={copiedValue}
-            onCopy={onCopy}
-          />
-        </span>
-      );
-    }
-    return (
-      <React.Fragment key={idx}>
-        {renderInlineWithLinks(part, `t-${idx}`, copiedValue, onCopy)}
-      </React.Fragment>
-    );
-  });
-}
-
-interface ParsedCapture {
-  cleanTitle: string;
-  tags: string[];
-  section: TaskSection;
-  dueDisplay: string;
-  recurrence: TaskRecurrence | null;
-  previewMeta: string;
-}
-
-const WEEKDAY_MAP: Record<string, { label: string; dayIndex: number }> = {
-  sun: { label: "Sun", dayIndex: 0 },
-  sunday: { label: "Sun", dayIndex: 0 },
-  mon: { label: "Mon", dayIndex: 1 },
-  monday: { label: "Mon", dayIndex: 1 },
-  tue: { label: "Tue", dayIndex: 2 },
-  tues: { label: "Tue", dayIndex: 2 },
-  tuesday: { label: "Tue", dayIndex: 2 },
-  wed: { label: "Wed", dayIndex: 3 },
-  wednesday: { label: "Wed", dayIndex: 3 },
-  thu: { label: "Thu", dayIndex: 4 },
-  thur: { label: "Thu", dayIndex: 4 },
-  thurs: { label: "Thu", dayIndex: 4 },
-  thursday: { label: "Thu", dayIndex: 4 },
-  fri: { label: "Fri", dayIndex: 5 },
-  friday: { label: "Fri", dayIndex: 5 },
-  sat: { label: "Sat", dayIndex: 6 },
-  saturday: { label: "Sat", dayIndex: 6 },
+const getHomeNotesColumnSnapshot = (): number => {
+  if (typeof window === "undefined") return 2;
+  return window.innerWidth >= 420 ? 2 : 1;
 };
-
-function formatTimeMatch(hourRaw: string, minRaw: string | undefined, ampmRaw: string | undefined): string {
-  let hour = parseInt(hourRaw, 10);
-  const mins = minRaw ? minRaw.padStart(2, "0") : "";
-  if (ampmRaw) {
-    const period = ampmRaw.toUpperCase();
-    if (hour > 12) hour = hour % 12 || 12;
-    if (hour === 0) hour = 12;
-    return mins && mins !== "00" ? `${hour}:${mins} ${period}` : `${hour} ${period}`;
-  }
-  const period = hour >= 12 ? "PM" : "AM";
-  const h12 = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
-  return mins && mins !== "00" ? `${h12}:${mins} ${period}` : `${h12} ${period}`;
-}
-
-function parseQuickCapture(raw: string): ParsedCapture {
-  const tags: string[] = [];
-  let working = raw;
-
-  // Extract #tags
-  working = working.replace(/(^|\s)(#[a-zA-Z0-9_-]+)/g, (_, lead, tag) => {
-    const lower = tag.toLowerCase();
-    if (!tags.includes(lower)) tags.push(lower);
-    return lead;
-  });
-
-  // Extract time like "11am", "11:30 pm", "17:00"
-  let timeDisplay = "";
-  working = working.replace(
-    /\b(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b/i,
-    (_, h, m, ap) => {
-      if (!timeDisplay) timeDisplay = formatTimeMatch(h, m, ap);
-      return "";
-    }
-  );
-  if (!timeDisplay) {
-    working = working.replace(/\b([01]?\d|2[0-3]):([0-5]\d)\b/, (_, h, m) => {
-      if (!timeDisplay) timeDisplay = formatTimeMatch(h, m, undefined);
-      return "";
-    });
-  }
-
-  // Extract recurrence keywords ("every day", "everyday", "daily", "every weekday", "weekdays", "every week", "weekly", "every month", "monthly")
-  let recurrence: TaskRecurrence | null = null;
-  working = working.replace(
-    /\b(every\s+weekday|weekdays|every\s*day|daily|every\s+week|weekly|every\s+month|monthly)\b/i,
-    (match) => {
-      if (recurrence) return match;
-      const lower = match.toLowerCase().replace(/\s+/g, " ");
-      if (lower === "every weekday" || lower === "weekdays") {
-        recurrence = "weekdays";
-      } else if (lower === "every day" || lower === "everyday" || lower === "daily") {
-        recurrence = "daily";
-      } else if (lower === "every week" || lower === "weekly") {
-        recurrence = "weekly";
-      } else if (lower === "every month" || lower === "monthly") {
-        recurrence = "monthly";
-      }
-      return "";
-    }
-  );
-
-  // Extract day keyword
-  let section: TaskSection = "today";
-  let dayLabel = "";
-  const todayIdx = new Date().getDay();
-
-  working = working.replace(
-    /\b(today|tomorrow|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i,
-    (match) => {
-      const lower = match.toLowerCase();
-      if (lower === "today") {
-        section = "today";
-        dayLabel = "Today";
-        return "";
-      }
-      if (lower === "tomorrow") {
-        section = "this_week";
-        dayLabel = "Tomorrow";
-        return "";
-      }
-      const wd = WEEKDAY_MAP[lower];
-      if (wd) {
-        if (wd.dayIndex === todayIdx) {
-          section = "today";
-          dayLabel = "Today";
-        } else {
-          section = "this_week";
-          dayLabel = wd.label;
-        }
-        return "";
-      }
-      return match;
-    }
-  );
-
-  const cleanTitle = working.replace(/\s{2,}/g, " ").trim();
-
-  let dueDisplay = "Today";
-  if (section === "today") {
-    dueDisplay = timeDisplay || "Today";
-  } else if (dayLabel && timeDisplay) {
-    dueDisplay = `${dayLabel} ${timeDisplay}`;
-  } else {
-    dueDisplay = dayLabel || timeDisplay || "This week";
-  }
-
-  const metaParts: string[] = [];
-  if (section === "today" && !timeDisplay && !dayLabel) {
-    metaParts.push("Today");
-  } else {
-    metaParts.push(dueDisplay);
-  }
-  if (recurrence) {
-    metaParts.push(`↻ ${RECURRENCE_LABELS[recurrence]}`);
-  }
-  if (tags.length > 0) {
-    metaParts.push(tags.join(" "));
-  }
-
-  return {
-    cleanTitle,
-    tags,
-    section,
-    dueDisplay,
-    recurrence,
-    previewMeta: metaParts.join(" · "),
-  };
-}
-
-const getBoardColumnSnapshot = (): number => {
-  if (typeof window === "undefined") return 4;
-  const width = window.innerWidth;
-  if (width >= 1280) return 4;
-  if (width >= 640) return 3;
-  return 2;
-};
-
-const getServerBoardColumns = (): number => 4;
-
-const subscribeResize = (callback: () => void) => {
-  window.addEventListener("resize", callback);
-  return () => window.removeEventListener("resize", callback);
-};
-
-const estimateNoteHeight = (note: NoteItem): number => {
-  const isPhoto = note.type === "photo" || getNoteImages(note).length > 0;
-  if (isPhoto) {
-    const base = typeof note.photoHeight === "number" ? note.photoHeight : 190;
-    const hasText = Boolean(note.title || note.content);
-    return base + (hasText ? 80 : 24);
-  }
-  const contentLen = note.content?.length ?? 0;
-  return 110 + Math.min(126, Math.floor(contentLen / 3)) + 24;
-};
-
-type BoardGridItem = MasonryItemInput & { note: NoteItem };
+const getServerHomeNotesColumns = (): number => 2;
 
 const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const dispatch = useAppDispatch();
   const mounted = useMounted();
   const isHydrated = useAppHydrated();
   const { data: session } = useSession();
-  const [greetingSeed] = useState(() => Math.random());
   const tasks = useAppSelector((state) => state.tasks.tasks);
   const notes = useAppSelector((state) => state.notes.notes);
 
   const [captureInput, setCaptureInput] = useState("");
   const [mountTime] = useState(() => Date.now());
   const [captureMode, setCaptureMode] = useState<CaptureMode>("task");
-  const [idlePromptIndex, setIdlePromptIndex] = useState(0);
   const [manualModeOverride, setManualModeOverride] = useState(false);
   const [askLoading, setAskLoading] = useState(false);
   const [askResult, setAskResult] = useState<{
@@ -491,20 +120,6 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const [geminiSettingsOpen, setGeminiSettingsOpen] = useState(false);
   const askAbortRef = useRef<AbortController | null>(null);
   const captureTextareaRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (captureInput.length > 0) return;
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setIdlePromptIndex((prev) => (prev + 1) % IDLE_CAPTURE_PROMPTS.length);
-    }, 2800);
-    return () => window.clearInterval(timer);
-  }, [captureInput]);
 
   useEffect(() => {
     const handleFocusCapture = (e: Event) => {
@@ -544,11 +159,13 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
   const currentDate = new Date();
   const todayKey = `${currentDate.getFullYear()}-${currentDate.getMonth()}-${currentDate.getDate()}`;
   const headerDateLabel = mounted
-    ? new Intl.DateTimeFormat(undefined, {
+    ? new Intl.DateTimeFormat("en-US", {
         weekday: "long",
-        day: "numeric",
         month: "short",
-      }).format(currentDate)
+        day: "numeric",
+      })
+        .format(currentDate)
+        .toUpperCase()
     : "\u00A0";
 
   // Active tasks normalized for today/overdue (matching TasksView)
@@ -876,8 +493,8 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
 
   const columnCount = useSyncExternalStore(
     subscribeResize,
-    getBoardColumnSnapshot,
-    getServerBoardColumns
+    getHomeNotesColumnSnapshot,
+    getServerHomeNotesColumns
   );
   const { columns, registerItem } = useMasonryColumns(masonryItems, columnCount);
 
@@ -1062,9 +679,34 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
     }
   };
 
+  const handleFocusTaskCapture = () => {
+    triggerHaptic("light");
+    setManualModeOverride(true);
+    setCaptureMode("task");
+    requestAnimationFrame(() => {
+      const el = captureTextareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  };
+
+  const handleSuggestionChipClick = (prompt: string) => {
+    triggerHaptic("light");
+    setCaptureInput(prompt);
+    setManualModeOverride(true);
+    setCaptureMode("ask");
+    requestAnimationFrame(() => {
+      const el = captureTextareaRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    });
+  };
+
   const firstName = session?.user?.name?.trim().split(/\s+/)[0] || "";
-  const greeting =
-    mounted && session?.user ? pickGreeting(firstName, greetingSeed) : null;
+  const greeting = mounted ? getTimeGreeting(firstName) : "\u00A0";
   const activeMoodLabel = mounted
     ? getMoodLabel(
         isEveningHours
@@ -1085,7 +727,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
         : "Done";
 
     const isNew =
-      typeof task.createdAt === "number" && task.createdAt > mountTime;
+      !task.completed &&
+      typeof task.createdAt === "number" &&
+      task.createdAt > mountTime;
 
     return (
       <SwipeableTaskRow
@@ -1150,24 +794,24 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
               <span
                 className={
                   task.completed
-                    ? "text-stone-400 dark:text-stone-500"
+                    ? "text-stone-500 dark:text-stone-400"
                     : isPastDue
-                    ? "text-[#c85a32] dark:text-[#f87171] font-medium"
-                    : "text-stone-500 dark:text-stone-400"
+                    ? "text-[#b84c26] dark:text-[#fca5a5] font-medium"
+                    : "text-stone-600 dark:text-stone-300"
                 }
               >
                 {task.completed ? completedLabel : task.dueDisplay}
               </span>
 
               {Array.isArray(task.subtasks) && task.subtasks.length > 0 && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-stone-900/[0.05] dark:bg-white/[0.08] text-[10.5px] font-medium text-stone-600 dark:text-stone-300">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-stone-900/[0.06] dark:bg-white/[0.09] text-[10.5px] font-medium text-stone-700 dark:text-stone-200">
                   {task.subtasks.filter((s) => s.completed).length}/
                   {task.subtasks.length}
                 </span>
               )}
 
               {task.tags && task.tags.length > 0 && (
-                <span className="text-stone-500/80 dark:text-stone-400/80">
+                <span className="text-stone-600 dark:text-stone-300">
                   {task.tags
                     .map((t) => (t.startsWith("#") ? t : `#${t}`))
                     .join(" ")}
@@ -1178,7 +822,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 <button
                   type="button"
                   onClick={() => handleSourceNoteClick(task.sourceNote!)}
-                  className="text-stone-500 dark:text-stone-400 underline underline-offset-2 decoration-stone-300 dark:decoration-stone-600 hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer"
+                  className="text-stone-600 dark:text-stone-300 underline underline-offset-2 decoration-stone-400 dark:decoration-stone-500 hover:text-stone-900 dark:hover:text-stone-100 cursor-pointer"
                 >
                   {task.sourceNote}
                 </button>
@@ -1195,417 +839,471 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
       id="view-home"
       role="tabpanel"
       aria-labelledby="tab-home"
-      className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))]"
+      className="w-full max-w-[960px] mx-auto px-5 sm:px-6 flex flex-col justify-start gap-12 pt-12 md:pt-24 pb-[calc(6rem+env(safe-area-inset-bottom))]"
     >
-      {/* Unboxed Editorial Hero: Greeting, Date, Ritual Pill & Quick Capture */}
+      {/* Centered Hero: Date label, Newsreader Greeting, Check-in Button */}
       <section
-        aria-label="Daily overview and quick capture"
-        className="w-full mb-7 sm:mb-9"
+        aria-label="Daily overview"
+        className="w-full flex flex-col items-center text-center animate-mori-home-fade-up"
+        style={{ animationDelay: "0ms" }}
       >
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-5 sm:mb-6">
-          <div className="min-w-0">
-            {greeting && (
-              <p
-                key={greeting}
-                className="text-[13.5px] sm:text-[14px] font-normal tracking-[-0.005em] text-stone-500 dark:text-stone-400 mb-1 select-none animate-mori-calm-greet truncate"
-              >
-                {greeting}
-              </p>
-            )}
-            <h1 className="text-[28px] sm:text-[38px] font-semibold tracking-[-0.03em] text-stone-900 dark:text-stone-100 leading-[1.12] select-none">
-              {headerDateLabel}
-            </h1>
-            {todayIntentionLine && (
-              <button
-                type="button"
-                onClick={() => handleOpenRitual(recommendedRitualMode)}
-                className="mt-2 inline-flex items-center gap-2 text-left text-[13px] text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 transition-colors cursor-pointer max-w-full"
-              >
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-stone-400/70 dark:bg-stone-500 shrink-0"
-                />
-                <span className="truncate italic">&ldquo;{todayIntentionLine}&rdquo;</span>
-              </button>
-            )}
-          </div>
+        <p className="text-[11.5px] sm:text-[12px] font-semibold uppercase tracking-[0.14em] text-stone-600 dark:text-stone-300 leading-none select-none mb-4">
+          {headerDateLabel}
+        </p>
 
-          {mounted && (
-            <div className="flex items-center gap-2 shrink-0 select-none">
-              <button
-                type="button"
-                onClick={() => handleOpenRitual(recommendedRitualMode)}
-                title={
+        <h1 className="font-newsreader text-[38px] sm:text-[48px] font-medium tracking-[-0.025em] text-stone-900 dark:text-stone-50 leading-[1.08] select-none">
+          {greeting}
+        </h1>
+
+        {mounted && (
+          <div className="mt-5 flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => handleOpenRitual(recommendedRitualMode)}
+              title={
+                recommendedRitualMode === "morning"
+                  ? "Morning check-in — triage & set today's focus"
+                  : "Evening wind-down — review wins & roll remaining"
+              }
+              aria-label={
+                recommendedRitualMode === "morning"
+                  ? "Open morning check-in"
+                  : "Open evening wind-down"
+              }
+              className="group touch-manipulation inline-flex items-center gap-2 px-4 py-2 rounded-full mori-home-chip mori-home-focus-ring text-[13px] font-medium leading-[1.2] tracking-[-0.005em] text-stone-700 dark:text-stone-200 hover:text-stone-950 dark:hover:text-white cursor-pointer max-w-full min-w-0"
+            >
+              <svg
+                viewBox="0 0 8 8"
+                width="8"
+                height="8"
+                aria-hidden="true"
+                className={`w-[7px] h-[7px] shrink-0 block ${
                   recommendedRitualMode === "morning"
-                    ? "Morning kickoff — triage & set today's focus"
-                    : "Evening wind-down — review wins & roll remaining"
-                }
-                aria-label={
-                  recommendedRitualMode === "morning"
-                    ? "Open morning kickoff"
-                    : "Open evening wind-down"
-                }
-                className="touch-manipulation flex items-center justify-center gap-2 px-4 py-2.5 rounded-full mori-glass-pill text-[12.5px] font-medium leading-none whitespace-nowrap text-stone-700 dark:text-stone-200 hover:bg-white/75 dark:hover:bg-white/[0.12] transition-all duration-200 active:scale-[0.97] cursor-pointer"
+                    ? "text-amber-500 dark:text-amber-300"
+                    : "text-indigo-500 dark:text-indigo-300"
+                }`}
               >
-                {recommendedRitualMode === "morning" ? (
-                  <WbSunnyOutlined className="!block !w-[15px] !h-[15px] !text-[15px] shrink-0 text-amber-600/85 dark:text-amber-300/85" />
+                <circle cx="4" cy="4" r="3.5" fill="currentColor" />
+              </svg>
+              <span className="truncate">
+                {activeMoodLabel && todayIntentionLine ? (
+                  <>
+                    <span>{activeMoodLabel}</span>
+                    <span className="mx-1.5 text-stone-400 dark:text-stone-500">
+                      ·
+                    </span>
+                    <span className="font-normal italic">
+                      &ldquo;{todayIntentionLine}&rdquo;
+                    </span>
+                  </>
+                ) : todayIntentionLine ? (
+                  <span className="font-normal italic">
+                    &ldquo;{todayIntentionLine}&rdquo;
+                  </span>
+                ) : activeMoodLabel ? (
+                  activeMoodLabel
+                ) : recommendedRitualMode === "morning" ? (
+                  "Morning check-in"
                 ) : (
-                  <NightsStayOutlined className="!block !w-[15px] !h-[15px] !text-[15px] shrink-0 text-indigo-500/85 dark:text-indigo-300/85" />
+                  "Evening wind-down"
                 )}
-                <span className="block leading-none">
-                  {activeMoodLabel
-                    ? activeMoodLabel
-                    : recommendedRitualMode === "morning"
-                    ? "Morning kickoff"
-                    : "Wind down"}
-                </span>
-                {recommendedRitualMode === "morning" &&
-                  overdueTasks.length > 0 &&
-                  !ritualState?.morningDone && (
-                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#c85a32]/15 text-[#b34923] dark:bg-[#f87171]/20 dark:text-[#fca5a5] text-[10.5px] font-semibold tabular-nums leading-none">
-                      {overdueTasks.length}
-                    </span>
-                  )}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Standalone Liquid Glass Quick Capture Bar */}
-        <form
-          onSubmit={handleCaptureSubmit}
-          className="w-full mori-liquid-glass rounded-full flex items-center gap-2 pl-4 sm:pl-5 pr-1.5 py-1.5 transition-all focus-within:ring-2 focus-within:ring-stone-900/[0.08] dark:focus-within:ring-white/[0.14]"
-        >
-        <div className="relative flex-1 min-w-0 flex items-center">
-          {!captureInput && (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center overflow-hidden select-none text-base sm:text-[15px] leading-snug text-stone-400 dark:text-stone-500"
-            >
-              <span className="inline-grid items-center overflow-hidden">
-                {IDLE_CAPTURE_PROMPTS.map((prompt, idx) => {
-                  const isActive = idx === idlePromptIndex;
-                  const isPrev =
-                    idx ===
-                    (idlePromptIndex - 1 + IDLE_CAPTURE_PROMPTS.length) %
-                      IDLE_CAPTURE_PROMPTS.length;
-                  return (
-                    <span
-                      key={prompt}
-                      className={`col-start-1 row-start-1 whitespace-nowrap truncate transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                        isActive
-                          ? "opacity-100 translate-y-0 blur-0"
-                          : isPrev
-                          ? "opacity-0 -translate-y-2.5 blur-[1px]"
-                          : "opacity-0 translate-y-2.5 blur-[1px]"
-                      }`}
-                    >
-                      {prompt}
-                    </span>
-                  );
-                })}
               </span>
-            </span>
-          )}
-          <textarea
-            ref={captureTextareaRef}
-            rows={1}
-            value={captureInput}
-            onChange={(e) => {
-              const val = e.target.value;
-              setCaptureInput(val);
-              if (!val.trim()) {
-                setManualModeOverride(false);
-                setCaptureMode("task");
-                return;
-              }
-              if (!manualModeOverride) {
-                setCaptureMode(looksLikeQuestion(val) ? "ask" : "task");
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                handleCaptureSubmit();
-              } else if (e.key === "Escape") {
-                e.currentTarget.blur();
-              }
-            }}
-            aria-label="Add a task, note, or ask a question"
-            className="w-full min-w-0 resize-none overflow-y-auto max-h-[120px] bg-transparent py-1.5 text-base sm:text-[15px] leading-snug text-stone-900 dark:text-stone-100 focus:outline-none"
-          />
-        </div>
-
-        <div className="flex items-center shrink-0">
-          {!captureInput.trim() && (
-            <>
-              <kbd
+              {recommendedRitualMode === "morning" &&
+                overdueTasks.length > 0 &&
+                !ritualState?.morningDone && (
+                  <span className="text-[12px] font-medium tabular-nums text-[#b84c26] dark:text-[#fca5a5] shrink-0">
+                    · {overdueTasks.length} carried over
+                  </span>
+                )}
+              <ArrowForward
                 aria-hidden="true"
-                title="Press / to focus"
-                className="hidden sm:inline-flex items-center justify-center w-[22px] h-[22px] rounded-md border border-stone-200/90 dark:border-white/[0.1] bg-stone-100/80 dark:bg-white/[0.05] text-[11px] font-medium text-stone-400 dark:text-stone-500 select-none shrink-0"
-              >
-                /
-              </kbd>
-              <span
-                aria-hidden="true"
-                className="hidden sm:block w-px h-4 mx-2 bg-stone-200/90 dark:bg-white/[0.08] shrink-0"
+                className="!text-[13px] text-stone-500 dark:text-stone-400 -ml-0.5 shrink-0 transition-colors duration-150 group-hover:text-stone-800 dark:group-hover:text-stone-100"
               />
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic("light");
-                  window.dispatchEvent(new CustomEvent(MORI_VOICE_CAPTURE_EVENT));
-                }}
-                aria-label="Speak to create a note or tasks"
-                title="Voice capture (V)"
-                className="flex items-center justify-center p-0 leading-none w-9 h-9 sm:w-10 sm:h-10 mr-1.5 rounded-full mori-liquid-icon active:scale-[0.95] cursor-pointer shrink-0"
-              >
-                <KeyboardVoiceRounded className="!block !w-[19px] !h-[19px] !text-[19px] shrink-0 -translate-y-px" />
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            aria-hidden={!captureInput.trim()}
-            tabIndex={captureInput.trim().length > 0 ? 0 : -1}
-            onClick={() => {
-              setManualModeOverride(true);
-              setCaptureMode((prev) =>
-                prev === "task" ? "note" : prev === "note" ? "ask" : "task"
-              );
-            }}
-            title="Click to switch between Task, Note, and Ask"
-            className={`inline-flex items-center gap-1.5 py-1 rounded-full text-[12px] font-medium whitespace-nowrap overflow-hidden transition-[max-width,padding,margin,opacity,transform,background-color,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none cursor-pointer select-none ${
-              captureInput.trim().length > 0
-                ? "max-w-[260px] px-3 mr-2 opacity-100 translate-x-0"
-                : "max-w-0 px-0 mr-0 opacity-0 translate-x-1.5 pointer-events-none"
-            } ${
-              captureMode === "task"
-                ? "bg-[#e5f0da] text-[#2f5222] hover:bg-[#dae9cb] dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
-                : captureMode === "note"
-                ? "bg-[#fef3c7] text-amber-900 hover:bg-[#fde68a] dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
-                : "bg-purple-100 text-purple-900 hover:bg-purple-200/80 dark:bg-purple-950/65 dark:text-purple-200 dark:hover:bg-purple-900/60"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`text-[11px] inline-block shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                captureMode === "note" ? "rotate-45" : "rotate-0"
-              }`}
-            >
-              ✦
-            </span>
-            <span className="hidden sm:inline">
-              {captureMode === "task"
-                ? `Task · ${parsed.previewMeta}`
-                : captureMode === "note"
-                ? `Note${parsed.tags.length > 0 ? ` · ${parsed.tags.join(" ")}` : " · Notes"}`
-                : "Ask · Notes & Tasks"}
-            </span>
-            <span className="sm:hidden">
-              {captureMode === "task" ? "Task" : captureMode === "note" ? "Note" : "Ask"}
-            </span>
-          </button>
-
-          {(() => {
-            const activeAction: "add" | "ask" | "asking" = captureInput.trim()
-              ? captureMode === "ask"
-                ? askLoading
-                  ? "asking"
-                  : "ask"
-                : "add"
-              : idlePromptIndex === 2
-              ? "ask"
-              : "add";
-
-            return (
-              <button
-                type="submit"
-                disabled={!captureInput.trim() || askLoading}
-                className="rounded-full bg-[#18181b] hover:bg-[#27272a] dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 border border-transparent px-4 sm:px-5 py-2 sm:py-2.5 text-[13.5px] sm:text-[14px] font-medium inline-flex items-center justify-center shrink-0 transition-all duration-200 cursor-pointer disabled:bg-stone-900/[0.045] disabled:text-stone-400/85 disabled:border-stone-900/[0.06] disabled:shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] dark:disabled:bg-white/[0.06] dark:disabled:text-stone-500 dark:disabled:border-white/[0.08] dark:disabled:shadow-none disabled:cursor-not-allowed"
-              >
-                <span className="inline-grid items-center justify-items-center overflow-hidden">
-                  <span
-                    aria-hidden={activeAction !== "add"}
-                    className={`col-start-1 row-start-1 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                      activeAction === "add"
-                        ? "opacity-100 translate-y-0 blur-0"
-                        : "opacity-0 -translate-y-2 blur-[1px] pointer-events-none"
-                    }`}
-                  >
-                    Add
-                  </span>
-                  <span
-                    aria-hidden={activeAction !== "ask"}
-                    className={`col-start-1 row-start-1 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                      activeAction === "ask"
-                        ? "opacity-100 translate-y-0 blur-0"
-                        : "opacity-0 translate-y-2 blur-[1px] pointer-events-none"
-                    }`}
-                  >
-                    Ask
-                  </span>
-                  <span
-                    aria-hidden={activeAction !== "asking"}
-                    className={`col-start-1 row-start-1 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                      activeAction === "asking"
-                        ? "opacity-100 translate-y-0 blur-0"
-                        : "opacity-0 translate-y-2 blur-[1px] pointer-events-none"
-                    }`}
-                  >
-                    Asking...
-                  </span>
-                </span>
-              </button>
-            );
-          })()}
-        </div>
-      </form>
-
-      <div
-        aria-hidden={!(askLoading || askResult || askError)}
-        className={`w-full grid transition-[grid-template-rows,opacity,transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-          askLoading || askResult || askError
-            ? "grid-rows-[1fr] opacity-100 translate-y-0 mt-3"
-            : "grid-rows-[0fr] opacity-0 -translate-y-1.5 mt-0 pointer-events-none"
-        }`}
-      >
-        <div className="overflow-hidden">
-          <div className="mori-liquid-glass rounded-[22px] px-4 py-3.5 text-[13.5px] text-stone-800 dark:text-stone-200">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-purple-800 dark:text-purple-300 mb-1 select-none">
-                <span aria-hidden="true">✦</span>
-                <span>{askLoading ? "Searching your notes & tasks..." : "Answer"}</span>
-              </div>
-
-              {askLoading ? (
-                <div className="space-y-1.5 py-0.5">
-                  <div className="h-3 w-3/4 rounded bg-black/10 dark:bg-white/10 animate-pulse" />
-                  <div className="h-3 w-1/2 rounded bg-black/10 dark:bg-white/10 animate-pulse" />
-                </div>
-              ) : askError ? (
-                <div className="flex flex-wrap items-center gap-2 text-[13px] text-stone-700 dark:text-stone-300">
-                  <span>{askError}</span>
-                  {(askNeedsApiKey || askDisabled) && (
-                    <button
-                      type="button"
-                      onClick={() => setGeminiSettingsOpen(true)}
-                      className="text-[12px] font-semibold underline underline-offset-2 text-purple-800 dark:text-purple-300 hover:opacity-80 cursor-pointer"
-                    >
-                      Configure Gemini
-                    </button>
-                  )}
-                </div>
-              ) : askResult ? (
-                <div className="space-y-2">
-                  <p className="leading-relaxed">
-                    {renderFormattedAnswer(
-                      askResult.answer,
-                      copiedValue,
-                      handleCopyText
-                    )}
-                  </p>
-                  {askResult.sourceNoteId && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const match = notes.find(
-                            (n) => String(n.id) === String(askResult.sourceNoteId)
-                          );
-                          if (match) {
-                            const imgs = getNoteImages(match);
-                            dispatch(
-                              modalActions.showModal({
-                                data: {
-                                  id: match.id,
-                                  title: match.title,
-                                  content: match.content,
-                                  color: match.color || (imgs.length > 0 ? "#d4a373" : "#fbe89d"),
-                                  type: match.type || (imgs.length > 0 ? "photo" : "text"),
-                                  photoHeight: match.photoHeight,
-                                  imageUrl: imgs[0] || null,
-                                  images: imgs,
-                                  date: match.date,
-                                  time: match.time,
-                                  tag: match.tag,
-                                  pinned: match.pinned,
-                                  createdAt: match.createdAt,
-                                  updatedAt: match.updatedAt,
-                                },
-                              })
-                            );
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-black/[0.06] hover:bg-black/[0.1] dark:bg-white/10 dark:hover:bg-white/15 text-stone-800 dark:text-stone-100 transition-colors cursor-pointer"
-                      >
-                        <span>{askResult.sourceNoteTitle || "Open source note"}</span>
-                        <ArrowForward className="!text-[12px]" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              {askResult && !askLoading && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleCopyText(
-                      askResult.answer.replace(/\*\*/g, ""),
-                      "full-answer"
-                    )
-                  }
-                  aria-label={copiedValue === "full-answer" ? "Copied answer" : "Copy answer"}
-                  title={copiedValue === "full-answer" ? "Copied" : "Copy full answer"}
-                  className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                    copiedValue === "full-answer"
-                      ? "text-emerald-700 dark:text-emerald-300 bg-emerald-500/15"
-                      : "mori-liquid-icon-subtle-themed"
-                  }`}
-                >
-                  {copiedValue === "full-answer" ? (
-                    <Check className="!text-[14px]" />
-                  ) : (
-                    <ContentCopyOutlined className="!text-[13px]" />
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  askAbortRef.current?.abort();
-                  setAskLoading(false);
-                  setAskResult(null);
-                  setAskError(null);
-                }}
-                aria-label="Dismiss answer"
-                title="Dismiss"
-                className="w-6 h-6 rounded-full mori-liquid-icon-subtle-themed flex items-center justify-center cursor-pointer"
-              >
-                <Close className="!text-[15px]" />
-              </button>
-            </div>
+            </button>
           </div>
-          </div>
-        </div>
-      </div>
+        )}
       </section>
 
-      {/* Main Two-Column Content */}
-      <div className="flex flex-col lg:flex-row lg:items-stretch gap-5 lg:gap-6">
-        {/* Left Column: Unified Focus + Today Panel (Liquid Glass) */}
-        <section
-          aria-label="Focus and today's tasks"
-          className="w-full lg:w-[336px] shrink-0 mori-liquid-glass rounded-[26px] p-5 flex flex-col text-stone-900 dark:text-stone-50"
+      {/* Ask Bar (Focal Point) + Suggestion Text Links */}
+      <section
+        aria-label="Ask or quick capture"
+        className="w-full"
+      >
+        <form
+          onSubmit={handleCaptureSubmit}
+          className="w-full min-h-[64px] mori-home-ask-bar rounded-full flex items-center gap-2 pl-5 sm:pl-6 pr-2.5 py-2 animate-mori-home-fade-up"
+          style={{ animationDelay: "70ms" }}
         >
+          <div className="relative flex-1 min-w-0 flex items-center">
+            <textarea
+              ref={captureTextareaRef}
+              rows={1}
+              value={captureInput}
+              placeholder="Ask, or jot down an idea…"
+              onChange={(e) => {
+                const val = e.target.value;
+                setCaptureInput(val);
+                if (!val.trim()) {
+                  setManualModeOverride(false);
+                  setCaptureMode("task");
+                  return;
+                }
+                if (!manualModeOverride) {
+                  setCaptureMode(looksLikeQuestion(val) ? "ask" : "task");
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  handleCaptureSubmit();
+                } else if (e.key === "Escape") {
+                  e.currentTarget.blur();
+                }
+              }}
+              aria-label="Ask, or jot down an idea"
+              className="w-full min-w-0 resize-none overflow-y-auto max-h-[120px] bg-transparent py-2 text-base sm:text-[15.5px] leading-snug text-stone-900 dark:text-stone-100 placeholder:text-stone-500 dark:placeholder:text-stone-400 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center shrink-0">
+            {!captureInput.trim() && (
+              <>
+                <kbd
+                  aria-hidden="true"
+                  title="Press / to focus"
+                  className="hidden sm:inline-flex items-center justify-center w-[22px] h-[22px] rounded-[8px] border border-black/[0.08] dark:border-white/[0.1] bg-[#f5f4f0] dark:bg-white/[0.05] text-[11px] font-medium text-stone-600 dark:text-stone-300 select-none shrink-0"
+                >
+                  /
+                </kbd>
+                <span
+                  aria-hidden="true"
+                  className="hidden sm:block w-px h-4 mx-2 bg-black/[0.08] dark:bg-white/[0.08] shrink-0"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic("light");
+                    window.dispatchEvent(new CustomEvent(MORI_VOICE_CAPTURE_EVENT));
+                  }}
+                  aria-label="Speak to create a note or tasks"
+                  title="Voice capture (V)"
+                  className="flex items-center justify-center p-0 leading-none w-10 h-10 mr-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.08] bg-transparent hover:bg-black/[0.03] dark:hover:bg-white/[0.05] hover:border-black/[0.14] dark:hover:border-white/[0.14] text-stone-700 dark:text-stone-200 mori-home-focus-ring transition-colors cursor-pointer shrink-0"
+                >
+                  <KeyboardVoiceRounded className="!block !w-[19px] !h-[19px] !text-[19px] shrink-0 -translate-y-px" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              aria-hidden={!captureInput.trim()}
+              tabIndex={captureInput.trim().length > 0 ? 0 : -1}
+              onClick={() => {
+                setManualModeOverride(true);
+                setCaptureMode((prev) =>
+                  prev === "task" ? "note" : prev === "note" ? "ask" : "task"
+                );
+              }}
+              title="Click to switch between Task, Note, and Ask"
+              className={`inline-flex items-center gap-1.5 py-1 rounded-full text-[12px] font-medium whitespace-nowrap overflow-hidden transition-[max-width,padding,margin,opacity,background-color,color] duration-200 motion-reduce:transition-none cursor-pointer select-none mori-home-focus-ring ${
+                captureInput.trim().length > 0
+                  ? "max-w-[260px] px-3 mr-2 opacity-100"
+                  : "max-w-0 px-0 mr-0 opacity-0 pointer-events-none"
+              } ${
+                captureMode === "task"
+                  ? "bg-[#e5f0da] text-[#2f5222] hover:bg-[#dae9cb] dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+                  : captureMode === "note"
+                  ? "bg-[#fef3c7] text-amber-900 hover:bg-[#fde68a] dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
+                  : "bg-purple-100 text-purple-900 hover:bg-purple-200/80 dark:bg-purple-950/65 dark:text-purple-200 dark:hover:bg-purple-900/60"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`text-[11px] inline-block shrink-0 transition-transform duration-200 ${
+                  captureMode === "note" ? "rotate-45" : "rotate-0"
+                }`}
+              >
+                ✦
+              </span>
+              <span className="hidden sm:inline">
+                {captureMode === "task"
+                  ? `Task · ${parsed.previewMeta}`
+                  : captureMode === "note"
+                  ? `Note${parsed.tags.length > 0 ? ` · ${parsed.tags.join(" ")}` : " · Notes"}`
+                  : "Ask · Notes & Tasks"}
+              </span>
+              <span className="sm:hidden">
+                {captureMode === "task" ? "Task" : captureMode === "note" ? "Note" : "Ask"}
+              </span>
+            </button>
+
+            {(() => {
+              const activeAction: "add" | "ask" | "asking" = captureInput.trim()
+                ? captureMode === "ask"
+                  ? askLoading
+                    ? "asking"
+                    : "ask"
+                  : "add"
+                : "ask";
+
+              return (
+                <button
+                  type="submit"
+                  disabled={!captureInput.trim() || askLoading}
+                  className="rounded-full bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 border border-transparent px-5 h-10 text-[14px] font-medium inline-flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer mori-home-focus-ring disabled:bg-black/[0.05] disabled:text-stone-500 disabled:border-black/[0.08] dark:disabled:bg-white/[0.06] dark:disabled:text-stone-400 dark:disabled:border-white/[0.08] disabled:cursor-not-allowed"
+                >
+                  <span className="inline-grid items-center justify-items-center overflow-hidden">
+                    <span
+                      aria-hidden={activeAction !== "add"}
+                      className={`col-start-1 row-start-1 transition-all duration-200 motion-reduce:transition-none ${
+                        activeAction === "add"
+                          ? "opacity-100 translate-y-0"
+                          : "opacity-0 -translate-y-1.5 pointer-events-none"
+                      }`}
+                    >
+                      Add
+                    </span>
+                    <span
+                      aria-hidden={activeAction !== "ask"}
+                      className={`col-start-1 row-start-1 transition-all duration-200 motion-reduce:transition-none ${
+                        activeAction === "ask"
+                          ? "opacity-100 translate-y-0"
+                          : "opacity-0 translate-y-1.5 pointer-events-none"
+                      }`}
+                    >
+                      Ask
+                    </span>
+                    <span
+                      aria-hidden={activeAction !== "asking"}
+                      className={`col-start-1 row-start-1 transition-all duration-200 motion-reduce:transition-none ${
+                        activeAction === "asking"
+                          ? "opacity-100 translate-y-0"
+                          : "opacity-0 translate-y-1.5 pointer-events-none"
+                      }`}
+                    >
+                      Asking...
+                    </span>
+                  </span>
+                </button>
+              );
+            })()}
+          </div>
+        </form>
+
+        {/* 3 Suggestion Links (muted text, no border or fill) */}
+        <div
+          className="mt-3.5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 animate-mori-home-fade-up"
+          style={{ animationDelay: "120ms" }}
+        >
+          {HOME_SUGGESTION_CHIPS.map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              onClick={() => handleSuggestionChipClick(chip)}
+              className="bg-transparent border-0 p-0 text-[13px] font-normal text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:underline underline-offset-4 transition-colors cursor-pointer select-none rounded-[6px] mori-home-focus-ring"
+            >
+              {chip}
+            </button>
+          ))}
+        </div>
+
+        {/* Collapsible AI Answer */}
+        <div
+          aria-hidden={!(askLoading || askResult || askError)}
+          className={`w-full grid transition-[grid-template-rows,opacity,transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            askLoading || askResult || askError
+              ? "grid-rows-[1fr] opacity-100 translate-y-0 mt-4"
+              : "grid-rows-[0fr] opacity-0 -translate-y-1.5 mt-0 pointer-events-none"
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="mori-home-card rounded-[24px] px-5 py-4 text-[13.5px] text-stone-800 dark:text-stone-200">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-stone-600 dark:text-stone-300 mb-1 select-none">
+                    <span aria-hidden="true">✦</span>
+                    <span>{askLoading ? "Searching your notes & tasks..." : "Answer"}</span>
+                  </div>
+
+                  {askLoading ? (
+                    <div className="space-y-1.5 py-0.5">
+                      <div className="h-3 w-3/4 rounded bg-black/10 dark:bg-white/10 animate-pulse" />
+                      <div className="h-3 w-1/2 rounded bg-black/10 dark:bg-white/10 animate-pulse" />
+                    </div>
+                  ) : askError ? (
+                    <div className="flex flex-wrap items-center gap-2 text-[13px] text-stone-700 dark:text-stone-300">
+                      <span>{askError}</span>
+                      {(askNeedsApiKey || askDisabled) && (
+                        <button
+                          type="button"
+                          onClick={() => setGeminiSettingsOpen(true)}
+                          className="text-[12px] font-semibold underline underline-offset-2 text-amber-700 dark:text-amber-300 hover:opacity-80 cursor-pointer mori-home-focus-ring rounded-[4px]"
+                        >
+                          Configure Gemini
+                        </button>
+                      )}
+                    </div>
+                  ) : askResult ? (
+                    <div className="space-y-2">
+                      <p className="leading-relaxed">
+                        {renderFormattedAnswer(
+                          askResult.answer,
+                          copiedValue,
+                          handleCopyText
+                        )}
+                      </p>
+                      {askResult.sourceNoteId && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const match = notes.find(
+                                (n) => String(n.id) === String(askResult.sourceNoteId)
+                              );
+                              if (match) {
+                                const imgs = getNoteImages(match);
+                                dispatch(
+                                  modalActions.showModal({
+                                    data: {
+                                      id: match.id,
+                                      title: match.title,
+                                      content: match.content,
+                                      color: match.color || (imgs.length > 0 ? "#d4a373" : "#fbe89d"),
+                                      type: match.type || (imgs.length > 0 ? "photo" : "text"),
+                                      photoHeight: match.photoHeight,
+                                      imageUrl: imgs[0] || null,
+                                      images: imgs,
+                                      date: match.date,
+                                      time: match.time,
+                                      tag: match.tag,
+                                      pinned: match.pinned,
+                                      createdAt: match.createdAt,
+                                      updatedAt: match.updatedAt,
+                                    },
+                                  })
+                                );
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-medium border border-black/[0.08] dark:border-white/[0.1] bg-transparent hover:bg-black/[0.03] dark:hover:bg-white/[0.05] text-stone-800 dark:text-stone-100 transition-colors cursor-pointer mori-home-focus-ring"
+                          >
+                            <span>{askResult.sourceNoteTitle || "Open source note"}</span>
+                            <ArrowForward className="!text-[12px]" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {askResult && !askLoading && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyText(
+                          askResult.answer.replace(/\*\*/g, ""),
+                          "full-answer"
+                        )
+                      }
+                      aria-label={copiedValue === "full-answer" ? "Copied answer" : "Copy answer"}
+                      title={copiedValue === "full-answer" ? "Copied" : "Copy full answer"}
+                      className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer mori-home-focus-ring ${
+                        copiedValue === "full-answer"
+                          ? "border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10"
+                          : "border-black/[0.08] dark:border-white/[0.08] text-stone-600 dark:text-stone-300 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
+                      }`}
+                    >
+                      {copiedValue === "full-answer" ? (
+                        <Check className="!text-[14px]" />
+                      ) : (
+                        <ContentCopyOutlined className="!text-[13px]" />
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      askAbortRef.current?.abort();
+                      setAskLoading(false);
+                      setAskResult(null);
+                      setAskError(null);
+                    }}
+                    aria-label="Dismiss answer"
+                    title="Dismiss"
+                    className="w-7 h-7 rounded-full border border-black/[0.08] dark:border-white/[0.08] text-stone-600 dark:text-stone-300 hover:bg-black/[0.03] dark:hover:bg-white/[0.05] flex items-center justify-center transition-colors cursor-pointer mori-home-focus-ring"
+                  >
+                    <Close className="!text-[15px]" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Cards: 2fr Today / 3fr Notes, stacked on mobile */}
+      <div className="grid grid-cols-1 md:grid-cols-[2fr_3fr] gap-6 items-stretch">
+        {/* Today Card */}
+        <section
+          aria-label="Today's tasks"
+          className="mori-home-card rounded-[24px] min-h-[280px] p-6 flex flex-col text-stone-900 dark:text-stone-50 animate-mori-home-fade-up"
+          style={{ animationDelay: "180ms" }}
+        >
+          {/* Card Header */}
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                aria-hidden="true"
+                className="w-7 h-7 rounded-[8px] bg-black/[0.04] text-stone-500 dark:bg-white/[0.06] dark:text-stone-400 flex items-center justify-center shrink-0"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="w-4 h-4"
+                >
+                  <circle cx="10" cy="10" r="3.2" />
+                  <path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M15.3 4.7l-1.1 1.1M5.8 14.2l-1.1 1.1" />
+                </svg>
+              </span>
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-stone-900 dark:text-stone-50">
+                Today
+              </h2>
+            </div>
+
+            {mounted && totalTodayCount > 0 && (
+              doneTodayCount === totalTodayCount ? (
+                <span className="text-[12px] font-medium text-[#3b722c] dark:text-emerald-300 tabular-nums">
+                  All {totalTodayCount} done
+                </span>
+              ) : (
+                <span className="text-[12px] font-medium text-stone-600 dark:text-stone-300 tabular-nums">
+                  {`${doneTodayCount} / ${totalTodayCount}`}
+                </span>
+              )
+            )}
+          </div>
+
+          {/* Hairline Progress Bar (hidden when no tasks) */}
+          {mounted && totalTodayCount > 0 && (
+            <div className="h-[3px] w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden mb-4">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ease-out ${
+                  doneTodayCount === totalTodayCount
+                    ? "bg-[#4f8d3d] dark:bg-emerald-400"
+                    : "bg-stone-800 dark:bg-stone-200"
+                }`}
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          )}
+
           {mounted && focusTask && (
-            <div className="pb-4 mb-4 border-b border-stone-900/[0.06] dark:border-white/[0.08]">
-              <div className="flex items-center justify-between gap-2 mb-2.5 select-none">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400">
+            <div className="pb-3.5 mb-2 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <div className="flex items-center justify-between gap-2 mb-2 select-none">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-600 dark:text-stone-300">
                   {focusTask.section === "overdue"
                     ? "Focus · Overdue"
                     : focusTask.section === "today"
@@ -1614,12 +1312,12 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 </span>
                 {focusTask.dueDisplay && (
                   <span
-                    className={`text-[11px] font-medium tabular-nums ${
+                    className={`text-[11.5px] font-medium tabular-nums ${
                       focusTask.completed
-                        ? "text-stone-400 dark:text-stone-500"
+                        ? "text-stone-500 dark:text-stone-400"
                         : isTaskOverdue(focusTask, currentDate)
-                        ? "text-[#c85a32] dark:text-[#f87171]"
-                        : "text-stone-500 dark:text-stone-400"
+                        ? "text-[#b84c26] dark:text-[#fca5a5]"
+                        : "text-stone-600 dark:text-stone-300"
                     }`}
                   >
                     {focusTask.dueDisplay}
@@ -1638,7 +1336,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                     focusTask.completed ? "incomplete" : "complete"
                   }`}
                 />
-                <p className="min-w-0 flex-1 break-words text-[15px] font-medium leading-[1.35] tracking-[-0.01em]">
+                <p className="min-w-0 flex-1 break-words text-[14.5px] font-medium leading-[1.35] tracking-[-0.01em]">
                   <ScribbleText
                     struck={focusTask.completed}
                     onClick={handleToggleFocusTask}
@@ -1655,54 +1353,17 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
             </div>
           )}
 
-          {/* Today Tasks */}
+          {/* Task List / Empty State */}
           <div className="flex flex-col flex-1">
-            {/* Section Header */}
-            <div className="flex items-center justify-between">
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400">
-                Today
-              </h2>
-              {mounted ? (
-                totalTodayCount > 0 && doneTodayCount === totalTodayCount ? (
-                  <span className="text-[11.5px] font-medium text-[#4a8538] dark:text-emerald-300 tabular-nums">
-                    All {totalTodayCount} done
-                  </span>
-                ) : (
-                  <span className="text-[11.5px] font-medium text-stone-500 dark:text-stone-400 tabular-nums">
-                    {`${doneTodayCount} / ${totalTodayCount}`}
-                  </span>
-                )
-              ) : (
-                <span className="text-[11.5px] font-medium text-stone-500 dark:text-stone-400">
-                  {"\u00A0"}
-                </span>
-              )}
-            </div>
-
-            {/* Hairline Progress Bar */}
-            <div className="h-[3px] w-full rounded-full bg-stone-900/[0.06] dark:bg-white/[0.08] overflow-hidden mt-2.5 mb-2">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ease-out ${
-                  mounted &&
-                  totalTodayCount > 0 &&
-                  doneTodayCount === totalTodayCount
-                    ? "bg-[#5c9e47] dark:bg-emerald-400"
-                    : "bg-stone-900/75 dark:bg-stone-100/80"
-                }`}
-                style={{ width: `${mounted ? progressPct : 0}%` }}
-              />
-            </div>
-
             {mounted &&
               totalTodayCount > 0 &&
               doneTodayCount === totalTodayCount &&
               overdueTasks.length === 0 && (
-                <p className="pt-1 pb-2 text-[12.5px] text-stone-600 dark:text-stone-300 animate-mori-fade-up select-none">
+                <p className="pt-1 pb-2 text-[13px] text-stone-600 dark:text-stone-300 animate-mori-fade-up select-none">
                   Desk cleared — enjoy the rest of your day.
                 </p>
               )}
 
-            {/* Task List */}
             {!mounted || !isHydrated ? (
               <div
                 className="py-2 space-y-3"
@@ -1714,9 +1375,9 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                     key={idx}
                     className="flex items-center gap-3 py-2 animate-pulse"
                   >
-                    <span className="w-5 h-5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] shrink-0" />
+                    <span className="w-5 h-5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] shrink-0" />
                     <span
-                      className={`h-3.5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] ${
+                      className={`h-3.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] ${
                         idx === 0 ? "w-3/4" : idx === 1 ? "w-1/2" : "w-2/3"
                       }`}
                     />
@@ -1724,15 +1385,23 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 ))}
               </div>
             ) : todayCardTasks.length === 0 ? (
-              <div className="py-6 text-center">
-                <p className="text-[13px] text-stone-500 dark:text-stone-400">
-                  Nothing scheduled for today.
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-6">
+                <p className="text-[14px] text-stone-600 dark:text-stone-300 mb-4">
+                  A clear day.
                 </p>
+                <button
+                  type="button"
+                  onClick={handleFocusTaskCapture}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-transparent border border-black/[0.14] dark:border-white/[0.14] hover:bg-black/[0.03] dark:hover:bg-white/[0.05] hover:border-black/[0.22] dark:hover:border-white/[0.22] text-stone-900 dark:text-stone-100 text-[12.5px] font-medium leading-none cursor-pointer transition-colors mori-home-focus-ring"
+                >
+                  <Add className="!block !w-[15px] !h-[15px] !text-[15px] shrink-0" />
+                  <span className="block leading-none">Add task</span>
+                </button>
               </div>
             ) : (
               <>
                 {pendingRemainingTasks.length > 0 && (
-                  <div className="divide-y divide-stone-900/[0.05] dark:divide-white/[0.07]">
+                  <div className="divide-y divide-black/[0.05] dark:divide-white/[0.07]">
                     {pendingRemainingTasks.map(renderTaskRow)}
                   </div>
                 )}
@@ -1741,14 +1410,14 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                   <div
                     className={
                       pendingRemainingTasks.length > 0
-                        ? "mt-1 pt-1 border-t border-stone-900/[0.05] dark:border-white/[0.07]"
+                        ? "mt-1 pt-1 border-t border-black/[0.05] dark:border-white/[0.07]"
                         : ""
                     }
                   >
                     <button
                       type="button"
                       onClick={() => setShowCompletedToday((v) => !v)}
-                      className="w-full py-2 flex items-center justify-between text-[12px] font-medium text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200 transition-colors cursor-pointer select-none"
+                      className="w-full py-2 flex items-center justify-between text-[12px] font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100 transition-colors cursor-pointer select-none mori-home-focus-ring rounded-[6px]"
                     >
                       <span>{completedRemainingTasks.length} completed</span>
                       <ExpandMoreRounded
@@ -1762,7 +1431,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                     </button>
                     {(showCompletedToday ||
                       pendingRemainingTasks.length === 0) && (
-                      <div className="divide-y divide-stone-900/[0.05] dark:divide-white/[0.07]">
+                      <div className="divide-y divide-black/[0.05] dark:divide-white/[0.07]">
                         {completedRemainingTasks.map(renderTaskRow)}
                       </div>
                     )}
@@ -1772,35 +1441,44 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
             )}
 
             {/* Footer: All tasks -> */}
-            <button
-              ref={attachHapticRef}
-              type="button"
-              onClick={() => {
-                triggerHaptic("light");
-                onNavigateTab("tasks");
-              }}
-              className="w-full flex items-center justify-between pt-3.5 mt-auto border-t border-stone-900/[0.06] dark:border-white/[0.08] text-[12.5px] font-medium text-stone-600 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white transition-colors cursor-pointer group"
-            >
-              <span>All tasks</span>
-              <ArrowForward className="!text-[15px] text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-200 group-hover:translate-x-0.5 transition-all" />
-            </button>
+            <div className="mt-auto pt-4">
+              <button
+                ref={attachHapticRef}
+                type="button"
+                onClick={() => {
+                  triggerHaptic("light");
+                  onNavigateTab("tasks");
+                }}
+                className="w-full flex items-center justify-between pt-3.5 border-t border-black/[0.06] dark:border-white/[0.08] text-[12.5px] font-medium text-stone-600 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white transition-colors cursor-pointer group mori-home-focus-ring rounded-[6px]"
+              >
+                <span>All tasks</span>
+                <ArrowForward className="!text-[15px] text-stone-500 dark:text-stone-400 group-hover:text-stone-900 dark:group-hover:text-stone-100 transition-colors" />
+              </button>
+            </div>
           </div>
         </section>
 
-        {/* Right Column: On Your Desk (Matching Liquid Glass Panel) */}
+        {/* Notes Card */}
         <section
-          aria-label="On your desk"
-          className="flex-1 min-w-0 w-full mori-liquid-glass rounded-[26px] p-5 flex flex-col text-stone-900 dark:text-stone-50"
+          aria-label="Notes"
+          className="mori-home-card rounded-[24px] min-h-[280px] p-6 flex flex-col text-stone-900 dark:text-stone-50 animate-mori-home-fade-up"
+          style={{ animationDelay: "240ms" }}
         >
-          {/* Notes Section Header */}
-          <div className="flex items-center justify-between gap-3 mb-3.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-stone-500 dark:text-stone-400">
-                {mounted && hasPinnedNotes ? "Pinned notes" : "Recent notes"}
+          {/* Card Header */}
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                aria-hidden="true"
+                className="w-7 h-7 rounded-[8px] bg-black/[0.04] text-stone-500 dark:bg-white/[0.06] dark:text-stone-400 flex items-center justify-center shrink-0"
+              >
+                <StickyNote2Outlined className="!text-[16px]" />
+              </span>
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-stone-900 dark:text-stone-50">
+                Notes
               </h2>
               {mounted && isHydrated && notes.length > 0 && (
-                <span className="text-[11px] font-medium text-stone-400 dark:text-stone-500 tabular-nums">
-                  {notes.length}
+                <span className="text-[12px] font-medium text-stone-600 dark:text-stone-300 tabular-nums">
+                  {hasPinnedNotes ? `Pinned · ${notes.length}` : notes.length}
                 </span>
               )}
             </div>
@@ -1810,49 +1488,49 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 type="button"
                 data-new-note-trigger="true"
                 onClick={handleNewNote}
-                className="flex items-center justify-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-medium leading-none text-stone-600 dark:text-stone-300 hover:bg-stone-900/[0.06] dark:hover:bg-white/[0.08] active:scale-[0.97] transition-all cursor-pointer"
+                className="flex items-center justify-center gap-1 px-3 py-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.08] text-[12px] font-medium leading-none text-stone-700 dark:text-stone-200 hover:bg-black/[0.03] dark:hover:bg-white/[0.05] hover:border-black/[0.14] dark:hover:border-white/[0.14] transition-colors cursor-pointer mori-home-focus-ring"
               >
-                <Add className="!block !w-[14px] !h-[14px] !text-[14px] shrink-0 opacity-80" />
+                <Add className="!block !w-[14px] !h-[14px] !text-[14px] shrink-0 opacity-85" />
                 <span className="block leading-none">New</span>
               </button>
             )}
           </div>
 
-          {/* Notes Masonry Grid */}
+          {/* Notes Masonry Grid / Empty State */}
           <div className="flex-1 flex flex-col">
             {!mounted || !isHydrated ? (
               <div
-                className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4"
+                className="grid grid-cols-2 gap-3"
                 aria-busy="true"
                 aria-label="Loading notes"
               >
-                {[136, 176, 152].map((height, idx) => (
+                {[128, 148].map((height, idx) => (
                   <div
                     key={idx}
                     style={{ height }}
-                    className="rounded-[22px] bg-stone-900/[0.05] dark:bg-white/[0.05] animate-pulse"
+                    className="rounded-[20px] bg-black/[0.04] dark:bg-white/[0.05] animate-pulse"
                   />
                 ))}
               </div>
             ) : deskNotes.length === 0 ? (
-              <div className="flex-1 min-h-[140px] flex flex-col items-center justify-center text-center py-6">
-                <p className="text-[13px] text-stone-500 dark:text-stone-400 mb-3">
-                  No notes yet.
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-6">
+                <p className="text-[14px] text-stone-600 dark:text-stone-300 mb-4">
+                  Your ideas start here.
                 </p>
                 <button
                   type="button"
                   data-new-note-trigger="true"
                   onClick={handleNewNote}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-[12.5px] font-medium leading-none cursor-pointer hover:opacity-90 active:scale-[0.97] transition-all"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-transparent border border-black/[0.14] dark:border-white/[0.14] hover:bg-black/[0.03] dark:hover:bg-white/[0.05] hover:border-black/[0.22] dark:hover:border-white/[0.22] text-stone-900 dark:text-stone-100 text-[12.5px] font-medium leading-none cursor-pointer transition-colors mori-home-focus-ring"
                 >
                   <Add className="!block !w-[15px] !h-[15px] !text-[15px] shrink-0" />
                   <span className="block leading-none">New note</span>
                 </button>
               </div>
             ) : (
-              <div className="flex items-start gap-3 sm:gap-4 pb-3">
+              <div className="flex items-start gap-3 pb-2">
                 {columns.map((columnItems, colIndex) => (
-                  <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
+                  <div key={colIndex} className="flex-1 min-w-0 flex flex-col gap-3">
                     {columnItems.map((item, rowIndex) => {
                       const { note } = item;
                       const dropDelayMs = Math.min(rowIndex * 80 + colIndex * 45, 700);
@@ -1869,7 +1547,7 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                             isDragging ? "opacity-45 scale-[0.97]" : ""
                           } ${
                             isDragOver
-                              ? "ring-2 ring-stone-900/35 dark:ring-white/45 rounded-[24px]"
+                              ? "ring-2 ring-amber-500/60 dark:ring-amber-300/60 rounded-[24px]"
                               : ""
                           }`}
                         >
@@ -1901,21 +1579,23 @@ const HomeDashboard: React.FC<HomeDashboardProps> = ({ onNavigateTab }) => {
                 ))}
               </div>
             )}
-          </div>
 
-          {/* Footer: All notes -> */}
-          <button
-            ref={attachHapticRef}
-            type="button"
-            onClick={() => {
-              triggerHaptic("light");
-              onNavigateTab("notes");
-            }}
-            className="w-full flex items-center justify-between pt-3.5 mt-auto border-t border-stone-900/[0.06] dark:border-white/[0.08] text-[12.5px] font-medium text-stone-600 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white transition-colors cursor-pointer group"
-          >
-            <span>All notes</span>
-            <ArrowForward className="!text-[15px] text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-200 group-hover:translate-x-0.5 transition-all" />
-          </button>
+            {/* Footer: All notes -> */}
+            <div className="mt-auto pt-4">
+              <button
+                ref={attachHapticRef}
+                type="button"
+                onClick={() => {
+                  triggerHaptic("light");
+                  onNavigateTab("notes");
+                }}
+                className="w-full flex items-center justify-between pt-3.5 border-t border-black/[0.06] dark:border-white/[0.08] text-[12.5px] font-medium text-stone-600 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white transition-colors cursor-pointer group mori-home-focus-ring rounded-[6px]"
+              >
+                <span>All notes</span>
+                <ArrowForward className="!text-[15px] text-stone-500 dark:text-stone-400 group-hover:text-stone-900 dark:group-hover:text-stone-100 transition-colors" />
+              </button>
+            </div>
+          </div>
         </section>
       </div>
 

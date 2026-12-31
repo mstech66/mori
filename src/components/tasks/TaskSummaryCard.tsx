@@ -42,7 +42,13 @@ const AnimatedCountPill: React.FC<AnimatedCountPillProps> = ({
 }) => {
   const [countVisible, setCountVisible] = useState(true);
   const [hovered, setHovered] = useState(false);
+  const [prevCount, setPrevCount] = useState(count);
   const timerRef = useRef<number | null>(null);
+
+  if (count !== prevCount) {
+    setPrevCount(count);
+    setCountVisible(true);
+  }
 
   const replay = useCallback(() => {
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -57,11 +63,23 @@ const AnimatedCountPill: React.FC<AnimatedCountPillProps> = ({
   }, [delayMs]);
 
   useEffect(() => {
-    replay();
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      timerRef.current = window.setTimeout(() => setCountVisible(false), 0);
+      return () => {
+        if (timerRef.current) window.clearTimeout(timerRef.current);
+      };
+    }
+    timerRef.current = window.setTimeout(() => {
+      setCountVisible(false);
+    }, delayMs);
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
     };
-  }, [replay, count]);
+  }, [delayMs, count]);
 
   const isSmall = size === "sm";
   const showLabel = !circleOnly && !countVisible;
@@ -342,16 +360,17 @@ const TaskSummaryCard: React.FC<TaskSummaryCardProps> = ({
   // Hydrate cached summary from localStorage only if it matches the current tasks snapshot
   useEffect(() => {
     if (tasks.length === 0) {
-      setAiSummary(null);
-      setCachedSignature(null);
       return;
     }
     const cached = readCachedSummary(summaryCacheKey);
     if (cached && cached.signature === taskSignature) {
       if (!aiSummary || cachedSignature !== taskSignature) {
-        setAiSummary(cached.data);
-        setCachedSignature(cached.signature);
-        setSummaryVersion((v) => v + 1);
+        const timer = window.setTimeout(() => {
+          setAiSummary(cached.data);
+          setCachedSignature(cached.signature);
+          setSummaryVersion((v) => v + 1);
+        }, 0);
+        return () => window.clearTimeout(timer);
       }
       return;
     }

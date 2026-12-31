@@ -1,65 +1,58 @@
-# Mori
+# mori.
 
-A notes application built with **Next.js (App Router)** and styled entirely with **Tailwind CSS**, following modern React and Next.js best practices.
+A calm, offline-first personal workspace for notes, scrapbooks, tasks, and daily capture. Built with **Next.js (App Router)**, **Tailwind CSS**, **Prisma + PostgreSQL**, **Better Auth**, and optional **Gemini AI** features.
 
 ## Features
 
-- **Next.js App Router (`src/app`)**: Server-first architecture with modular client components and providers.
-- **100% Tailwind CSS**: Fully converted legacy CSS to utility classes with dark mode and custom theme tokens.
-- **Redux Toolkit State Management**: Client-side state persistence for notes and themes with SSR hydration guards.
-- **Material UI & Icons**: Seamless integration of MUI components (FAB, Dialog, Transitions) alongside Tailwind styling.
-- **Responsive Multi-Column Masonry**: Responsive column layout (`columns-1 sm:columns-2 md:columns-3 lg:columns-4 xl:columns-6`) with smooth hover interactions.
+- **Home & Daily Rituals (`/`)**: Focused daily capture, morning kickoff / evening wind-down journal entries, and quick shortcuts.
+- **Notes & Scrapbook (`/notes`)**: Responsive masonry grid, rich block notes, inline link previews, Google Maps place cards, flight ticket cards, and an interactive scrapbook canvas.
+- **Tasks (`/tasks`)**: Sectioned task list (`overdue`, `today`, `this_week`, `later`), subtasks, recurrence, natural-language due parsing, swipe actions, and web push reminders.
+- **Offline-First Cloud Sync**: Redux Toolkit state persisted in IndexedDB (`idb-keyval`) for instant guest or signed-in use, synced to PostgreSQL via Prisma with Server-Sent Events (`/api/sync/stream`).
+- **Auth & Media**: Better Auth (Google OAuth + session cookies) and ImageKit uploads for note images.
+- **AI Assistance (Optional)**: Per-user encrypted Gemini API keys (or optional server fallback) for Ask over notes/tasks, tag suggestions, task summaries, flight parsing, voice capture parsing, and weekly recaps.
+- **PWA & Reminders**: Installable manifest, service worker caching, iOS splash screens, and Web Push task reminders via cron (`/api/notifications/cron`).
+- **Backup & Restore**: Export and import workspace JSON from the Profile modal.
 
-## Project Structure
+## Environment Variables
 
-```
-├── public/
-│   └── assets/
-│       ├── fonts/         # Local fonts (SF Pro)
-│       └── images/        # Pattern backgrounds (light / dark)
-├── src/
-│   ├── app/
-│   │   ├── globals.css    # Tailwind directives and base layer styles
-│   │   ├── layout.tsx     # Root layout with font configuration & providers
-│   │   └── page.tsx       # Main page
-│   ├── components/
-│   │   ├── modal/         # Dialog and note modal components
-│   │   ├── nav/           # Navigation bar with dark mode toggle
-│   │   ├── note/          # Note card component with Tailwind styling
-│   │   └── noteslist/     # Responsive notes masonry grid and FAB
-│   ├── providers/
-│   │   └── AppProviders.tsx # Client-side Redux & MUI Theme providers
-│   └── store/             # Redux slices and LocalStorage persistence
-├── postcss.config.js
-├── tailwind.config.ts
-└── tsconfig.json
-```
+Copy `.env.example` to `.env.local` and fill in what you use:
+
+- **Database**: `DATABASE_URL` (pooled), `DIRECT_URL` (direct)
+- **Auth**: `BETTER_AUTH_SECRET` (required in production), `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL`
+- **Google OAuth**: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+- **ImageKit** *(optional)*: `IMAGEKIT_PUBLIC_KEY`, `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_URL_ENDPOINT`
+- **Gemini AI** *(optional server fallback)*: `GEMINI_API_KEY`
+- **Web Push** *(optional)*: `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET`
 
 ## Getting Started
 
-### Development Server
-
-Run the development server:
-
 ```bash
+npm install
+npx prisma generate
 npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-### Production Build
-
-Create an optimized production build:
+## Scripts
 
 ```bash
-npm run build
-npm run start
+npm run dev    # Start development server
+npm run build  # Generate Prisma client and build for production
+npm run start  # Start production server
+npm run lint   # Run ESLint
 ```
 
-### Linting
+## Project Structure
 
-Run ESLint to check for code issues:
-
-```bash
-npm run lint
+```
+├── prisma/                # Prisma schema and SQL sync triggers
+├── public/                # PWA manifest, service worker, icons, splash screens, fonts
+└── src/
+    ├── app/               # App Router pages (/, /notes, /tasks), API routes, error/not-found
+    ├── components/        # UI components (auth, home, modal, note, noteslist, tasks, voice)
+    ├── lib/               # Auth, crypto, DB/IndexedDB, sync engine, AI, push, link preview
+    ├── providers/         # AppProviders (Redux, MUI theme, sync controller)
+    ├── proxy.ts           # Lightweight session-cookie gate for protected API routes
+    └── store/             # Redux Toolkit slices
 ```

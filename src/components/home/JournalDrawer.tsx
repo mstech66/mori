@@ -354,7 +354,7 @@ const JournalDrawer: React.FC<JournalDrawerProps> = ({
                     <div className="flex items-center gap-1.5">
                       {entry.morningDone && (
                         <span
-                          title="Morning kickoff completed"
+                          title="Morning check-in completed"
                           className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-500/15 text-amber-700 dark:bg-amber-300/15 dark:text-amber-300"
                         >
                           <WbSunnyOutlined className="!text-[14px] block" />

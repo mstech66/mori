@@ -57,17 +57,23 @@ const NotesNavIcon: React.FC<NavIconProps> = ({ active, className = "" }) => (
     viewBox="0 0 24 24"
     fill={active ? "currentColor" : "none"}
     stroke="currentColor"
-    strokeWidth={active ? 1.5 : 1.75}
+    strokeWidth={active ? 1.4 : 1.85}
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
     className={className}
   >
-    <rect x="4.25" y="3.5" width="15.5" height="17" rx="3.25" />
+    <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h10l6-6V5c0-1.1-.9-2-2-2Z" />
     <path
-      d="M8.5 9h7M8.5 12.75h7M8.5 16.5h4.25"
+      d="M14 21v-5.5a1.5 1.5 0 0 1 1.5-1.5H21"
+      fill="none"
       stroke={active ? "var(--mori-nav-check, #fff)" : "currentColor"}
-      strokeWidth={active ? 1.85 : 1.7}
+      strokeWidth={active ? 1.7 : 1.75}
+    />
+    <path
+      d="M7.5 9h9M7.5 13.5h5"
+      stroke={active ? "var(--mori-nav-check, #fff)" : "currentColor"}
+      strokeWidth={active ? 1.9 : 1.85}
     />
   </svg>
 );

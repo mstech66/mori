@@ -103,100 +103,18 @@ import {
 } from "@/lib/notePaper";
 import { useMounted } from "@/lib/useMounted";
 
-// Unified pastel sticker palette inspired by Minded + tactile paper textures
-export const NOTE_COLORS = [
-  "#fbe89d", // butter yellow
-  "#cbe5fa", // sky blue
-  "#c4f99b", // lime mint
-  "#dec8fa", // soft lavender
-  "#fcbdf0", // bubblegum pink
-  "#ffd6ba", // warm apricot
-  "#b8f2e6", // aqua mint
-  "#f8c8dc", // rose blush
-  "#e2e8f0", // cloud gray
-  "#d4a373", // warm kraft
-  PAPER_LIGHT_COLOR, // textured light paper
-  PAPER_DARK_COLOR, // textured dark paper
-];
-
-// Helper to determine if a hex color is dark, for adaptive high-contrast styling
-const isDarkColor = (hexColor?: string): boolean => {
-  if (!hexColor) return false;
-  const hex = hexColor.replace("#", "");
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (hex.length === 3) {
-    r = parseInt(hex[0] + hex[0], 16);
-    g = parseInt(hex[1] + hex[1], 16);
-    b = parseInt(hex[2] + hex[2], 16);
-  } else if (hex.length >= 6) {
-    r = parseInt(hex.substring(0, 2), 16);
-    g = parseInt(hex.substring(2, 4), 16);
-    b = parseInt(hex.substring(4, 6), 16);
-  }
-  const luminance = (r * 299 + g * 587 + b * 114) / 1000;
-  return luminance < 155;
-};
-
-
-
-const DEFAULT_MODAL_WIDTH = 680;
-const DEFAULT_MODAL_HEIGHT = 650;
-
-type ResizeEdge = "s" | "e" | "w" | "se" | "sw";
-
-const RESIZE_CURSORS: Record<ResizeEdge, string> = {
-  s: "ns-resize",
-  e: "ew-resize",
-  w: "ew-resize",
-  sw: "nesw-resize",
-  se: "nwse-resize",
-};
-
-function getExpandedModalBounds() {
-  if (typeof window === "undefined") {
-    return { maxWidth: 1200, maxHeight: 800 };
-  }
-  const marginX = Math.min(80, Math.max(16, window.innerWidth * 0.04));
-  const marginY = Math.min(64, Math.max(16, window.innerHeight * 0.04));
-  return {
-    maxWidth: Math.floor(window.innerWidth - marginX),
-    maxHeight: Math.floor(window.innerHeight - marginY),
-  };
-}
-
-const DEFAULT_NOTE_TIMES: Record<string, string> = {
-  "n-product-sync": "10:30 AM",
-  "n-living-room": "8:15 PM",
-  "n-reading-list": "2:45 PM",
-  "n-saputara": "11:20 AM",
-  "n-gym-plan": "6:50 AM",
-  "n-masala-chai": "5:15 PM",
-  "n-app-ideas": "9:40 PM",
-  "n-gift-ideas": "4:10 PM",
-  "n-desk-setup": "1:25 PM",
-  "n-poha": "9:00 AM",
-  "n-q4-goals": "3:30 PM",
-  "n-goa": "7:00 PM",
-  "n-archived-memories": "2:15 PM",
-};
-
-/** Zero-overhead transition wrapper so native View Transitions mount/unmount synchronously. */
-const InstantTransition = React.forwardRef<
-  unknown,
-  TransitionProps & {
-    children: React.ReactElement;
-    role?: string;
-    tabIndex?: number;
-  }
->(function InstantTransition({ children, role, tabIndex }, ref) {
-  return React.cloneElement(children, {
-    ref,
-    role,
-    ...(tabIndex !== undefined ? { tabIndex } : {}),
-  });
-});
+import { isDarkHexColor as isDarkColor } from "@/lib/color";
+import {
+  NOTE_COLORS,
+  DEFAULT_MODAL_WIDTH,
+  DEFAULT_MODAL_HEIGHT,
+  ResizeEdge,
+  RESIZE_CURSORS,
+  getExpandedModalBounds,
+  DEFAULT_NOTE_TIMES,
+  InstantTransition,
+} from "@/components/modal/noteModalHelpers";
+export { NOTE_COLORS };
 
 const NoteModal: React.FC = () => {
   const dispatch = useAppDispatch();
@@ -2241,7 +2159,7 @@ const NoteModal: React.FC = () => {
               aria-label={pinned ? "Unpin note" : "Pin note"}
               title={pinned ? "Pinned to Home" : "Pin to Home"}
               className={`h-9 w-9 sm:h-[34px] sm:w-[34px] shrink-0 rounded-full items-center justify-center border transition-all select-none cursor-pointer ${
-                confirmDelete ? "hidden sm:flex" : "flex"
+                confirmDelete ? "hidden" : "flex"
               } ${
                 pinned
                   ? isDark
@@ -2261,7 +2179,7 @@ const NoteModal: React.FC = () => {
 
             <div
               className={`relative items-center ${
-                confirmDelete ? "hidden sm:flex" : "flex"
+                confirmDelete ? "hidden" : "flex"
               }`}
               onMouseEnter={() => setIsColorExpanded(true)}
               onMouseLeave={() => setIsColorExpanded(false)}

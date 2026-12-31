@@ -15,6 +15,7 @@ import {
   parseTimeString,
   toMinutes,
 } from "@/lib/taskSchedule";
+import { useTimeFormat } from "@/lib/useTimeFormat";
 
 export const RepeatLoopIcon: React.FC<{
   className?: string;
@@ -112,7 +113,7 @@ export const ModernDateTimePicker: React.FC<ModernDateTimePickerProps> = ({
   });
   const [viewDate, setViewDate] = useState(() => new Date());
   const [monthDirection, setMonthDirection] = useState<"next" | "prev" | "none">("none");
-  const [is24h, setIs24h] = useState(() => parseTimeString(timeValue).is24h);
+  const [is24h, setIs24h] = useTimeFormat(timeValue);
   const popoverRef = useRef<HTMLDivElement>(null);
   const portalPopoverRef = useRef<HTMLDivElement>(null);
   const timeListRef = useRef<HTMLDivElement>(null);
@@ -126,12 +127,6 @@ export const ModernDateTimePicker: React.FC<ModernDateTimePickerProps> = ({
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
   }, []);
-
-  useEffect(() => {
-    if (timeValue) {
-      setIs24h(parseTimeString(timeValue).is24h);
-    }
-  }, [timeValue]);
 
   const today = useMemo(() => {
     const base = minDate || new Date();

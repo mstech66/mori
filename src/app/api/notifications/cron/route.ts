@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getTaskDueUtcDate } from "@/lib/taskDueParser";
@@ -9,8 +10,12 @@ const STALE_CUTOFF_MS = 60 * 60 * 1000; // 60 minutes past due
 function isAuthorizedCron(request: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
   if (!secret) return false;
-  const authHeader = request.headers.get("authorization");
-  return authHeader === `Bearer ${secret}`;
+  const authHeader = request.headers.get("authorization") ?? "";
+  const expected = `Bearer ${secret}`;
+  const a = Buffer.from(authHeader, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 async function handleCron(request: NextRequest) {

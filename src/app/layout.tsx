@@ -1,7 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { Geist, JetBrains_Mono } from "next/font/google";
+import { Geist, JetBrains_Mono, Newsreader } from "next/font/google";
 import "./globals.css";
+import "../styles/base.css";
+import "../styles/glass.css";
+import "../styles/scrollbars.css";
+import "../styles/animations.css";
+import "../styles/view-transitions.css";
 import AppProviders from "@/providers/AppProviders";
 
 const geist = Geist({
@@ -13,6 +18,13 @@ const geist = Geist({
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-jetbrains-mono",
+  display: "swap",
+});
+
+const newsreader = Newsreader({
+  subsets: ["latin"],
+  weight: ["500"],
+  variable: "--font-newsreader",
   display: "swap",
 });
 
@@ -47,7 +59,7 @@ const IOS_STARTUP_IMAGES = IOS_SPLASH_SPECS.flatMap(
 
 export const metadata: Metadata = {
   title: "mori.",
-  description: "mori. - Notes application built with Next.js and Tailwind CSS",
+  description: "Calm notes, tasks, scrapbook, and daily capture.",
   manifest: "/manifest.json",
   formatDetection: {
     telephone: false,
@@ -73,12 +85,10 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4f3ef" },
-    { media: "(prefers-color-scheme: dark)", color: "#141615" },
+    { media: "(prefers-color-scheme: light)", color: "#faf9f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#141413" },
   ],
 };
 
@@ -90,7 +100,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geist.variable} ${jetbrainsMono.variable}`}
+      className={`${geist.variable} ${jetbrainsMono.variable} ${newsreader.variable}`}
       suppressHydrationWarning
     >
       <head>
@@ -110,7 +120,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen antialiased" suppressHydrationWarning>
-        <Script id="mori-theme-init" strategy="afterInteractive">
+        <Script id="mori-theme-init" strategy="beforeInteractive">
           {`
             (function() {
               try {
@@ -121,7 +131,7 @@ export default function RootLayout({
                 } else {
                   document.documentElement.classList.remove('dark');
                 }
-                var color = isDark ? '#141615' : '#f4f3ef';
+                var color = isDark ? '#141413' : '#faf9f6';
                 var metas = document.querySelectorAll('meta[name="theme-color"]');
                 for (var i = 0; i < metas.length; i++) {
                   metas[i].setAttribute('content', color);

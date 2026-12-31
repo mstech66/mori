@@ -1,0 +1,63 @@
+/* Native View Transitions API: GPU-composited Google Keep note card morph */
+::view-transition-group(root) {
+  animation-duration: 160ms;
+  animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+::view-transition-group(mori-active-note) {
+  animation-duration: 180ms;
+  animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+::view-transition-image-pair(mori-active-note) {
+  isolation: isolate;
+}
+
+::view-transition-old(mori-active-note),
+::view-transition-new(mori-active-note) {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  overflow: clip;
+  border-radius: inherit;
+  animation-duration: 120ms;
+  animation-timing-function: ease-out;
+}
+
+@keyframes moriNoteModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes moriNoteModalOut {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+::view-transition-new(mori-active-note):only-child {
+  animation: moriNoteModalIn 160ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+::view-transition-old(mori-active-note):only-child {
+  animation: moriNoteModalOut 130ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+  }
+}

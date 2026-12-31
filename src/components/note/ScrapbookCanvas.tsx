@@ -110,523 +110,61 @@ interface ScrapbookCanvasProps {
   onOpenImageFullscreen?: (imageIndex: number) => void;
 }
 
-const MIN_ZOOM = 0.3;
-const MAX_ZOOM = 2.5;
-const MIN_CARD_WIDTH = 200;
-const MAX_CARD_WIDTH = 860;
-const MIN_TEXT_WRAP_WIDTH = 44;
-const MIN_TEXT_SCALE = 0.4;
-const MAX_TEXT_SCALE = 6;
-const BASE_TEXT_FONT_SIZE = 18;
-const TEXT_PAD_X = 16; // px-2 on left and right
-const DRAG_THRESHOLD_PX = 5;
+import { isDarkHexColor } from "@/lib/color";
+import {
+  MIN_ZOOM,
+  MAX_ZOOM,
+  MIN_CARD_WIDTH,
+  MAX_CARD_WIDTH,
+  MIN_TEXT_WRAP_WIDTH,
+  MIN_TEXT_SCALE,
+  MAX_TEXT_SCALE,
+  BASE_TEXT_FONT_SIZE,
+  TEXT_PAD_X,
+  DRAG_THRESHOLD_PX,
+  ScaleCornerId,
+  WrapSideId,
+  TEXT_SCALE_CORNERS,
+  TEXT_WRAP_SIDES,
+  getResizeCursor,
+  ELEMENT_LABELS,
+  STICKY_COLORS,
+  TEXT_COLOR_LIGHT,
+  TEXT_COLOR_DARK,
+  TEXT_HL_LIGHT,
+  TEXT_HL_DARK,
+  SnapGuide,
+  MarqueeRect,
+  makeConnectorId,
+  getBoxEdgePoint,
+  drawRoundedRectPath,
+  wrapCanvasText,
+  clampZoom,
+  round1,
+  normalizeHttpUrl,
+  isInteractiveTarget,
+  QuickPromptMode,
+  DraftFreeformText,
+  isImageUrlString,
+  extractImageSrcFromHtml,
+  ToolMode,
+  HistorySnapshot,
+  LIGHT_INK_COLORS,
+  DARK_INK_COLORS,
+  PEN_SIZES,
+  HIGHLIGHTER_SIZES,
+  getCachedStrokePath,
+} from "@/components/note/scrapbookHelpers";
 
-type ScaleCornerId = "tl" | "tr" | "bl" | "br";
-type WrapSideId = "l" | "r";
-
-const TEXT_SCALE_CORNERS: ReadonlyArray<{
-  id: ScaleCornerId;
-  label: string;
-  posClass: string;
-  signX: 1 | -1;
-  signY: 1 | -1;
-  anchorX: 0.5 | -0.5;
-  anchorY: 0.5 | -0.5;
-  baseCursorDeg: number;
-}> = [
-  {
-    id: "tl",
-    label: "Scale text from top-left corner",
-    posClass: "-top-2.5 -left-2.5",
-    signX: -1,
-    signY: -1,
-    anchorX: 0.5,
-    anchorY: 0.5,
-    baseCursorDeg: 45,
-  },
-  {
-    id: "tr",
-    label: "Scale text from top-right corner",
-    posClass: "-top-2.5 -right-2.5",
-    signX: 1,
-    signY: -1,
-    anchorX: -0.5,
-    anchorY: 0.5,
-    baseCursorDeg: 135,
-  },
-  {
-    id: "br",
-    label: "Scale text from bottom-right corner",
-    posClass: "-bottom-2.5 -right-2.5",
-    signX: 1,
-    signY: 1,
-    anchorX: -0.5,
-    anchorY: -0.5,
-    baseCursorDeg: 45,
-  },
-  {
-    id: "bl",
-    label: "Scale text from bottom-left corner",
-    posClass: "-bottom-2.5 -left-2.5",
-    signX: -1,
-    signY: 1,
-    anchorX: 0.5,
-    anchorY: -0.5,
-    baseCursorDeg: 135,
-  },
-];
-
-const TEXT_WRAP_SIDES: ReadonlyArray<{
-  id: WrapSideId;
-  label: string;
-  posClass: string;
-  signX: 1 | -1;
-  anchorX: 0.5 | -0.5;
-}> = [
-  {
-    id: "l",
-    label: "Adjust text wrap width from left",
-    posClass: "-left-2.5",
-    signX: -1,
-    anchorX: 0.5,
-  },
-  {
-    id: "r",
-    label: "Adjust text wrap width from right",
-    posClass: "-right-2.5",
-    signX: 1,
-    anchorX: -0.5,
-  },
-];
-
-function getResizeCursor(baseDeg: number, rotationDeg: number): string {
-  const angle = (((baseDeg + rotationDeg) % 180) + 180) % 180;
-  if (angle < 22.5 || angle >= 157.5) return "ew-resize";
-  if (angle < 67.5) return "nwse-resize";
-  if (angle < 112.5) return "ns-resize";
-  return "nesw-resize";
-}
-
-const ELEMENT_LABELS: Record<ScrapbookElement["kind"], string> = {
-  text: "Note",
-  sticky: "Sticky",
-  code: "Code",
-  table: "Table",
-  checklist: "Checklist",
-  map: "Map",
-  flight: "Flight",
-  image: "Photo",
-  link: "Link",
-};
-
-const STICKY_COLORS = [
-  "#fef08a",
-  "#bbf7d0",
-  "#bfdbfe",
-  "#fbcfe8",
-  "#fed7aa",
-  "#e9d5ff",
-] as const;
-
-const TEXT_COLOR_LIGHT = ["#1c1917", "#dc2626", "#2563eb", "#15803d", "#9333ea"];
-const TEXT_COLOR_DARK = ["#f5f5f4", "#fca5a5", "#93c5fd", "#86efac", "#d8b4fe"];
-const TEXT_HL_LIGHT = [
-  "rgba(253, 224, 71, 0.55)",
-  "rgba(134, 239, 172, 0.5)",
-  "rgba(147, 197, 253, 0.5)",
-  "rgba(249, 168, 212, 0.5)",
-];
-const TEXT_HL_DARK = [
-  "rgba(250, 204, 21, 0.34)",
-  "rgba(74, 222, 128, 0.3)",
-  "rgba(96, 165, 250, 0.32)",
-  "rgba(244, 114, 182, 0.32)",
-];
-
-interface SnapGuide {
-  orientation: "v" | "h";
-  pos: number;
-  start: number;
-  end: number;
-}
-
-interface MarqueeRect {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-}
-
-function makeConnectorId(): string {
-  return `cn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-}
-
-function getBoxEdgePoint(
-  cx: number,
-  cy: number,
-  w: number,
-  h: number,
-  tx: number,
-  ty: number
-): [number, number] {
-  const dx = tx - cx;
-  const dy = ty - cy;
-  if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return [cx, cy];
-  const hw = w / 2 + 4;
-  const hh = h / 2 + 4;
-  const scaleX = Math.abs(dx) > 0.001 ? hw / Math.abs(dx) : Infinity;
-  const scaleY = Math.abs(dy) > 0.001 ? hh / Math.abs(dy) : Infinity;
-  const t = Math.min(1, Math.min(scaleX, scaleY));
-  return [cx + dx * t, cy + dy * t];
-}
-
-function drawRoundedRectPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  const rr = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rr);
-  ctx.arcTo(x + w, y + h, x, y + h, rr);
-  ctx.arcTo(x, y + h, x, y, rr);
-  ctx.arcTo(x, y, x + w, y, rr);
-  ctx.closePath();
-}
-
-function wrapCanvasText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const lines: string[] = [];
-  const paragraphs = text.split(/\r?\n/);
-  for (const para of paragraphs) {
-    if (!para) {
-      lines.push("");
-      continue;
-    }
-    const words = para.split(/(\s+)/);
-    let current = "";
-    for (const part of words) {
-      const test = current + part;
-      if (ctx.measureText(test).width > maxWidth && current.trim().length > 0) {
-        lines.push(current.trimEnd());
-        current = part.trimStart();
-      } else {
-        current = test;
-      }
-    }
-    if (current.length > 0) lines.push(current.trimEnd());
-  }
-  return lines.length > 0 ? lines : [""];
-}
-
-function clampZoom(z: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
-}
-
-function round1(val: number): number {
-  return Math.round(val * 10) / 10;
-}
-
-function normalizeHttpUrl(raw: string): string {
-  const trimmed = raw.trim();
-  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-}
-
-function isInteractiveTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  return Boolean(
-    target.closest("a, button, input, textarea, select, [data-no-drag='true']")
-  );
-}
-
-type QuickPromptMode = null | "map" | "link";
-
-interface DraftFreeformText {
-  x: number;
-  y: number;
-  w: number;
-  z: number;
-  value: string;
-}
-
-function isDarkHexColor(hexColor?: string): boolean {
-  if (!hexColor) return false;
-  const hex = hexColor.replace("#", "");
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (hex.length === 3) {
-    r = parseInt(hex[0] + hex[0], 16);
-    g = parseInt(hex[1] + hex[1], 16);
-    b = parseInt(hex[2] + hex[2], 16);
-  } else if (hex.length >= 6) {
-    r = parseInt(hex.substring(0, 2), 16);
-    g = parseInt(hex.substring(2, 4), 16);
-    b = parseInt(hex.substring(4, 6), 16);
-  }
-  return (r * 299 + g * 587 + b * 114) / 1000 < 155;
-}
-
-function isImageUrlString(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (!trimmed) return false;
-  if (trimmed.startsWith("data:image/")) return true;
-  if (!/^https?:\/\//i.test(trimmed)) return false;
-  return /\.(?:jpe?g|png|gif|webp|avif|svg)(?:[?#]|$)/i.test(trimmed);
-}
-
-function extractImageSrcFromHtml(html: string): string | null {
-  if (!html || !/<img[\s>]/i.test(html) || typeof DOMParser === "undefined") {
-    return null;
-  }
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const img = doc.querySelector("img");
-  const src = img?.getAttribute("src")?.trim();
-  if (!src) return null;
-  if (src.startsWith("data:image/") || isValidHttpUrl(src)) {
-    return src;
-  }
-  return null;
-}
-
-type ToolMode = "select" | "pen" | "highlighter" | "eraser" | "connect";
-
-interface HistorySnapshot {
-  items: Record<string, ScrapbookPlacement>;
-  strokes: ScrapbookStroke[];
-  stickies: ScrapbookSticky[];
-  connectors: ScrapbookConnector[];
-  onUndo?: () => void;
-  onRedo?: () => void;
-}
-
-const LIGHT_INK_COLORS = ["#1c1917", "#2563eb", "#dc2626", "#16a34a", "#d97706"];
-const DARK_INK_COLORS = ["#f5f5f4", "#60a5fa", "#f87171", "#4ade80", "#fbbf24"];
-const PEN_SIZES = [2.5, 4.5, 8];
-const HIGHLIGHTER_SIZES = [14, 22, 32];
-
-const strokePathCache = new WeakMap<ScrapbookStroke, string>();
-
-function getCachedStrokePath(stroke: ScrapbookStroke): string {
-  let d = strokePathCache.get(stroke);
-  if (d === undefined) {
-    d = pointsToSmoothSvgPath(stroke.points);
-    strokePathCache.set(stroke, d);
-  }
-  return d;
-}
-
-interface StrokeSvgLayerProps {
-  strokes: ScrapbookStroke[];
-  zIndex: number;
-  strokeOpacity?: number;
-}
-
-const StrokeSvgLayer = React.memo<StrokeSvgLayerProps>(
-  ({ strokes, zIndex, strokeOpacity }) => {
-    if (strokes.length === 0) return null;
-    return (
-      <svg
-        width={1}
-        height={1}
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          overflow: "visible",
-          pointerEvents: "none",
-          zIndex,
-        }}
-        aria-hidden="true"
-      >
-        {strokes.map((s) => (
-          <path
-            key={s.id}
-            d={getCachedStrokePath(s)}
-            fill="none"
-            stroke={s.color}
-            strokeWidth={s.size}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeOpacity={strokeOpacity}
-          />
-        ))}
-      </svg>
-    );
-  }
-);
-StrokeSvgLayer.displayName = "StrokeSvgLayer";
-
-interface DirtyRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-function drawSmoothStrokeOnCanvas(
-  ctx: CanvasRenderingContext2D,
-  cssW: number,
-  cssH: number,
-  points: [number, number][],
-  predicted: [number, number][] | null,
-  color: string,
-  size: number,
-  vp: ScrapbookViewport,
-  prevDirty: DirtyRect | null
-): DirtyRect | null {
-  if (prevDirty) {
-    ctx.clearRect(prevDirty.x, prevDirty.y, prevDirty.w, prevDirty.h);
-  }
-  const predLen = predicted ? predicted.length : 0;
-  const totalLen = points.length + predLen;
-  if (totalLen === 0) return null;
-
-  const zoom = vp.zoom;
-  const ox = vp.x;
-  const oy = vp.y;
-  const lineWidth = Math.max(0.5, size * zoom);
-  const pad = Math.ceil(lineWidth / 2 + 4);
-
-  const getX = (idx: number) =>
-    (idx < points.length ? points[idx][0] : predicted![idx - points.length][0]) *
-      zoom +
-    ox;
-  const getY = (idx: number) =>
-    (idx < points.length ? points[idx][1] : predicted![idx - points.length][1]) *
-      zoom +
-    oy;
-
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < totalLen; i++) {
-    const sx = getX(i);
-    const sy = getY(i);
-    if (sx < minX) minX = sx;
-    if (sx > maxX) maxX = sx;
-    if (sy < minY) minY = sy;
-    if (sy > maxY) maxY = sy;
-  }
-
-  ctx.beginPath();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = lineWidth;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-
-  const x0 = getX(0);
-  const y0 = getY(0);
-  if (totalLen === 1) {
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x0 + 0.01, y0 + 0.01);
-  } else if (totalLen === 2) {
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(getX(1), getY(1));
-  } else {
-    ctx.moveTo(x0, y0);
-    for (let i = 1; i < totalLen - 1; i++) {
-      const cx = getX(i);
-      const cy = getY(i);
-      const nx = getX(i + 1);
-      const ny = getY(i + 1);
-      ctx.quadraticCurveTo(cx, cy, (cx + nx) / 2, (cy + ny) / 2);
-    }
-    ctx.lineTo(getX(totalLen - 1), getY(totalLen - 1));
-  }
-  ctx.stroke();
-
-  const dx = Math.max(0, Math.floor(minX - pad));
-  const dy = Math.max(0, Math.floor(minY - pad));
-  const dr = Math.min(cssW, Math.ceil(maxX + pad));
-  const db = Math.min(cssH, Math.ceil(maxY + pad));
-  if (dr <= dx || db <= dy) return null;
-  return { x: dx, y: dy, w: dr - dx, h: db - dy };
-}
-
-const ROTATE_CORNERS = [
-  {
-    id: "tl",
-    label: "Rotate from top-left corner",
-    posClass: "-top-9 -left-9",
-    cursorBaseDeg: 0,
-  },
-  {
-    id: "tr",
-    label: "Rotate from top-right corner",
-    posClass: "-top-9 -right-9",
-    cursorBaseDeg: 90,
-  },
-  {
-    id: "br",
-    label: "Rotate from bottom-right corner",
-    posClass: "-bottom-9 -right-9",
-    cursorBaseDeg: 180,
-  },
-  {
-    id: "bl",
-    label: "Rotate from bottom-left corner",
-    posClass: "-bottom-9 -left-9",
-    cursorBaseDeg: 270,
-  },
-] as const;
-
-const rotateCursorCache = new Map<number, string>();
-
-function getRotateCursor(deg: number): string {
-  const snapped = ((Math.round(deg / 15) * 15) % 360 + 360) % 360;
-  let cached = rotateCursorCache.get(snapped);
-  if (!cached) {
-    const d =
-      "M6.5 16.5 A10 10 0 0 1 16.5 6.5 M4 13.5 L6.5 16.5 L9 13.5 M13.5 4 L16.5 6.5 L13.5 9";
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g transform="rotate(${snapped} 12 12) translate(1.5 1.5)"><path d="${d}" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#18181b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
-    cached = `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, grab`;
-    rotateCursorCache.set(snapped, cached);
-  }
-  return cached;
-}
-
-const UndoIcon: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg
-    viewBox="0 0 24 24"
-    width={size}
-    height={size}
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.85"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M9 14L4 9l5-5" />
-    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-  </svg>
-);
-
-const RedoIcon: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg
-    viewBox="0 0 24 24"
-    width={size}
-    height={size}
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.85"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M15 14l5-5-5-5" />
-    <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
-  </svg>
-);
+import {
+  StrokeSvgLayer,
+  DirtyRect,
+  drawSmoothStrokeOnCanvas,
+  ROTATE_CORNERS,
+  getRotateCursor,
+  UndoIcon,
+  RedoIcon,
+} from "@/components/note/scrapbookDrawing";
 
 const ScrapbookCanvas: React.FC<ScrapbookCanvasProps> = ({
   open,
