@@ -1,8 +1,7 @@
 import React from "react";
 import { TransitionProps } from "@mui/material/transitions";
-import { PAPER_DARK_COLOR, PAPER_LIGHT_COLOR } from "@/lib/notePaper";
 
-// Unified pastel sticker palette inspired by Minded + tactile paper textures
+// Unified pastel sticker palette + pure white & charcoal black (any color supports paper texture)
 export const NOTE_COLORS = [
   "#fbe89d", // butter yellow
   "#cbe5fa", // sky blue
@@ -14,8 +13,8 @@ export const NOTE_COLORS = [
   "#f8c8dc", // rose blush
   "#e2e8f0", // cloud gray
   "#d4a373", // warm kraft
-  PAPER_LIGHT_COLOR, // textured light paper
-  PAPER_DARK_COLOR, // textured dark paper
+  "#ffffff", // pure white
+  "#1c1917", // charcoal black
 ];
 
 export const DEFAULT_MODAL_WIDTH = 680;

@@ -25,7 +25,7 @@ function ThemeController({ children }: { children: ReactNode }) {
   // Sync dark class on documentElement and theme-color meta tags
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDarkMode);
-    const color = isDarkMode ? "#141615" : "#f4f3ef";
+    const color = isDarkMode ? "#161513" : "#f9f8f5";
     const metas = document.querySelectorAll('meta[name="theme-color"]');
     metas.forEach((meta) => meta.setAttribute("content", color));
   }, [isDarkMode]);
@@ -63,8 +63,8 @@ function ThemeController({ children }: { children: ReactNode }) {
         },
         typography: {
           fontFamily: [
-            "var(--font-geist)",
-            "'Geist'",
+            "var(--font-inter)",
+            "'Inter'",
             "system-ui",
             "-apple-system",
             "BlinkMacSystemFont",

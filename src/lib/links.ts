@@ -80,6 +80,37 @@ export function getLinkDomain(href: string): string {
   }
 }
 
+const MULTI_PART_TLDS = new Set([
+  "co.uk",
+  "org.uk",
+  "gov.uk",
+  "ac.uk",
+  "com.au",
+  "net.au",
+  "org.au",
+  "co.in",
+  "net.in",
+  "org.in",
+  "co.jp",
+  "co.nz",
+  "com.br",
+  "co.za",
+]);
+
+/**
+ * Extracts a short display hostname from a URL (e.g. "https://contoso.sharepoint.com/foo" -> "sharepoint.com").
+ */
+export function getShortLinkDomain(href: string): string {
+  const host = getLinkDomain(href).toLowerCase();
+  const parts = host.split(".").filter(Boolean);
+  if (parts.length <= 2) return host;
+  const lastTwo = `${parts[parts.length - 2]}.${parts[parts.length - 1]}`;
+  if (MULTI_PART_TLDS.has(lastTwo) && parts.length >= 3) {
+    return `${parts[parts.length - 3]}.${lastTwo}`;
+  }
+  return lastTwo;
+}
+
 /**
  * Validates that a string is a safe http(s) URL.
  */

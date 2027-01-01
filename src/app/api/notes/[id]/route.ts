@@ -81,28 +81,6 @@ export async function PUT(request: NextRequest, context: RouteContext) {
                 deletedAt: null,
               };
 
-        const updatedCount = await tx.note.updateMany({
-          where: whereClause,
-          data: {
-            title: body.title ?? null,
-            content: body.content ?? null,
-            color: body.color ?? "#ffffff",
-            type: body.type === "photo" ? "photo" : "text",
-            ...(body.pinned !== undefined ? { pinned: Boolean(body.pinned) } : {}),
-            ...(body.pinned === false
-              ? { pinOrder: null }
-              : body.pinOrder !== undefined
-              ? { pinOrder: typeof body.pinOrder === "number" ? body.pinOrder : null }
-              : {}),
-            version: { increment: 1 },
-            lastMutationId: body.mutationId ?? null,
-          },
-        });
-
-        if (updatedCount.count === 0) {
-          return null;
-        }
-
         const existingTagNames = existing.tags
           .map((nt) => nt.tag?.name)
           .filter((name): name is string => Boolean(name));
@@ -112,12 +90,51 @@ export async function PUT(request: NextRequest, context: RouteContext) {
           (nextTagNames.length !== existingTagNames.length ||
             nextTagNames.some((t, i) => t !== existingTagNames[i]));
 
+        const existingUrls = (existing.images ?? []).map((img) => img.storageKey);
+        const imagesChanged =
+          body.images !== undefined &&
+          (body.images.length !== existingUrls.length ||
+            body.images.some((u, i) => u !== existingUrls[i]));
+
+        const nextTitle = body.title ?? null;
+        const nextContent = body.content ?? null;
+        const nextColor = body.color ?? "#ffffff";
+        const nextType = body.type === "photo" ? "photo" : "text";
+        const contentChanged =
+          nextTitle !== existing.title ||
+          nextContent !== existing.content ||
+          nextType !== existing.type ||
+          tagsChanged ||
+          imagesChanged;
+
+        const updatedCount = await tx.note.updateMany({
+          where: whereClause,
+          data: {
+            title: nextTitle,
+            content: nextContent,
+            color: nextColor,
+            type: nextType,
+            ...(body.pinned !== undefined ? { pinned: Boolean(body.pinned) } : {}),
+            ...(body.pinned === false
+              ? { pinOrder: null }
+              : body.pinOrder !== undefined
+              ? { pinOrder: typeof body.pinOrder === "number" ? body.pinOrder : null }
+              : {}),
+            ...(!contentChanged ? { updatedAt: existing.updatedAt } : {}),
+            version: { increment: 1 },
+            lastMutationId: body.mutationId ?? null,
+          },
+        });
+
+        if (updatedCount.count === 0) {
+          return null;
+        }
+
         if (tagsChanged) {
           await syncNoteTags(tx, user.id, id, body.tag);
         }
 
         if (body.images !== undefined) {
-          const existingUrls = (existing.images ?? []).map((img) => img.storageKey);
           const nextRemoteUrls = body.images.filter(
             (url) => typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://"))
           );

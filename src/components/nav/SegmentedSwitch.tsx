@@ -13,7 +13,7 @@ interface NavIconProps {
 
 const HomeNavIcon: React.FC<NavIconProps> = ({ active, className = "" }) => (
   <svg
-    viewBox="0 0 24 24"
+    viewBox="2.5 2.5 19 19"
     fill={active ? "currentColor" : "none"}
     stroke="currentColor"
     strokeWidth={active ? 1.6 : 1.75}
@@ -28,7 +28,7 @@ const HomeNavIcon: React.FC<NavIconProps> = ({ active, className = "" }) => (
 
 const TasksNavIcon: React.FC<NavIconProps> = ({ active, className = "" }) => (
   <svg
-    viewBox="0 0 24 24"
+    viewBox="2 2 20 20"
     fill="none"
     stroke="currentColor"
     strokeWidth={active ? 2 : 1.75}
@@ -42,7 +42,7 @@ const TasksNavIcon: React.FC<NavIconProps> = ({ active, className = "" }) => (
       cy="12"
       r="8.75"
       fill={active ? "currentColor" : "none"}
-      stroke={active ? "currentColor" : "currentColor"}
+      stroke="currentColor"
     />
     <path
       d="m8.6 12.2 2.3 2.3 4.6-4.8"
@@ -54,7 +54,7 @@ const TasksNavIcon: React.FC<NavIconProps> = ({ active, className = "" }) => (
 
 const NotesNavIcon: React.FC<NavIconProps> = ({ active, className = "" }) => (
   <svg
-    viewBox="0 0 24 24"
+    viewBox="2 2 20 20"
     fill={active ? "currentColor" : "none"}
     stroke="currentColor"
     strokeWidth={active ? 1.4 : 1.85}
@@ -273,64 +273,66 @@ const SegmentedSwitch: React.FC<SegmentedSwitchProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
-        className={`relative grid grid-cols-3 items-center font-google-sans rounded-full p-1 select-none touch-none mori-glass bg-white/[0.76] dark:bg-[#191a1c]/[0.82] border border-white/75 dark:border-white/[0.12] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.2),0_2px_6px_rgba(0,0,0,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_12px_28px_-10px_rgba(0,0,0,0.45),inset_0_0.5px_0_rgba(255,255,255,0.1)] sm:bg-black/[0.045] sm:dark:bg-white/[0.06] sm:border-black/[0.04] sm:dark:border-white/[0.07] sm:shadow-none sm:dark:shadow-none sm:backdrop-blur-none sm:[-webkit-backdrop-filter:none] [--mori-nav-check:#ffffff] dark:[--mori-nav-check:#181a18] ${
+        className={`rounded-full p-1 select-none touch-none bg-[var(--mori-surface)] border border-[var(--mori-border)] sm:bg-transparent sm:border-0 [--mori-nav-check:var(--mori-surface-subtle)] ${
           isDragging ? "!cursor-grabbing" : "!cursor-pointer"
         }`}
       >
-        {/* Clean sliding active pill indicator */}
-        <span
-          aria-hidden="true"
-          className={`absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-full pointer-events-none will-change-transform bg-white dark:bg-white/[0.14] border border-black/[0.04] dark:border-white/[0.1] shadow-[0_2px_8px_-2px_rgba(28,25,23,0.12),0_1px_2px_rgba(28,25,23,0.06)] dark:shadow-[0_2px_10px_-2px_rgba(0,0,0,0.42)] ${
-            isDragging
-              ? "transition-none"
-              : "transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
-          }`}
-          style={{
-            transform: `translate3d(${visualIndex * 100}%, 0, 0)`,
-          }}
-        />
+        <div className="relative grid grid-cols-3 items-center font-sans">
+          {/* Clean flat sliding active pill indicator (no outline, exact 1/3 column alignment) */}
+          <span
+            aria-hidden="true"
+            className={`absolute inset-y-0 left-0 w-1/3 rounded-full pointer-events-none will-change-transform bg-[var(--mori-surface-subtle)] border-0 ${
+              isDragging
+                ? "transition-none"
+                : "transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+            }`}
+            style={{
+              transform: `translate3d(${visualIndex * 100}%, 0, 0)`,
+            }}
+          />
 
-        {TABS.map((tab, tabIdx) => {
-          const isSelected = activeTab === tab.id;
-          const isHighlighted = highlightedIndex === tabIdx;
-          const { Icon } = tab;
-          return (
-            <button
-              key={tab.id}
-              ref={attachHapticRef}
-              type="button"
-              role="tab"
-              id={`tab-${tab.id}`}
-              aria-selected={isSelected}
-              aria-controls={`view-${tab.id}`}
-              aria-label={tab.label}
-              tabIndex={isSelected ? 0 : -1}
-              onClick={() => {
-                if (suppressClickRef.current) return;
-                handleSelect(tab.id, tab.path);
-              }}
-              className={`relative z-10 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-w-[82px] h-[50px] sm:h-[34px] sm:min-w-[88px] sm:px-3.5 rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400 dark:focus-visible:ring-stone-500 ${
-                isDragging ? "!cursor-grabbing" : "!cursor-pointer"
-              } ${
-                isHighlighted
-                  ? "text-stone-950 dark:text-white"
-                  : "text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200"
-              }`}
-            >
-              <Icon
-                active={isHighlighted}
-                className="w-[19px] h-[19px] sm:w-[15px] sm:h-[15px] shrink-0 transition-transform duration-200"
-              />
-              <span
-                className={`text-[10.5px] sm:text-[13px] leading-none tracking-[-0.01em] ${
-                  isHighlighted ? "font-semibold" : "font-medium"
+          {TABS.map((tab, tabIdx) => {
+            const isSelected = activeTab === tab.id;
+            const isHighlighted = highlightedIndex === tabIdx;
+            const { Icon } = tab;
+            return (
+              <button
+                key={tab.id}
+                ref={attachHapticRef}
+                type="button"
+                role="tab"
+                id={`tab-${tab.id}`}
+                aria-selected={isSelected}
+                aria-controls={`view-${tab.id}`}
+                aria-label={tab.label}
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => {
+                  if (suppressClickRef.current) return;
+                  handleSelect(tab.id, tab.path);
+                }}
+                className={`relative z-10 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-w-[78px] h-[48px] sm:h-[34px] sm:min-w-[84px] sm:px-3.5 rounded-full transition-colors duration-200 focus:outline-none mori-home-focus-ring ${
+                  isDragging ? "!cursor-grabbing" : "!cursor-pointer"
+                } ${
+                  isHighlighted
+                    ? "text-[var(--mori-text)]"
+                    : "text-[var(--mori-text-muted)] hover:text-[var(--mori-text)]"
                 }`}
               >
-                {tab.label}
-              </span>
-            </button>
-          );
-        })}
+                <Icon
+                  active={isHighlighted}
+                  className="w-[18px] h-[18px] sm:w-[14px] sm:h-[14px] shrink-0 transition-transform duration-200"
+                />
+                <span
+                  className={`inline-flex items-center text-[10.5px] sm:text-[13px] leading-none tracking-[-0.01em] ${
+                    isHighlighted ? "font-semibold" : "font-medium"
+                  }`}
+                >
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

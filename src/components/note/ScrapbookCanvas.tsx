@@ -2,7 +2,15 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Dialog } from "@mui/material";
-import { getNotePaperLabel, getNoteSurfaceStyle } from "@/lib/notePaper";
+import {
+  formatNoteColor,
+  getNoteBaseColor,
+  getNotePaperLabel,
+  getNoteSurfaceStyle,
+  isPaperNoteColor,
+  PAPER_DARK_COLOR,
+  PAPER_LIGHT_COLOR,
+} from "@/lib/notePaper";
 import {
   CloudUploadOutlined,
   AddRounded,
@@ -3604,16 +3612,28 @@ const ScrapbookCanvas: React.FC<ScrapbookCanvasProps> = ({
   const dotColor = isDark
     ? "rgba(255, 255, 255, 0.14)"
     : "rgba(28, 25, 23, 0.12)";
-  const bgStyle: React.CSSProperties = {
-    backgroundColor: color,
-    ...(showDots
+  const baseColor = getNoteBaseColor(color);
+  const isPaper = isPaperNoteColor(color);
+  const baseSurfaceStyle = getNoteSurfaceStyle(color, 380);
+  const bgStyle: React.CSSProperties = showDots
+    ? baseSurfaceStyle.backgroundImage
       ? {
+          ...baseSurfaceStyle,
+          backgroundImage: `radial-gradient(${dotColor} 1.25px, transparent 1.25px), ${baseSurfaceStyle.backgroundImage}`,
+          backgroundSize: `${dotSpacing}px ${dotSpacing}px, ${baseSurfaceStyle.backgroundSize || "380px 380px"}`,
+          backgroundPosition: `${viewport.x}px ${viewport.y}px, 0 0`,
+          backgroundRepeat: `repeat, ${baseSurfaceStyle.backgroundRepeat || "repeat"}`,
+          ...(baseSurfaceStyle.backgroundBlendMode
+            ? { backgroundBlendMode: `normal, ${baseSurfaceStyle.backgroundBlendMode}` }
+            : {}),
+        }
+      : {
+          ...baseSurfaceStyle,
           backgroundImage: `radial-gradient(${dotColor} 1.25px, transparent 1.25px)`,
           backgroundSize: `${dotSpacing}px ${dotSpacing}px`,
           backgroundPosition: `${viewport.x}px ${viewport.y}px`,
         }
-      : {}),
-  };
+    : baseSurfaceStyle;
 
   const pillClass = isDark
     ? "bg-white/[0.08] text-white border-white/[0.14] backdrop-blur-md"
@@ -6054,7 +6074,7 @@ const ScrapbookCanvas: React.FC<ScrapbookCanvasProps> = ({
             className="fixed inset-x-0 z-40 flex justify-center px-3 pointer-events-none"
           >
             <div
-              style={{ backgroundColor: color }}
+              style={{ backgroundColor: baseColor }}
               className={`pointer-events-auto flex items-center gap-1 px-2 py-1.5 rounded-full border max-w-full overflow-x-auto no-scrollbar ${surfacePopoverClass}`}
             >
               {/* Pen */}
@@ -6224,28 +6244,33 @@ const ScrapbookCanvas: React.FC<ScrapbookCanvasProps> = ({
                 : "max(3.9rem, calc(env(safe-area-inset-top) + 3.35rem))",
               right: isCompactViewport ? 14 : 24,
               width: 248,
-              backgroundColor: color,
+              backgroundColor: baseColor,
             }}
             className={`fixed z-50 p-2.5 rounded-[20px] border ${surfacePopoverClass}`}
           >
             <div className="grid grid-cols-6 gap-2">
               {colors.map((c) => {
+                const swatchColor = formatNoteColor(c, isPaper);
                 const isDotDark = isDarkHexColor(c);
-                const isSelected = color.toLowerCase() === c.toLowerCase();
-                const paperLabel = getNotePaperLabel(c);
+                const normalizedBase = baseColor.toLowerCase();
+                const isSelected =
+                  normalizedBase === c.toLowerCase() ||
+                  (c === "#ffffff" && normalizedBase === PAPER_LIGHT_COLOR) ||
+                  (c === "#1c1917" && normalizedBase === PAPER_DARK_COLOR);
+                const paperLabel = getNotePaperLabel(swatchColor);
                 return (
                   <button
                     key={c}
                     type="button"
                     onClick={() => {
                       triggerHaptic("light");
-                      onColorChange(c);
+                      onColorChange(swatchColor);
                     }}
-                    style={getNoteSurfaceStyle(c, 96)}
+                    style={getNoteSurfaceStyle(swatchColor, 96)}
                     title={paperLabel ?? undefined}
                     aria-label={
                       paperLabel
-                        ? `Select ${paperLabel.toLowerCase()} background`
+                        ? `Select ${c} with ${paperLabel.toLowerCase()}`
                         : `Select color ${c}`
                     }
                     className={`w-7 h-7 rounded-full flex items-center justify-center border transition-all duration-150 ease-out hover:scale-110 active:scale-95 cursor-pointer ${
@@ -6269,6 +6294,47 @@ const ScrapbookCanvas: React.FC<ScrapbookCanvasProps> = ({
                 );
               })}
             </div>
+
+            <div
+              className={`mt-2.5 pt-2 border-t flex items-center justify-between gap-2 ${
+                isDark ? "border-white/10" : "border-black/[0.08]"
+              }`}
+            >
+              <span className="text-[12px] font-medium select-none">
+                Paper texture
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isPaper}
+                aria-label="Toggle paper texture"
+                onClick={() => {
+                  triggerHaptic("light");
+                  onColorChange(formatNoteColor(baseColor, !isPaper));
+                }}
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-200 cursor-pointer ${
+                  isPaper
+                    ? isDark
+                      ? "bg-white border-white"
+                      : "bg-stone-900 border-stone-900"
+                    : isDark
+                    ? "bg-white/10 border-white/20"
+                    : "bg-black/[0.08] border-black/10"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full transition-transform duration-200 ${
+                    isPaper
+                      ? isDark
+                        ? "translate-x-[18px] bg-stone-900"
+                        : "translate-x-[18px] bg-white"
+                      : isDark
+                      ? "translate-x-[3px] bg-white/80"
+                      : "translate-x-[3px] bg-stone-700"
+                  }`}
+                />
+              </button>
+            </div>
           </div>
         )}
 
@@ -6285,7 +6351,7 @@ const ScrapbookCanvas: React.FC<ScrapbookCanvasProps> = ({
           >
             <form
               onSubmit={handleSubmitPrompt}
-              style={{ maxWidth: 420, backgroundColor: color }}
+              style={{ maxWidth: 420, backgroundColor: baseColor }}
               className={`pointer-events-auto w-full rounded-[20px] border p-3 space-y-2 ${surfacePopoverClass}`}
             >
               <div className="flex items-center justify-between gap-2">

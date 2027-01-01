@@ -14,6 +14,7 @@ import {
 import { Dialog } from "@mui/material";
 import { useAppDispatch, useAppSelector } from "@/store/Index";
 import { useAppHydrated } from "@/providers/AppProviders";
+import { useMounted } from "@/lib/useMounted";
 import { MORI_NEW_TASK_EVENT } from "@/lib/shortcuts";
 import { useTimeFormat } from "@/lib/useTimeFormat";
 import {
@@ -82,7 +83,9 @@ export { ModernTimePicker };
 // ---------------------------------------------------------------------------
 const TasksView: React.FC = () => {
   const dispatch = useAppDispatch();
+  const mounted = useMounted();
   const isHydrated = useAppHydrated();
+  const isReady = mounted && isHydrated;
   const { tasks, suggestedTodos, suggestedNoteTitle } =
     useAppSelector((state) => state.tasks);
 
@@ -660,7 +663,7 @@ const TasksView: React.FC = () => {
       className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))]"
     >
       {/* Tag Filter Chips */}
-      {taskTags.length > 1 && (
+      {isReady && taskTags.length > 1 && (
         <div className="flex items-center justify-start gap-2 sm:gap-1.5 overflow-x-auto no-scrollbar py-2.5 -my-1.5 -mx-5 px-5 sm:mx-0 sm:px-2 mb-3 sm:mb-4 scroll-smooth select-none">
           {taskTags.map((tag) => {
             const isSelected = effectiveSelectedTaskTag === tag;
@@ -961,7 +964,7 @@ const TasksView: React.FC = () => {
             <div className="border-b border-stone-100 dark:border-stone-800/80 my-5 sm:my-6" />
 
             {/* Section 1: OVERDUE */}
-            {overdueTasks.length > 0 && (
+            {isReady && overdueTasks.length > 0 && (
               <div>
                 <div className="flex items-center justify-between gap-2 mb-3.5">
                   <div className="flex items-center gap-2">
@@ -1014,7 +1017,7 @@ const TasksView: React.FC = () => {
             )}
 
             {/* Section 2: TODAY */}
-            {(todayTasks.length > 0 || hasAnyTasks) && (
+            {isReady && (todayTasks.length > 0 || hasAnyTasks) && (
               <div>
                 <div className="flex items-center justify-between gap-2 mb-3.5">
                   <div className="flex items-center gap-2">
@@ -1071,15 +1074,6 @@ const TasksView: React.FC = () => {
                       />
                     ))}
                   </div>
-                ) : !isHydrated ? (
-                  <div className="space-y-3 py-2" aria-busy="true">
-                    {[0, 1].map((idx) => (
-                      <div key={idx} className="flex items-center gap-3 animate-pulse">
-                        <span className="w-5 h-5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] shrink-0" />
-                        <span className={`h-3.5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] ${idx === 0 ? "w-2/3" : "w-1/2"}`} />
-                      </div>
-                    ))}
-                  </div>
                 ) : (
                   <p className="text-xs text-stone-400 dark:text-stone-500 py-1">
                     No tasks scheduled for today.
@@ -1093,7 +1087,7 @@ const TasksView: React.FC = () => {
             )}
 
             {/* Section 3: THIS WEEK */}
-            {weekTasks.length > 0 && (
+            {isReady && weekTasks.length > 0 && (
               <div>
                 <div className="flex items-center gap-2 mb-3.5">
                   <span className="text-[11px] font-bold tracking-wider uppercase text-stone-700 dark:text-stone-300">
@@ -1132,7 +1126,7 @@ const TasksView: React.FC = () => {
             )}
 
             {/* Section 4: LATER */}
-            {laterTasks.length > 0 && (
+            {isReady && laterTasks.length > 0 && (
               <div>
                 <div className="flex items-center gap-2 mb-3.5">
                   <span className="text-[11px] font-bold tracking-wider uppercase text-stone-700 dark:text-stone-300">
@@ -1171,7 +1165,7 @@ const TasksView: React.FC = () => {
             )}
 
             {/* Section 5: COMPLETED */}
-            {completedTasks.length > 0 && (
+            {isReady && completedTasks.length > 0 && (
               <div>
                 <button
                   type="button"
@@ -1227,9 +1221,22 @@ const TasksView: React.FC = () => {
               </div>
             )}
 
-            {/* Empty state when there are no tasks yet */}
-            {!hasAnyTasks &&
-              (isHydrated ? (
+            {/* Loading placeholder before hydration, or empty state when there are no tasks yet */}
+            {!isReady ? (
+              <div className="space-y-3 py-2" aria-busy="true">
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="flex items-center gap-3 animate-pulse">
+                    <span className="w-5 h-5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] shrink-0" />
+                    <span
+                      className={`h-3.5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] ${
+                        idx === 0 ? "w-3/4" : idx === 1 ? "w-1/2" : "w-2/3"
+                      }`}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              !hasAnyTasks && (
                 <div className="py-2">
                   <p className="text-sm font-medium text-stone-600 dark:text-stone-400">
                     No tasks yet
@@ -1238,20 +1245,8 @@ const TasksView: React.FC = () => {
                     Add a task above to start organizing your to-dos.
                   </p>
                 </div>
-              ) : (
-                <div className="space-y-3 py-2" aria-busy="true">
-                  {[0, 1, 2].map((idx) => (
-                    <div key={idx} className="flex items-center gap-3 animate-pulse">
-                      <span className="w-5 h-5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] shrink-0" />
-                      <span
-                        className={`h-3.5 rounded-full bg-stone-900/[0.08] dark:bg-white/[0.1] ${
-                          idx === 0 ? "w-3/4" : idx === 1 ? "w-1/2" : "w-2/3"
-                        }`}
-                      />
-                    </div>
-                  ))}
-                </div>
-              ))}
+              )
+            )}
           </div>
         </div>
 
@@ -1259,14 +1254,18 @@ const TasksView: React.FC = () => {
         <aside className="w-full lg:w-[340px] xl:w-[360px] shrink-0 flex flex-col gap-5">
           {/* Gemini Task Summary Card */}
           <TaskSummaryCard
-            tasks={activeTasks}
-            overdueCount={overdueTasks.length}
-            todayPendingCount={todayTasks.filter((t) => !t.completed).length}
-            totalTodayCount={totalTodayCount}
-            completedCount={activeTasks.filter((t) => t.completed).length}
-            weekCompletedCount={weekCompletedCount}
-            suggestedTodos={suggestedTodos}
-            suggestedNoteTitle={suggestedNoteTitle}
+            tasks={isReady ? activeTasks : []}
+            overdueCount={isReady ? overdueTasks.length : 0}
+            todayPendingCount={
+              isReady ? todayTasks.filter((t) => !t.completed).length : 0
+            }
+            totalTodayCount={isReady ? totalTodayCount : 0}
+            completedCount={
+              isReady ? activeTasks.filter((t) => t.completed).length : 0
+            }
+            weekCompletedCount={isReady ? weekCompletedCount : 0}
+            suggestedTodos={isReady ? suggestedTodos : []}
+            suggestedNoteTitle={isReady ? suggestedNoteTitle : ""}
             onAcceptSuggestion={handleAcceptSuggestion}
             onOpenGeminiSettings={() => setGeminiSettingsOpen(true)}
           />

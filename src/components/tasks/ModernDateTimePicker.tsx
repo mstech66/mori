@@ -16,6 +16,7 @@ import {
   toMinutes,
 } from "@/lib/taskSchedule";
 import { useTimeFormat } from "@/lib/useTimeFormat";
+import { useMounted } from "@/lib/useMounted";
 
 export const RepeatLoopIcon: React.FC<{
   className?: string;
@@ -114,6 +115,7 @@ export const ModernDateTimePicker: React.FC<ModernDateTimePickerProps> = ({
   const [viewDate, setViewDate] = useState(() => new Date());
   const [monthDirection, setMonthDirection] = useState<"next" | "prev" | "none">("none");
   const [is24h, setIs24h] = useTimeFormat(timeValue);
+  const mounted = useMounted();
   const popoverRef = useRef<HTMLDivElement>(null);
   const portalPopoverRef = useRef<HTMLDivElement>(null);
   const timeListRef = useRef<HTMLDivElement>(null);
@@ -146,8 +148,8 @@ export const ModernDateTimePicker: React.FC<ModernDateTimePickerProps> = ({
   }, [effectiveIsNoDate, isIsoMode, selectedIsoDate, dateValue, today]);
 
   const timeSlots = useMemo(
-    () => buildTimeSlots(is24h, isSelectedDateToday),
-    [is24h, isSelectedDateToday]
+    () => buildTimeSlots(is24h, mounted && isSelectedDateToday),
+    [is24h, mounted, isSelectedDateToday]
   );
 
   const selectedMinutes = useMemo(() => {

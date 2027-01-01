@@ -96,8 +96,11 @@ import {
   HighlightColorKey,
 } from "@/lib/richText";
 import {
+  formatNoteColor,
+  getNoteBaseColor,
   getNotePaperLabel,
   getNoteSurfaceStyle,
+  isPaperNoteColor,
   PAPER_DARK_COLOR,
   PAPER_LIGHT_COLOR,
 } from "@/lib/notePaper";
@@ -137,6 +140,8 @@ const NoteModal: React.FC = () => {
   const [title, setTitle] = useState<string>("");
   const [content, setContent] = useState<string>("");
   const [color, setColor] = useState<string>(NOTE_COLORS[0]);
+  const baseColor = getNoteBaseColor(color);
+  const isPaper = isPaperNoteColor(color);
   const [type, setType] = useState<"text" | "photo">("text");
   const [images, setImages] = useState<string[]>([]);
   const [tag, setTag] = useState<string>("");
@@ -311,9 +316,9 @@ const NoteModal: React.FC = () => {
     );
     const prevMetaContents = metas.map((m) => m.getAttribute("content"));
 
-    document.documentElement.style.backgroundColor = color;
-    document.body.style.backgroundColor = color;
-    metas.forEach((m) => m.setAttribute("content", color));
+    document.documentElement.style.backgroundColor = baseColor;
+    document.body.style.backgroundColor = baseColor;
+    metas.forEach((m) => m.setAttribute("content", baseColor));
 
     return () => {
       document.documentElement.style.backgroundColor = prevHtmlBg;
@@ -324,7 +329,7 @@ const NoteModal: React.FC = () => {
         else m.setAttribute("content", prev);
       });
     };
-  }, [open, isMobileSheet, color, sheetDragY]);
+  }, [open, isMobileSheet, color, baseColor, sheetDragY]);
   const savedRangeRef = useRef<Range | null>(null);
   const formatBarRef = useRef<HTMLDivElement | null>(null);
   const insertMenuRef = useRef<HTMLDivElement | null>(null);
@@ -340,6 +345,8 @@ const NoteModal: React.FC = () => {
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const activeNoteIdRef = useRef<string | number | undefined>(undefined);
   const lastSavedSnapshotRef = useRef<string>("");
+  const lastContentSnapshotRef = useRef<string>("");
+  const latestUpdatedAtRef = useRef<number | undefined>(undefined);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [blocks, setBlocks] = useState<NoteBlock[]>(() =>
     parseContentToBlocks("")
@@ -481,6 +488,14 @@ const NoteModal: React.FC = () => {
         data.content || ""
       );
       const mergedInitial = mergeScrapbookLayout(initBody, initLayout).trim() || null;
+      latestUpdatedAtRef.current = data.updatedAt;
+      lastContentSnapshotRef.current = JSON.stringify({
+        title: (data.title || "").trim() || null,
+        content: mergedInitial,
+        type: isPhoto ? "photo" : "text",
+        images: existingImages.filter(Boolean).slice(0, MAX_IMAGES_PER_NOTE),
+        tag: parsedInitialTag.length > 0 ? parsedInitialTag.join(" ") : undefined,
+      });
       lastSavedSnapshotRef.current = JSON.stringify({
         title: (data.title || "").trim() || null,
         content: mergedInitial,
@@ -491,6 +506,14 @@ const NoteModal: React.FC = () => {
         pinned: Boolean(data.pinned),
       });
     } else {
+
+
+
+
+
+
+      latestUpdatedAtRef.current = undefined;
+      lastContentSnapshotRef.current = "";
       lastSavedSnapshotRef.current = "";
     }
   }, [open, data]);
@@ -540,6 +563,8 @@ const NoteModal: React.FC = () => {
   }, [openFormatMenu]);
 
   const isUpdating = data.id !== undefined;
+  // color base/paper computed above
+  // isPaper computed above
   const isDark = isDarkColor(color);
 
   useEffect(() => {
@@ -770,6 +795,14 @@ const NoteModal: React.FC = () => {
       return;
     }
 
+    const contentSnapshotKey = JSON.stringify({
+      title: finalTitle,
+      content: finalContent,
+      type: cur.type,
+      images: cleanImages,
+      tag: finalTag,
+    });
+
     const snapshotKey = JSON.stringify({
       title: finalTitle,
       content: finalContent,
@@ -784,10 +817,19 @@ const NoteModal: React.FC = () => {
       return;
     }
 
+    const contentChanged = contentSnapshotKey !== lastContentSnapshotRef.current;
+    const nextUpdatedAt = contentChanged
+      ? Date.now()
+      : latestUpdatedAtRef.current ?? cur.data.updatedAt;
+    lastContentSnapshotRef.current = contentSnapshotKey;
+    latestUpdatedAtRef.current = nextUpdatedAt;
+
     if (activeNoteIdRef.current === undefined) {
       const newId = generateUuid();
       const now = Date.now();
       activeNoteIdRef.current = newId;
+
+      latestUpdatedAtRef.current = now;
       lastSavedSnapshotRef.current = snapshotKey;
       dispatch(
         noteActions.addNote({
@@ -808,6 +850,12 @@ const NoteModal: React.FC = () => {
         })
       );
     } else {
+
+
+
+
+
+
       lastSavedSnapshotRef.current = snapshotKey;
       dispatch(
         noteActions.updateNote({
@@ -824,7 +872,7 @@ const NoteModal: React.FC = () => {
           tag: finalTag,
           pinned: cur.pinned,
           createdAt: cur.data.createdAt,
-          updatedAt: Date.now(),
+          updatedAt: nextUpdatedAt,
         })
       );
     }
@@ -1151,9 +1199,21 @@ const NoteModal: React.FC = () => {
         if (typeof el.blockIndex === "number") {
           blockIndicesToRemove.add(el.blockIndex);
         } else {
+
+
+
+
+
+
           urlsToDismiss.push(el.url);
         }
       } else {
+
+
+
+
+
+
         blockIndicesToRemove.add(el.blockIndex);
       }
     }
@@ -1369,7 +1429,7 @@ const NoteModal: React.FC = () => {
                     "& .MuiBackdrop-root": {
                       top: "-200px",
                       bottom: "-200px",
-                      backgroundColor: color,
+                      backgroundColor: baseColor,
                     },
                   }
                 : {}),
@@ -1405,7 +1465,7 @@ const NoteModal: React.FC = () => {
               margin: 0,
               boxShadow:
                 open && sheetDragY <= 0
-                  ? `0 -200px 0 0 ${color}, 0 200px 0 0 ${color}`
+                  ? `0 -200px 0 0 ${baseColor}, 0 200px 0 0 ${baseColor}`
                   : "none",
               transform:
                 sheetDragY > 0 ? `translate3d(0, ${sheetDragY}px, 0)` : undefined,
@@ -1530,6 +1590,12 @@ const NoteModal: React.FC = () => {
                 saveNoteHandler();
                 window.setTimeout(() => setSheetDragY(0), 260);
               } else {
+
+
+
+
+
+
                 setSheetDragY(0);
               }
             }}
@@ -1565,6 +1631,12 @@ const NoteModal: React.FC = () => {
                   if (openFormatMenu === "aa") {
                     setOpenFormatMenu(null);
                   } else {
+
+
+
+
+
+
                     savedRangeRef.current =
                       blockEditorRef.current?.captureSelection() ?? null;
                     setOpenFormatMenu("aa");
@@ -1677,6 +1749,12 @@ const NoteModal: React.FC = () => {
                   if (openFormatMenu === "highlight") {
                     setOpenFormatMenu(null);
                   } else {
+
+
+
+
+
+
                     savedRangeRef.current =
                       blockEditorRef.current?.captureSelection() ?? null;
                     setOpenFormatMenu("highlight");
@@ -1729,7 +1807,7 @@ const NoteModal: React.FC = () => {
                 }`}
               >
                 <div
-                  style={{ backgroundColor: color }}
+                  style={{ backgroundColor: baseColor }}
                   className={`p-2 rounded-[18px] border grid grid-cols-4 gap-1.5 ${
                     isDark
                       ? "border-white/15 text-white"
@@ -1786,6 +1864,12 @@ const NoteModal: React.FC = () => {
                   if (openFormatMenu === "color") {
                     setOpenFormatMenu(null);
                   } else {
+
+
+
+
+
+
                     savedRangeRef.current =
                       blockEditorRef.current?.captureSelection() ?? null;
                     setOpenFormatMenu("color");
@@ -1826,7 +1910,7 @@ const NoteModal: React.FC = () => {
                 }`}
               >
                 <div
-                  style={{ backgroundColor: color }}
+                  style={{ backgroundColor: baseColor }}
                   className={`p-2 rounded-[18px] border grid grid-cols-5 gap-1.5 ${
                     isDark
                       ? "border-white/15 text-white"
@@ -2205,7 +2289,7 @@ const NoteModal: React.FC = () => {
               />
             </button>
 
-            {/* Floating Color Palette Card - Smooth Animated 2x6 Grid */}
+            {/* Floating Color Palette Card - Smooth Animated 2x6 Grid + Paper Toggle */}
             <div
               className={`absolute right-0 top-full pt-1.5 z-50 w-[248px] transition-all duration-200 ease-out origin-top-right ${
                 isColorExpanded
@@ -2221,12 +2305,59 @@ const NoteModal: React.FC = () => {
                     : "bg-white/95 border-black/10 text-stone-800"
                 }`}
               >
+                {/* Paper Texture Material Toggle */}
+                <div
+                  className={`mb-2.5 pb-2 border-b flex items-center justify-between gap-2 ${
+                    isDark ? "border-white/10" : "border-black/[0.08]"
+                  }`}
+                >
+                  <span className="text-[12px] font-medium select-none">
+                    Paper texture
+                  </span>
+                  <button
+                    ref={attachHapticRef}
+                    type="button"
+                    role="switch"
+                    aria-checked={isPaper}
+                    aria-label="Toggle paper texture"
+                    onClick={() => {
+                      triggerHaptic("light");
+                      setColor(formatNoteColor(baseColor, !isPaper));
+                    }}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-200 cursor-pointer ${
+                      isPaper
+                        ? isDark
+                          ? "bg-white border-white"
+                          : "bg-stone-900 border-stone-900"
+                        : isDark
+                        ? "bg-white/10 border-white/20"
+                        : "bg-black/[0.08] border-black/10"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 rounded-full transition-transform duration-200 ${
+                        isPaper
+                          ? isDark
+                            ? "translate-x-[18px] bg-stone-900"
+                            : "translate-x-[18px] bg-white"
+                          : isDark
+                          ? "translate-x-[3px] bg-white/80"
+                          : "translate-x-[3px] bg-stone-700"
+                      }`}
+                    />
+                  </button>
+                </div>
                 {/* 2 Rows x 6 Columns Color Grid */}
                 <div className="grid grid-cols-6 gap-2">
                   {NOTE_COLORS.map((c) => {
+                    const swatchColor = formatNoteColor(c, isPaper);
                     const isDotDark = isDarkColor(c);
-                    const isSelected = color === c;
-                    const paperLabel = getNotePaperLabel(c);
+                    const normalizedBase = baseColor.toLowerCase();
+                    const isSelected =
+                      normalizedBase === c.toLowerCase() ||
+                      (c === "#ffffff" && normalizedBase === PAPER_LIGHT_COLOR) ||
+                      (c === "#1c1917" && normalizedBase === PAPER_DARK_COLOR);
+                    const paperLabel = getNotePaperLabel(swatchColor);
                     return (
                       <button
                         key={c}
@@ -2234,13 +2365,13 @@ const NoteModal: React.FC = () => {
                         type="button"
                         onClick={() => {
                           triggerHaptic("light");
-                          setColor(c);
+                          setColor(swatchColor);
                         }}
-                        style={getNoteSurfaceStyle(c, 96)}
+                        style={getNoteSurfaceStyle(swatchColor, 96)}
                         title={paperLabel ?? undefined}
                         aria-label={
                           paperLabel
-                            ? `Select ${paperLabel.toLowerCase()} background`
+                            ? `Select ${c} with ${paperLabel.toLowerCase()}`
                             : `Select color ${c}`
                         }
                         className={`w-7 h-7 rounded-full flex items-center justify-center border transition-all duration-150 ease-out hover:scale-115 active:scale-95 ${
@@ -2897,6 +3028,12 @@ const NoteModal: React.FC = () => {
                       }
                       setTagDraft(trailing);
                     } else {
+
+
+
+
+
+
                       setTagDraft(val);
                     }
                   }}
@@ -2960,6 +3097,12 @@ const NoteModal: React.FC = () => {
           if (openedAsScrapbook) {
             saveNoteHandler();
           } else {
+
+
+
+
+
+
             setScrapbookOpen(false);
           }
         }}

@@ -134,7 +134,7 @@ const noteSlice = createSlice({
           updated.pinOrder = undefined;
         }
         // If modified with a new updatedAt timestamp, bubble note to top of list
-        if (action.payload.updatedAt) {
+        if (action.payload.updatedAt && action.payload.updatedAt !== existing.updatedAt) {
           state.notes.splice(index, 1);
           state.notes.unshift(updated);
         } else {
@@ -172,20 +172,17 @@ const noteSlice = createSlice({
           note.pinned = false;
           note.pinOrder = undefined;
         }
-        note.updatedAt = Date.now();
       }
     },
     reorderPinnedNotes(
       state,
       action: PayloadAction<{ orderedIds: Array<string | number> }>
     ) {
-      const now = Date.now();
       const noteById = new Map(state.notes.map((n) => [String(n.id), n]));
       action.payload.orderedIds.forEach((id, idx) => {
         const note = noteById.get(String(id));
         if (note && note.pinned && note.pinOrder !== idx) {
           note.pinOrder = idx;
-          note.updatedAt = now;
         }
       });
     },

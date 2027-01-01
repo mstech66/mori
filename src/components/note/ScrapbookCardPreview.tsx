@@ -11,7 +11,7 @@ import {
 import { parseContentToBlocks } from "@/lib/noteContent";
 import { parseGoogleMapsUrl } from "@/lib/googleMaps";
 import { getLinkDomain } from "@/lib/links";
-import { getNotePaperImage } from "@/lib/notePaper";
+import { getNoteSurfaceStyle } from "@/lib/notePaper";
 import ScrapbookIcon from "./ScrapbookIcon";
 
 interface ScrapbookCardPreviewProps {
@@ -391,34 +391,31 @@ const ScrapbookCardPreview: React.FC<ScrapbookCardPreviewProps> = ({
     }
   };
 
-  const paperImage = getNotePaperImage(noteColor);
+  const surfaceStyle = getNoteSurfaceStyle(noteColor, 320);
   const showGrid = layout.showGrid !== false;
+  const composedStyle: React.CSSProperties = {
+    height: PREVIEW_HEIGHT,
+    ...surfaceStyle,
+  };
+
+  if (showGrid) {
+    if (surfaceStyle.backgroundImage) {
+      composedStyle.backgroundImage = `radial-gradient(${dotColor} 1px, transparent 1px), ${surfaceStyle.backgroundImage}`;
+      composedStyle.backgroundSize = `12px 12px, ${surfaceStyle.backgroundSize || "320px 320px"}`;
+      composedStyle.backgroundRepeat = `repeat, ${surfaceStyle.backgroundRepeat || "repeat"}`;
+      if (surfaceStyle.backgroundBlendMode) {
+        composedStyle.backgroundBlendMode = `normal, ${surfaceStyle.backgroundBlendMode}`;
+      }
+    } else {
+      composedStyle.backgroundImage = `radial-gradient(${dotColor} 1px, transparent 1px)`;
+      composedStyle.backgroundSize = "12px 12px";
+    }
+  }
 
   return (
     <div
       ref={containerRef}
-      style={{
-        height: PREVIEW_HEIGHT,
-        backgroundColor: noteColor,
-        ...(showGrid && paperImage
-          ? {
-              backgroundImage: `radial-gradient(${dotColor} 1px, transparent 1px), url("${paperImage}")`,
-              backgroundSize: "12px 12px, 320px 320px",
-              backgroundRepeat: "repeat, repeat",
-            }
-          : showGrid
-          ? {
-              backgroundImage: `radial-gradient(${dotColor} 1px, transparent 1px)`,
-              backgroundSize: "12px 12px",
-            }
-          : paperImage
-          ? {
-              backgroundImage: `url("${paperImage}")`,
-              backgroundSize: "320px 320px",
-              backgroundRepeat: "repeat",
-            }
-          : {}),
-      }}
+      style={composedStyle}
       className="relative w-full overflow-hidden pointer-events-none select-none"
     >
       <div

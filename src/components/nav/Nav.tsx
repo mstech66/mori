@@ -182,18 +182,18 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
 
 
   return (
-    <nav className="w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4 sm:py-6 flex items-center justify-between gap-3 sm:gap-2">
-      <span className="inline-flex items-center h-9 font-google-sans text-xl sm:text-2xl font-semibold leading-none tracking-[-0.03em] text-stone-900 dark:text-stone-100 select-none shrink-0">
+    <nav className="relative w-full max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-2">
+      <span className="inline-flex items-center h-9 font-google-sans text-xl sm:text-2xl font-semibold leading-none tracking-[-0.03em] text-[var(--mori-text)] select-none shrink-0">
         mori.
       </span>
 
-      {/* Home, Tasks & Notes navigation (floating glass tab bar on mobile, inline pill on sm+) */}
+      {/* Home, Tasks & Notes navigation (floating bar on mobile, centred inline pill on sm+) */}
       <SegmentedSwitch
         initialTab={initialTab}
-        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-0 mx-auto w-fit z-40 sm:relative sm:bottom-auto sm:inset-x-auto sm:mx-0 sm:ml-6 sm:mr-auto"
+        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-0 mx-auto w-fit max-w-[calc(100vw-24px)] z-40 sm:absolute sm:bottom-auto sm:left-1/2 sm:-translate-x-1/2 sm:inset-x-auto sm:mx-0"
       />
 
-      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+      <div className="relative flex items-center gap-2 sm:gap-2.5 shrink-0">
         {mounted &&
           (!isOnline ||
             (syncPill.phase !== "hidden" &&
@@ -243,10 +243,10 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
                 ? "Cloud sync failed — changes saved locally"
                 : "All notes and tasks synced"
             }
-            className={`hidden sm:inline-flex items-center rounded-full text-[11px] font-medium select-none overflow-hidden whitespace-nowrap transition-[max-width,padding,opacity,transform,border-color] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] origin-right ${
+            className={`hidden sm:inline-flex sm:absolute sm:right-full sm:mr-2.5 items-center rounded-full text-[11px] font-medium select-none overflow-hidden whitespace-nowrap transition-[max-width,padding,opacity,transform,border-color] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] origin-right ${
               syncPill.phase === "open"
-                ? "mori-glass-pill max-w-[140px] px-2.5 py-1 gap-1.5 opacity-100 scale-100 text-stone-700 dark:text-stone-200"
-                : "max-w-0 px-0 py-1 gap-0 opacity-0 scale-75 border border-transparent bg-transparent text-stone-600 dark:text-stone-300 pointer-events-none"
+                ? "mori-glass-pill max-w-[140px] px-3 py-1.5 gap-1.5 opacity-100 scale-100 text-[var(--mori-text-muted)]"
+                : "max-w-0 px-0 py-1 gap-0 opacity-0 scale-75 border border-transparent bg-transparent text-[var(--mori-text-muted)] pointer-events-none"
             }`}
           >
             <span className="relative flex h-2 w-2 shrink-0 items-center justify-center">
@@ -302,7 +302,7 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
             }}
             aria-label="Voice capture (V)"
             title="Voice capture — speak to create a note or tasks (V)"
-            className="w-9 h-9 rounded-full mori-liquid-icon flex items-center justify-center active:scale-[0.95] cursor-pointer select-none"
+            className="w-9 h-9 rounded-full bg-[var(--mori-surface)] border border-[var(--mori-border)] text-[var(--mori-text)] hover:bg-[var(--mori-surface-subtle)] hover:border-[var(--mori-border-strong)] flex items-center justify-center transition-colors cursor-pointer select-none mori-home-focus-ring"
           >
             <KeyboardVoiceRounded className="!text-[18px]" />
           </button>
@@ -318,7 +318,7 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
             }}
             aria-label={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
             title={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
-            className="relative w-9 h-9 rounded-full mori-liquid-icon flex items-center justify-center active:scale-[0.95] cursor-pointer select-none"
+            className="relative w-9 h-9 rounded-full bg-[var(--mori-surface)] border border-[var(--mori-border)] text-[var(--mori-text)] hover:bg-[var(--mori-surface-subtle)] hover:border-[var(--mori-border-strong)] flex items-center justify-center transition-colors cursor-pointer select-none mori-home-focus-ring"
           >
             <LightModeOutlined
               className={`!text-[18px] absolute transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -345,7 +345,7 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
                 if (session?.user) setProfileOpen(true);
               }}
               aria-label="Open user profile"
-              className="w-9 h-9 rounded-full overflow-hidden mori-glass-pill flex items-center justify-center text-xs font-bold text-stone-700 dark:text-stone-200 hover:ring-2 hover:ring-white/80 dark:hover:ring-white/25 transition-all cursor-pointer"
+              className="w-9 h-9 rounded-full overflow-hidden bg-[var(--mori-surface)] border border-[var(--mori-border)] hover:border-[var(--mori-border-strong)] flex items-center justify-center text-xs font-bold text-[var(--mori-text)] transition-colors cursor-pointer mori-home-focus-ring"
             >
               <UserAvatar
                 src={displayedUser.image}
@@ -356,7 +356,7 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
           ) : sessionPending ? (
             <div
               aria-hidden="true"
-              className="w-9 h-9 rounded-full mori-glass-pill"
+              className="w-9 h-9 rounded-full bg-[var(--mori-surface)] border border-[var(--mori-border)]"
             />
           ) : (
             <button
@@ -364,7 +364,7 @@ const Nav: React.FC<NavProps> = ({ initialTab }) => {
               onClick={() => setAuthOpen(true)}
               aria-label="Sign in"
               title="Sign in"
-              className="w-9 h-9 rounded-full mori-liquid-icon flex items-center justify-center cursor-pointer"
+              className="w-9 h-9 rounded-full bg-[var(--mori-surface)] border border-[var(--mori-border)] text-[var(--mori-text)] hover:bg-[var(--mori-surface-subtle)] hover:border-[var(--mori-border-strong)] flex items-center justify-center transition-colors cursor-pointer mori-home-focus-ring"
             >
               <PersonOutline className="!text-[18px]" />
             </button>

@@ -22,6 +22,7 @@ import {
   RichInlineNode,
   splitHeadingPrefix,
 } from "@/lib/richText";
+import { getShortLinkDomain } from "@/lib/links";
 import { isGoogleMapsUrl } from "@/lib/googleMaps";
 import InlineMapCard, { InlineMapPill } from "./InlineMapCard";
 import InlineFlightCard from "./InlineFlightCard";
@@ -34,6 +35,7 @@ interface NoteContentRendererProps {
   bleedBlocks?: boolean;
   bleedNoteColor?: string;
   fontScale?: number;
+  compactLinks?: boolean;
   className?: string;
 }
 
@@ -501,7 +503,8 @@ const renderRichNodes = (
   isDark: boolean,
   variant: "card" | "modal",
   keyPrefix: string,
-  fontScale?: number
+  fontScale?: number,
+  compactLinks?: boolean
 ): React.ReactNode =>
   nodes.map((node, i) => {
     const key = `${keyPrefix}-${i}`;
@@ -509,13 +512,13 @@ const renderRichNodes = (
       case "bold":
         return (
           <strong key={key} className="font-bold">
-            {renderRichNodes(node.children, isDark, variant, key, fontScale)}
+            {renderRichNodes(node.children, isDark, variant, key, fontScale, compactLinks)}
           </strong>
         );
       case "italic":
         return (
           <em key={key} className="italic">
-            {renderRichNodes(node.children, isDark, variant, key, fontScale)}
+            {renderRichNodes(node.children, isDark, variant, key, fontScale, compactLinks)}
           </em>
         );
       case "highlight": {
@@ -526,7 +529,7 @@ const renderRichNodes = (
             style={{ backgroundColor: bg, color: "inherit" }}
             className="rounded-[3px] px-[2px]"
           >
-            {renderRichNodes(node.children, isDark, variant, key, fontScale)}
+            {renderRichNodes(node.children, isDark, variant, key, fontScale, compactLinks)}
           </mark>
         );
       }
@@ -534,7 +537,7 @@ const renderRichNodes = (
         const color = getFontColorHex(node.color, isDark);
         return (
           <span key={key} style={color ? { color } : undefined}>
-            {renderRichNodes(node.children, isDark, variant, key, fontScale)}
+            {renderRichNodes(node.children, isDark, variant, key, fontScale, compactLinks)}
           </span>
         );
       }
@@ -553,7 +556,7 @@ const renderRichNodes = (
                 : undefined
             }
           >
-            {renderRichNodes(node.children, isDark, variant, key, fontScale)}
+            {renderRichNodes(node.children, isDark, variant, key, fontScale, compactLinks)}
           </span>
         );
       }
@@ -593,13 +596,21 @@ const renderRichNodes = (
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
-            className={`cursor-pointer break-words underline underline-offset-2 decoration-1 transition-colors ${
-              isDark
-                ? "text-sky-200 hover:text-white"
-                : "text-blue-700 hover:text-blue-900"
-            }`}
+            className={
+              compactLinks
+                ? `inline-flex items-center px-1.5 py-[1px] rounded-full text-[10px] font-medium no-underline transition-opacity hover:opacity-80 ${
+                    isDark
+                      ? "bg-white/15 text-white/90"
+                      : "bg-black/[0.08] text-stone-800"
+                  }`
+                : `cursor-pointer break-words underline underline-offset-2 decoration-1 transition-colors ${
+                    isDark
+                      ? "text-sky-200 hover:text-white"
+                      : "text-blue-700 hover:text-blue-900"
+                  }`
+            }
           >
-            {node.value}
+            {compactLinks ? getShortLinkDomain(node.href) : node.value}
           </a>
         );
       case "text":
@@ -631,7 +642,8 @@ const renderInlineSegment = (
   index: number,
   isDark: boolean,
   variant: "card" | "modal",
-  fontScale?: number
+  fontScale?: number,
+  compactLinks?: boolean
 ) => {
   if (segment.type === "map") {
     return (
@@ -701,13 +713,21 @@ const renderInlineSegment = (
         rel="noopener noreferrer"
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
-        className={`cursor-pointer break-words underline underline-offset-2 decoration-1 transition-colors ${
-          isDark
-            ? "text-sky-200 hover:text-white"
-            : "text-blue-700 hover:text-blue-900"
-        }`}
+        className={
+          compactLinks
+            ? `inline-flex items-center px-1.5 py-[1px] rounded-full text-[10px] font-medium no-underline transition-opacity hover:opacity-80 ${
+                isDark
+                  ? "bg-white/15 text-white/90"
+                  : "bg-black/[0.08] text-stone-800"
+              }`
+            : `cursor-pointer break-words underline underline-offset-2 decoration-1 transition-colors ${
+                isDark
+                  ? "text-sky-200 hover:text-white"
+                  : "text-blue-700 hover:text-blue-900"
+              }`
+        }
       >
-        {segment.value}
+        {compactLinks ? getShortLinkDomain(segment.href) : segment.value}
       </a>
     );
   }
@@ -727,7 +747,7 @@ const renderInlineSegment = (
             : "whitespace-pre-wrap break-words"
         }
       >
-        {renderRichNodes(parseRichInline(segment.value), isDark, variant, `seg-${index}`, fontScale)}
+        {renderRichNodes(parseRichInline(segment.value), isDark, variant, `seg-${index}`, fontScale, compactLinks)}
       </span>
     );
   }
@@ -760,13 +780,13 @@ const renderInlineSegment = (
               }
               className={`block ${headingClasses[heading]}`}
             >
-              {renderRichNodes(nodes, isDark, variant, `seg-${index}-${lineIdx}`, fontScale)}
+              {renderRichNodes(nodes, isDark, variant, `seg-${index}-${lineIdx}`, fontScale, compactLinks)}
             </span>
           );
         }
         return (
           <React.Fragment key={lineIdx}>
-            {renderRichNodes(nodes, isDark, variant, `seg-${index}-${lineIdx}`, fontScale)}
+            {renderRichNodes(nodes, isDark, variant, `seg-${index}-${lineIdx}`, fontScale, compactLinks)}
             {lineIdx < lines.length - 1 ? "\n" : null}
           </React.Fragment>
         );
@@ -782,6 +802,7 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
   bleedBlocks = false,
   bleedNoteColor,
   fontScale,
+  compactLinks = false,
   className = "",
 }) => {
   const segments = parseNoteContent(content);
@@ -886,15 +907,12 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
           return (
             <div
               key={groupIdx}
-              style={
-                bleedNoteColor ? { backgroundColor: bleedNoteColor } : undefined
-              }
               className={`flex-shrink-0 px-3 sm:px-4 ${
                 groupIdx > 0 ? "pt-2" : ""
               } ${isLast ? "pb-3 sm:pb-4" : "pb-2"}`}
             >
               {group.segments.map((seg, segIdx) =>
-                renderInlineSegment(seg, segIdx, isDark, variant)
+                renderInlineSegment(seg, segIdx, isDark, variant, fontScale, compactLinks)
               )}
             </div>
           );
@@ -972,7 +990,7 @@ const NoteContentRenderer: React.FC<NoteContentRendererProps> = ({
             );
           }
         }
-        return renderInlineSegment(segment, index, isDark, variant, fontScale);
+        return renderInlineSegment(segment, index, isDark, variant, fontScale, compactLinks);
       })}
     </div>
   );

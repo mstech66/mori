@@ -1,8 +1,8 @@
 import type { Config } from "tailwindcss";
 
-const GEIST_FONT_STACK = [
-  "var(--font-geist)",
-  "'Geist'",
+const INTER_FONT_STACK = [
+  "var(--font-inter)",
+  "'Inter'",
   "system-ui",
   "-apple-system",
   "BlinkMacSystemFont",
@@ -21,15 +21,15 @@ const config: Config = {
     extend: {
       colors: {
         canvas: {
-          light: "#f4f3ef",
-          dark: "#141615",
+          light: "#f9f8f5",
+          dark: "#161513",
         },
       },
       fontFamily: {
-        sans: GEIST_FONT_STACK,
-        display: GEIST_FONT_STACK,
-        content: GEIST_FONT_STACK,
-        "google-sans": ["'Google Sans'", ...GEIST_FONT_STACK],
+        sans: INTER_FONT_STACK,
+        display: INTER_FONT_STACK,
+        content: INTER_FONT_STACK,
+        "google-sans": ["'Google Sans'", ...INTER_FONT_STACK],
         newsreader: ["var(--font-newsreader)", "'Newsreader'", "Georgia", "serif"],
         mono: [
           "var(--font-jetbrains-mono)",

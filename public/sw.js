@@ -1,5 +1,5 @@
-const SHELL_CACHE = "mori-shell-v2";
-const ASSET_CACHE = "mori-assets-v2";
+const SHELL_CACHE = "mori-shell-v3";
+const ASSET_CACHE = "mori-assets-v3";
 const ACTIVE_CACHES = new Set([SHELL_CACHE, ASSET_CACHE]);
 
 const PRECACHE_URLS = [
@@ -62,6 +62,11 @@ self.addEventListener("fetch", (event) => {
 
   // Never cache API calls (auth, sync, SSE stream, AI, uploads, notifications).
   if (url.pathname.startsWith("/api/")) return;
+
+  // Never serve stale cache-first bundles on localhost during development.
+  const isLocalDev =
+    url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (isLocalDev && url.pathname.startsWith("/_next/static/")) return;
 
   // Cache-first for content-hashed Next.js bundles and static assets.
   if (isStaticAsset(url.pathname)) {

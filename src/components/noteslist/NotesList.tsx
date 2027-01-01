@@ -69,9 +69,7 @@ const estimateNoteHeight = (note: NoteItem): number => {
   }
   const isPhoto = note.type === "photo" || getNoteImages(note).length > 0;
   if (isPhoto) {
-    const base = typeof note.photoHeight === "number" ? note.photoHeight : 190;
-    const hasText = Boolean(note.title || body);
-    return base + (hasText ? 80 : 24);
+    return 236 + 24;
   }
   const contentLen = body.length;
   const textEstimate = 110 + Math.min(126, Math.floor(contentLen / 3));

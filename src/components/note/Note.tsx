@@ -33,7 +33,8 @@ import {
   useHapticRef,
 } from "@/lib/haptics";
 import { openNoteWithViewTransition } from "@/lib/noteViewTransition";
-import { getNoteSurfaceStyle } from "@/lib/notePaper";
+import { getNoteBaseColor, getNoteSurfaceStyle } from "@/lib/notePaper";
+import { isDarkHexColor as isDarkColor } from "@/lib/color";
 
 export interface NoteProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, "id" | "title" | "content"> {
@@ -51,6 +52,7 @@ export interface NoteProps
   pinned?: boolean;
   createdAt?: number;
   updatedAt?: number;
+  variant?: "board" | "home";
 }
 
 // Helper to compute HSL tonal chip styles matching the note card's own hue
@@ -58,7 +60,7 @@ const getTonalChipStyle = (
   hexColor: string,
   isDark: boolean
 ): React.CSSProperties => {
-  const hex = hexColor.replace("#", "");
+  const hex = getNoteBaseColor(hexColor).replace("#", "");
   let r = 251;
   let g = 232;
   let b = 157;
@@ -136,26 +138,6 @@ const getTonalChipStyle = (
   };
 };
 
-// Helper to determine if a hex color is dark, for adaptive high-contrast styling
-const isDarkColor = (hexColor?: string): boolean => {
-  if (!hexColor) return false;
-  const hex = hexColor.replace("#", "");
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (hex.length === 3) {
-    r = parseInt(hex[0] + hex[0], 16);
-    g = parseInt(hex[1] + hex[1], 16);
-    b = parseInt(hex[2] + hex[2], 16);
-  } else if (hex.length >= 6) {
-    r = parseInt(hex.substring(0, 2), 16);
-    g = parseInt(hex.substring(2, 4), 16);
-    b = parseInt(hex.substring(4, 6), 16);
-  }
-  const luminance = (r * 299 + g * 587 + b * 114) / 1000;
-  return luminance < 155;
-};
-
 const Note = React.forwardRef<HTMLDivElement, NoteProps>(
   (
     {
@@ -173,11 +155,13 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
       pinned = false,
       createdAt,
       updatedAt,
+      variant = "board",
       className,
       ...props
     },
     ref
   ) => {
+    const isHome = variant === "home";
     const dispatch = useAppDispatch();
     const cardHapticRef = useHapticRef<HTMLDivElement>();
     const [imageError, setImageError] = useState(false);
@@ -221,6 +205,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
     const isPhoto = type === "photo" || noteImages.length > 0;
     const defaultColor = isPhoto && !isScrapbook ? "#d4a373" : "#fbe89d";
     const noteColor = color || defaultColor;
+    const baseNoteColor = getNoteBaseColor(noteColor);
     const isDark = isDarkColor(noteColor);
 
     const extractedUrls = useMemo(
@@ -323,6 +308,11 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
 
     const chipStyle = getTonalChipStyle(noteColor, isDark);
 
+    const cardSurfaceStyle: React.CSSProperties = getNoteSurfaceStyle(
+      noteColor,
+      340
+    );
+
     const renderCardFooter = (compact = false) => {
       if (!displayDate && rawTags.length === 0) return null;
       return (
@@ -377,13 +367,55 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
       dispatch(noteActions.togglePinNote({ id }));
     };
 
+    const renderPinButton = (photoOverlay = false) => {
+      return (
+        <button
+          ref={attachHapticRef}
+          type="button"
+          onClick={handleTogglePin}
+          aria-label={pinned ? "Unpin note" : "Pin note"}
+          title={pinned ? "Unpin note" : "Pin note"}
+          className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full items-center justify-center transition-all duration-150 cursor-pointer mori-home-focus-ring ${
+            photoOverlay
+              ? pinned
+                ? "flex bg-stone-900/80 border border-white/20 text-white opacity-100 hover:bg-stone-900"
+                : "hidden [@media(hover:hover)]:flex bg-white/85 border border-black/10 text-stone-800 opacity-0 group-hover:opacity-100 hover:bg-white"
+              : pinned
+              ? isDark
+                ? "flex bg-white/20 border border-white/25 text-white opacity-100 hover:bg-white/30"
+                : "flex bg-black/[0.12] border border-black/[0.1] text-stone-900 opacity-100 hover:bg-black/[0.18]"
+              : isDark
+              ? "hidden [@media(hover:hover)]:flex bg-white/12 border border-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/22"
+              : "hidden [@media(hover:hover)]:flex bg-black/[0.06] border border-black/[0.08] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/[0.12]"
+          }`}
+        >
+          {pinned ? (
+            <PushPin className="!text-[14px]" />
+          ) : (
+            <PushPinOutlined className="!text-[14px]" />
+          )}
+        </button>
+      );
+    };
+
+    const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.target !== e.currentTarget) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        noteClickHandler(e as unknown as React.MouseEvent<HTMLDivElement>);
+      }
+    };
+
     return (
       <div
         ref={mergeRefs(ref, cardHapticRef)}
         onClick={noteClickHandler}
+        onKeyDown={isHome ? handleCardKeyDown : undefined}
+        role={isHome ? "button" : undefined}
+        tabIndex={isHome ? 0 : undefined}
         className={`group cursor-pointer select-none ${
-          className || ""
-        }`}
+          isHome ? "rounded-[22px] sm:rounded-[24px] mori-home-focus-ring" : ""
+        } ${className || ""}`}
         {...props}
       >
         {isScrapbook && scrapbookParsed.layout ? (
@@ -391,32 +423,10 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
           <div>
             <div
               data-note-morph-id={String(id)}
-              style={getNoteSurfaceStyle(noteColor, 340)}
+              style={cardSurfaceStyle}
               className="w-full rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] overflow-hidden relative transition-colors duration-200 flex flex-col"
             >
-              {/* Pin button */}
-              <button
-                ref={attachHapticRef}
-                type="button"
-                onClick={handleTogglePin}
-                aria-label={pinned ? "Unpin note" : "Pin note"}
-                title={pinned ? "Unpin note" : "Pin note"}
-                className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full items-center justify-center transition-all duration-150 cursor-pointer ${
-                  pinned
-                    ? isDark
-                      ? "flex bg-white/20 border border-white/25 text-white opacity-100 hover:bg-white/30"
-                      : "flex bg-black/[0.12] border border-black/[0.1] text-stone-900 opacity-100 hover:bg-black/[0.18]"
-                    : isDark
-                    ? "hidden [@media(hover:hover)]:flex bg-white/12 border border-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/22"
-                    : "hidden [@media(hover:hover)]:flex bg-black/[0.06] border border-black/[0.08] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/[0.12]"
-                }`}
-              >
-                {pinned ? (
-                  <PushPin className="!text-[14px]" />
-                ) : (
-                  <PushPinOutlined className="!text-[14px]" />
-                )}
-              </button>
+              {renderPinButton(false)}
 
               <ScrapbookCardPreview
                 body={scrapbookParsed.body}
@@ -445,41 +455,23 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
             </div>
           </div>
         ) : isPhoto ? (
-          /* Photo Note Style - Unified card matching regular notes */
+          /* Photo Note Style - Unified card height matching regular notes */
           <div>
             <div
               data-note-morph-id={String(id)}
-              style={getNoteSurfaceStyle(noteColor, 340)}
-              className="w-full rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] overflow-hidden relative transition-colors duration-200 flex flex-col"
+              style={cardSurfaceStyle}
+              className="w-full h-[236px] rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] overflow-hidden relative transition-colors duration-200 flex flex-col"
             >
-              {/* Pin button on photo card — high contrast against both bright & dark photos */}
-              <button
-                ref={attachHapticRef}
-                type="button"
-                onClick={handleTogglePin}
-                aria-label={pinned ? "Unpin note" : "Pin note"}
-                title={pinned ? "Unpin note" : "Pin note"}
-                className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full backdrop-blur-md items-center justify-center transition-all duration-150 cursor-pointer ${
-                  pinned
-                    ? "flex bg-stone-900/80 border border-white/20 text-white opacity-100 hover:bg-stone-900"
-                    : "hidden [@media(hover:hover)]:flex bg-white/85 border border-black/10 text-stone-800 opacity-0 group-hover:opacity-100 hover:bg-white"
-                }`}
-              >
-                {pinned ? (
-                  <PushPin className="!text-[14px]" />
-                ) : (
-                  <PushPinOutlined className="!text-[14px]" />
-                )}
-              </button>
+              {renderPinButton(true)}
               {noteImages.length > 0 && !imageError ? (
                 /* Actual Photo Banner */
-                <div className="relative w-full overflow-hidden bg-black/5">
+                <div className="relative flex-1 min-h-[96px] w-full overflow-hidden bg-black/5">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={noteImages[0]}
                     alt={title || "Photo note"}
                     onError={() => setImageError(true)}
-                    className="w-full h-auto object-cover max-h-[220px] transition-transform duration-500 group-hover:scale-105"
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                   {/* Photo circle badge with icon only */}
                   <div className="absolute bottom-2.5 left-2.5 w-6 h-6 rounded-full bg-white/90 border border-black/10 text-stone-800 backdrop-blur-md flex items-center justify-center select-none">
@@ -496,21 +488,12 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                 </div>
               ) : (
                 /* Standard Website Image Placeholder (When no image or image fails to load) */
-                <div
-                  style={{
-                    height: photoHeight ? `${photoHeight}px` : "165px",
-                    minHeight: "120px",
-                    maxHeight: "236px",
-                  }}
-                  className="relative w-full flex flex-col items-center justify-center bg-gradient-to-b from-black/[0.04] to-black/[0.14] dark:from-white/[0.03] dark:to-white/[0.09] overflow-hidden select-none transition-transform duration-500 group-hover:scale-102"
-                >
-                  {/* Standard placeholder illustration */}
+                <div className="relative flex-1 min-h-[96px] w-full flex flex-col items-center justify-center bg-gradient-to-b from-black/[0.04] to-black/[0.14] dark:from-white/[0.03] dark:to-white/[0.09] overflow-hidden select-none transition-transform duration-500 group-hover:scale-102">
                   <div
                     className={`flex flex-col items-center justify-center p-3 transition-transform duration-500 group-hover:scale-105 ${
                       isDark ? "text-white/50" : "text-stone-900/40"
                     }`}
                   >
-                    {/* Rounded corner square icon */}
                     <div className="relative w-14 h-14 flex items-center justify-center mb-1.5 rounded-2xl bg-black/[0.06] dark:bg-white/[0.08] backdrop-blur-xs border border-black/5 dark:border-white/10 shadow-xs">
                       <ImageOutlined className="!text-[32px] opacity-85" />
                     </div>
@@ -519,19 +502,18 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                     </span>
                   </div>
 
-                  {/* Photo circle badge with icon only */}
                   <div className="absolute bottom-2.5 left-2.5 w-6 h-6 rounded-full bg-white/90 border border-black/10 text-stone-800 backdrop-blur-md flex items-center justify-center select-none">
                     <ImageOutlined className="!text-[13px]" />
                   </div>
                 </div>
               )}
 
-              {/* Note details inside the colored card (just like regular notes) */}
+              {/* Note details inside the colored card */}
               {(title || content) && (
-                <div className="px-3.5 pt-3 pb-1">
+                <div className="px-3.5 pt-2.5 pb-1 shrink-0">
                   {title && (
                     <h3
-                      className={`text-[14px] font-display font-medium leading-snug tracking-[-0.015em] ${
+                      className={`text-[14px] font-display font-medium leading-snug tracking-[-0.015em] line-clamp-2 break-words ${
                         isDark ? "text-white" : "text-stone-900"
                       }`}
                     >
@@ -544,7 +526,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                         content={content}
                         isDark={isDark}
                         variant="card"
-                        className={`text-[12px] font-normal leading-relaxed line-clamp-3 ${
+                        className={`text-[12px] font-normal leading-relaxed line-clamp-2 ${
                           isDark ? "text-white/80" : "text-stone-700"
                         }`}
                       />
@@ -562,12 +544,11 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                 />
               )}
 
-              {/* Inclusive tonal chips & date inside photo card */}
               {renderCardFooter(true)}
             </div>
           </div>
         ) : (
-          /* Text Note Style */
+          /* Text Note Style — matches NotesList sticky notes */
           (() => {
             const visibleContent = stripScrapbookBlock(content);
             const endsWithFullBleedBlock = Boolean(
@@ -579,40 +560,16 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
               <div>
                 <div
                   data-note-morph-id={String(id)}
-                  style={getNoteSurfaceStyle(noteColor, 340)}
+                  style={cardSurfaceStyle}
                   className={`w-full min-h-[110px] max-h-[236px] rounded-[22px] sm:rounded-[24px] border border-black/[0.06] group-hover:border-black/[0.12] dark:border-white/[0.09] dark:group-hover:border-white/[0.18] ${
-                    endsWithFullBleedBlock
-                      ? ""
-                      : "pt-3 sm:pt-4"
+                    endsWithFullBleedBlock ? "" : "pt-3 sm:pt-4"
                   } flex flex-col justify-between overflow-hidden relative transition-colors duration-200`}
                 >
-                  {/* Pin button on text card — follows card luminance (isDark), not global theme */}
-                  <button
-                    ref={attachHapticRef}
-                    type="button"
-                    onClick={handleTogglePin}
-                    aria-label={pinned ? "Unpin note" : "Pin note"}
-                    title={pinned ? "Unpin note" : "Pin note"}
-                    className={`absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full items-center justify-center transition-all duration-150 cursor-pointer ${
-                      pinned
-                        ? isDark
-                          ? "flex bg-white/20 border border-white/25 text-white opacity-100 hover:bg-white/30"
-                          : "flex bg-black/[0.12] border border-black/[0.1] text-stone-900 opacity-100 hover:bg-black/[0.18]"
-                        : isDark
-                        ? "hidden [@media(hover:hover)]:flex bg-white/12 border border-white/15 text-white/90 opacity-0 group-hover:opacity-100 hover:bg-white/22"
-                        : "hidden [@media(hover:hover)]:flex bg-black/[0.06] border border-black/[0.08] text-stone-700 opacity-0 group-hover:opacity-100 hover:bg-black/[0.12]"
-                    }`}
-                  >
-                    {pinned ? (
-                      <PushPin className="!text-[14px]" />
-                    ) : (
-                      <PushPinOutlined className="!text-[14px]" />
-                    )}
-                  </button>
+                  {renderPinButton(false)}
                   {endsWithFullBleedBlock ? (
                     title && (
                       <h3
-                        className={`relative z-10 text-[14.5px] font-display font-medium leading-snug tracking-[-0.015em] pt-3 sm:pt-4 mb-1.5 flex-shrink-0 px-3 sm:px-4 pr-10 ${
+                        className={`relative z-10 text-[14.5px] font-display font-medium leading-snug tracking-[-0.015em] pt-3 sm:pt-4 mb-1.5 flex-shrink-0 px-3 sm:px-4 pr-10 break-words ${
                           isDark ? "text-white" : "text-stone-900"
                         }`}
                       >
@@ -622,7 +579,7 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                   ) : (
                     title && (
                       <h3
-                        className={`text-[14.5px] font-display font-medium leading-snug tracking-[-0.015em] mb-1.5 flex-shrink-0 px-3 sm:px-4 pr-10 ${
+                        className={`text-[14.5px] font-display font-medium leading-snug tracking-[-0.015em] mb-1.5 flex-shrink-0 px-3 sm:px-4 pr-10 break-words ${
                           isDark ? "text-white" : "text-stone-900"
                         }`}
                       >
@@ -633,6 +590,16 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                   {content && (
                     <div
                       ref={contentRef}
+                      style={
+                        isContentOverflowing && !isOverflowingAtBleedBlock
+                          ? {
+                              WebkitMaskImage:
+                                "linear-gradient(to bottom, #000 calc(100% - 20px), transparent 100%)",
+                              maskImage:
+                                "linear-gradient(to bottom, #000 calc(100% - 20px), transparent 100%)",
+                            }
+                          : undefined
+                      }
                       className={`flex-1 min-h-0 overflow-hidden relative z-10 flex flex-col ${
                         endsWithFullBleedBlock && !title ? "pt-3 sm:pt-4" : ""
                       }`}
@@ -643,35 +610,27 @@ const Note = React.forwardRef<HTMLDivElement, NoteProps>(
                         variant="card"
                         bleedBlocks
                         bleedNoteColor={
-                          endsWithFullBleedBlock ? noteColor : undefined
+                          endsWithFullBleedBlock ? baseNoteColor : undefined
                         }
                         className={`text-[12.5px] font-normal leading-relaxed ${
                           isDark ? "text-white/85" : "text-stone-700"
                         }`}
                       />
-                      {/* Subtle fade-out gradient at the bottom when content overflows */}
-                      {isContentOverflowing &&
-                        (isOverflowingAtBleedBlock ? (
-                          <div
-                            style={
-                              {
-                                "--note-tint": noteColor,
-                              } as React.CSSProperties
-                            }
-                            className={`absolute bottom-0 left-0 right-0 h-6 pointer-events-none ${
-                              isDark
-                                ? "bg-gradient-to-b from-transparent to-[color-mix(in_srgb,var(--note-tint)_75%,black)] dark:to-[color-mix(in_srgb,var(--note-tint)_60%,black)]"
-                                : "bg-gradient-to-b from-transparent to-[color-mix(in_srgb,var(--note-tint)_40%,white)] dark:to-[color-mix(in_srgb,var(--note-tint)_14%,#1c1917)]"
-                            }`}
-                          />
-                        ) : (
-                          <div
-                            style={{
-                              background: `linear-gradient(to bottom, transparent, ${noteColor})`,
-                            }}
-                            className="absolute bottom-0 left-0 right-0 h-5 pointer-events-none"
-                          />
-                        ))}
+                      {/* Subtle fade-out gradient at the bottom when overflowing at a bleed block */}
+                      {isContentOverflowing && isOverflowingAtBleedBlock && (
+                        <div
+                          style={
+                            {
+                              "--note-tint": baseNoteColor,
+                            } as React.CSSProperties
+                          }
+                          className={`absolute bottom-0 left-0 right-0 h-6 pointer-events-none ${
+                            isDark
+                              ? "bg-gradient-to-b from-transparent to-[color-mix(in_srgb,var(--note-tint)_75%,black)] dark:to-[color-mix(in_srgb,var(--note-tint)_60%,black)]"
+                              : "bg-gradient-to-b from-transparent to-[color-mix(in_srgb,var(--note-tint)_40%,white)] dark:to-[color-mix(in_srgb,var(--note-tint)_14%,#1c1917)]"
+                          }`}
+                        />
+                      )}
                     </div>
                   )}
                   {/* Link preview strip inside text card */}

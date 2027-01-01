@@ -274,9 +274,7 @@ export const subscribeResize = (callback: () => void) => {
 export const estimateNoteHeight = (note: NoteItem): number => {
   const isPhoto = note.type === "photo" || getNoteImages(note).length > 0;
   if (isPhoto) {
-    const base = typeof note.photoHeight === "number" ? note.photoHeight : 190;
-    const hasText = Boolean(note.title || note.content);
-    return base + (hasText ? 80 : 24);
+    return 236 + 24;
   }
   const contentLen = note.content?.length ?? 0;
   return 110 + Math.min(126, Math.floor(contentLen / 3)) + 24;

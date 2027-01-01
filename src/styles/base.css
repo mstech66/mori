@@ -1,23 +1,50 @@
 :root {
-  --font-color-light: #1c1917;
-  --font-color-dark: #f5f5f4;
-  --bg-light: #faf9f6;
-  --bg-dark: #141413;
-  --surface-light: #ffffff;
-  --surface-dark: #1c1c1a;
-  --border-light: rgba(0, 0, 0, 0.08);
-  --border-dark: rgba(255, 255, 255, 0.08);
-  --font-sans: var(--font-geist), 'Geist', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mori-bg: #f9f8f5;
+  --mori-surface: #ffffff;
+  --mori-surface-subtle: #f1efe9;
+  --mori-text: #24211c;
+  --mori-text-muted: #6b665d;
+  --mori-border: #e7e2d8;
+  --mori-border-strong: #d4cec2;
+  --mori-accent: #24211c;
+  --mori-accent-hover: #3a362f;
+  --mori-accent-text: #ffffff;
+  --mori-focus: #24211c;
+  --mori-danger: #b84c26;
+
+  --font-color-light: var(--mori-text);
+  --font-color-dark: #f3f1ec;
+  --bg-light: var(--mori-bg);
+  --bg-dark: #161513;
+  --mori-amber: #C98A2E;
+  --surface-light: var(--mori-surface);
+  --surface-dark: #1f1d1a;
+  --border-light: var(--mori-border);
+  --border-dark: #2e2b26;
+  --font-sans: var(--font-inter), 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 :where(html) {
-  background-color: var(--bg-light);
+  background-color: var(--mori-bg);
   -webkit-tap-highlight-color: transparent;
   transition: background-color 200ms ease-out;
 }
 
 :where(html.dark) {
-  background-color: var(--bg-dark);
+  --mori-bg: #161513;
+  --mori-surface: #1f1d1a;
+  --mori-surface-subtle: #282521;
+  --mori-text: #f3f1ec;
+  --mori-text-muted: #a6a095;
+  --mori-border: #2e2b26;
+  --mori-border-strong: #413d36;
+  --mori-accent: #f3f1ec;
+  --mori-accent-hover: #e5e1d8;
+  --mori-accent-text: #161513;
+  --mori-focus: #f3f1ec;
+  --mori-danger: #fca5a5;
+
+  background-color: var(--mori-bg);
 }
 
 :where(button, a, [role="button"], [role="tab"]) {
@@ -33,8 +60,8 @@
   padding: 0;
   overscroll-behavior-y: contain;
   font-family: var(--font-sans);
-  color: var(--font-color-light);
-  background-color: var(--bg-light);
+  color: var(--mori-text);
+  background-color: var(--mori-bg);
   transition: color 200ms ease-out, background-color 200ms ease-out;
 }
 
@@ -45,16 +72,16 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-color: var(--bg-light);
+  background-color: var(--mori-bg);
   background-image: none;
 }
 
 :where(html.dark body) {
-  color: var(--font-color-dark);
-  background-color: var(--bg-dark);
+  color: var(--mori-text);
+  background-color: var(--mori-bg);
 }
 
 html.dark body::before {
-  background-color: var(--bg-dark);
+  background-color: var(--mori-bg);
   background-image: none;
 }

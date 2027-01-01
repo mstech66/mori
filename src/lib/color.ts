@@ -1,10 +1,13 @@
+import { getNoteBaseColor } from "@/lib/notePaper";
+
 /**
  * Returns true when a hex color string has perceptual luminance below 155,
  * indicating dark surfaces that need light foreground text/icons.
  */
 export function isDarkHexColor(hexColor?: string): boolean {
-  if (!hexColor) return false;
-  const hex = hexColor.replace("#", "");
+  const base = getNoteBaseColor(hexColor);
+  if (!base) return false;
+  const hex = base.replace("#", "");
   let r = 0;
   let g = 0;
   let b = 0;

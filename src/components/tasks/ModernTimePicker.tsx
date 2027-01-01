@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessTimeOutlined, Close } from "@mui/icons-material";
 import { useTimeFormat } from "@/lib/useTimeFormat";
+import { useMounted } from "@/lib/useMounted";
 import {
   buildTimeSlots,
   formatTimeValueForFormat,
@@ -37,8 +38,12 @@ export const ModernTimePicker: React.FC<ModernTimePickerProps> = ({
   const popoverRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [is24h, setIs24h] = useTimeFormat(value);
+  const mounted = useMounted();
 
-  const slots = useMemo(() => buildTimeSlots(is24h, isToday), [is24h, isToday]);
+  const slots = useMemo(
+    () => buildTimeSlots(is24h, mounted && isToday),
+    [is24h, mounted, isToday]
+  );
 
   const selectedMinutes = useMemo(() => {
     if (!value) return null;

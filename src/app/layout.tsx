@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { Geist, JetBrains_Mono, Newsreader } from "next/font/google";
+import { Inter, JetBrains_Mono, Newsreader } from "next/font/google";
 import "./globals.css";
 import "../styles/base.css";
 import "../styles/glass.css";
@@ -9,9 +9,9 @@ import "../styles/animations.css";
 import "../styles/view-transitions.css";
 import AppProviders from "@/providers/AppProviders";
 
-const geist = Geist({
+const inter = Inter({
   subsets: ["latin"],
-  variable: "--font-geist",
+  variable: "--font-inter",
   display: "swap",
 });
 
@@ -23,7 +23,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 const newsreader = Newsreader({
   subsets: ["latin"],
-  weight: ["500"],
+  weight: ["400", "500"],
   variable: "--font-newsreader",
   display: "swap",
 });
@@ -87,8 +87,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#faf9f6" },
-    { media: "(prefers-color-scheme: dark)", color: "#141413" },
+    { media: "(prefers-color-scheme: light)", color: "#f9f8f5" },
+    { media: "(prefers-color-scheme: dark)", color: "#161513" },
   ],
 };
 
@@ -100,7 +100,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geist.variable} ${jetbrainsMono.variable} ${newsreader.variable}`}
+      className={`${inter.variable} ${jetbrainsMono.variable} ${newsreader.variable}`}
       suppressHydrationWarning
     >
       <head>
@@ -131,7 +131,7 @@ export default function RootLayout({
                 } else {
                   document.documentElement.classList.remove('dark');
                 }
-                var color = isDark ? '#141413' : '#faf9f6';
+                var color = isDark ? '#161513' : '#f9f8f5';
                 var metas = document.querySelectorAll('meta[name="theme-color"]');
                 for (var i = 0; i < metas.length; i++) {
                   metas[i].setAttribute('content', color);
